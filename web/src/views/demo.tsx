@@ -4,7 +4,7 @@ import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
 import * as engine from "../engine";
-import { type End, Hold, type Released } from "../hold";
+import { type End, Hold, type Released, STALL_MS } from "../hold";
 import { type Detector, type JsEvent, sendsAudio } from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
@@ -26,13 +26,18 @@ export function Demo() {
   /// Made on the first click that turns the sound on, and kept for the life of the view.
   const player = useRef<Player | undefined>(undefined);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Held events must not wait for sound that never comes: a suspended or
+    // interrupted context, or a run that ended before its audio reached the player.
+    const watchdog = setInterval(() => {
+      if (hold.current.stalled(performance.now())) releaseAll();
+    }, STALL_MS / 4);
+    return () => {
+      clearInterval(watchdog);
       if (session.current !== undefined) engine.close(session.current);
       player.current?.close();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const print = (...more: string[]) => {
     lines.value = [...lines.value, ...more];
@@ -71,7 +76,7 @@ export function Demo() {
   const played = (t: number) => {
     if (!holding()) return;
     now.value = Math.min(Math.max(now.value, t), reached.current);
-    show(hold.current.release(t));
+    show(hold.current.release(t, performance.now()));
   };
 
   const run = () => {
@@ -95,7 +100,7 @@ export function Demo() {
         case "events":
           reached.current = m.now;
           if (holding()) {
-            hold.current.push(m.events);
+            hold.current.push(m.events, performance.now());
           } else {
             show({ events: m.events });
             now.value = m.now;
@@ -106,7 +111,7 @@ export function Demo() {
           break;
         case "end":
           if (holding()) {
-            hold.current.finish(m);
+            hold.current.finish(m, performance.now());
             player.current?.drain();
           } else {
             finish(m);
@@ -182,8 +187,8 @@ export function Demo() {
     <>
       <p class="intro">
         Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed and
-        the sound can change while it runs. The sound plays at 1x only: what a receiver on the channel hears. While it plays, the timeline and the log
-        follow it.
+        the sound can change while it runs. The sound plays at 1x only: what a receiver on the channel hears.
+        While it plays, the timeline and the log follow it.
       </p>
       <div class="controls">
         <label>

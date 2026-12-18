@@ -67,9 +67,9 @@ export class Player {
   }
 
   /// Seconds from the worklet handing a sample over to it being heard.
-  /// `outputLatency` is missing in some browsers; then only the base latency counts.
+  /// Either part is missing in some browsers; a missing part counts as 0.
   private latency() {
-    return this.ctx.baseLatency + (this.ctx.outputLatency || 0);
+    return (this.ctx.baseLatency || 0) + (this.ctx.outputLatency || 0);
   }
 
   close() {
