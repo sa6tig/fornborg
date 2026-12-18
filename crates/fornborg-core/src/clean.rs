@@ -4,16 +4,9 @@ use crate::pair::{Event, Pair, A, B};
 use crate::session::{Scenario, State};
 use vardefm_engine::HostOut;
 
-pub const TEXT: &[u8] = b"Fornborg demo. LA1AAA calling LA2BBB over a simulated FM channel. \
-This text travels as OFDM bursts, LDPC coded, with the link layer acknowledging every codeword \
-and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
-
-/// A run that has not finished by then has failed.
-pub const CAP_S: f64 = 120.0;
-
-/// Ends [`State::Done`] when both ends disconnected and B received exactly `TEXT`;
-/// [`State::Failed`] when both ends disconnected with B short of `TEXT`, A gave up
-/// before B ever connected, or `CAP_S` passed.
+/// Ends [`State::Done`] when both ends disconnected and B received exactly [`Clean::TEXT`];
+/// [`State::Failed`] when both ends disconnected with B short of it, A gave up
+/// before B ever connected, or [`Clean::CAP_S`] passed.
 #[derive(Default)]
 pub struct Clean {
     disconnected: [bool; 2],
@@ -21,6 +14,15 @@ pub struct Clean {
     b_connected: bool,
     /// What B's host received.
     received: Vec<u8>,
+}
+
+impl Clean {
+    pub const TEXT: &[u8] = b"Fornborg demo. LA1AAA calling LA2BBB over a simulated FM channel. \
+This text travels as OFDM bursts, LDPC coded, with the link layer acknowledging every codeword \
+and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
+
+    /// A run that has not finished by then has failed.
+    pub const CAP_S: f64 = 120.0;
 }
 
 impl Scenario for Clean {
@@ -36,7 +38,7 @@ impl Scenario for Clean {
             let Event::Host { station, out, .. } = e else { continue };
             match out {
                 HostOut::Line(l) if *station == A && l.starts_with("CONNECTED ") => {
-                    pair.host_data(A, TEXT);
+                    pair.host_data(A, Self::TEXT);
                     pair.host_line(A, "DISCONNECT");
                 }
                 HostOut::Line(l) if *station == B && l.starts_with("CONNECTED ") => self.b_connected = true,
@@ -46,12 +48,12 @@ impl Scenario for Clean {
             }
         }
         if self.disconnected == [true; 2] {
-            if self.received == TEXT {
+            if self.received == Self::TEXT {
                 State::Done
             } else {
                 State::Failed
             }
-        } else if (self.disconnected[A] && !self.b_connected) || pair.now() >= CAP_S {
+        } else if (self.disconnected[A] && !self.b_connected) || pair.now() >= Self::CAP_S {
             State::Failed
         } else {
             State::Running
@@ -104,11 +106,11 @@ mod tests {
     fn both_disconnected_is_done_only_with_the_whole_text() {
         let mut p = pair();
         let mut c = Clean::default();
-        c.react(&mut p, &[line(B, B_CONNECTED), data(TEXT)]);
+        c.react(&mut p, &[line(B, B_CONNECTED), data(Clean::TEXT)]);
         assert_eq!(c.react(&mut p, &[line(B, "DISCONNECTED"), line(A, "DISCONNECTED")]), State::Done);
 
         let mut c = Clean::default();
-        c.react(&mut p, &[line(B, B_CONNECTED), data(&TEXT[..10])]);
+        c.react(&mut p, &[line(B, B_CONNECTED), data(&Clean::TEXT[..10])]);
         assert_eq!(c.react(&mut p, &[line(B, "DISCONNECTED"), line(A, "DISCONNECTED")]), State::Failed);
     }
 }

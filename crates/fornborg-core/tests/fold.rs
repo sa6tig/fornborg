@@ -17,12 +17,12 @@ const N: usize = 512;
 /// above 12 kHz as it passes the average, summed over the windows that are not
 /// silent, from Hann-windowed DFTs.
 fn kept_and_folded(cfg: &PairConfig, until_s: f64) -> [(f64, f64); CHANNELS] {
-    let mut demo = Session::new(cfg, Some(Box::new(Clean::default()))).unwrap();
-    demo.set_audio(true);
+    let mut session = Session::new(cfg, Some(Box::new(Clean::default()))).unwrap();
+    session.set_audio(true);
     let mut audio = Vec::new();
-    while demo.state() == State::Running && demo.now() < until_s {
-        demo.step();
-        audio.extend(demo.take_audio());
+    while session.state() == State::Running && session.now() < until_s {
+        session.step();
+        audio.extend(session.take_audio());
     }
     let hann: Vec<f64> = (0..N).map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / N as f64).cos()).collect();
     let twiddle: Vec<(f64, f64)> = (0..N).map(|i| (2.0 * PI * i as f64 / N as f64).sin_cos()).collect();

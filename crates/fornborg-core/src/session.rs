@@ -80,3 +80,35 @@ impl Session {
         events
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// Ends the session on its first reaction; counts its reactions.
+    struct EndsAtOnce(Rc<Cell<u32>>);
+
+    impl Scenario for EndsAtOnce {
+        fn start(&mut self, _: &mut Pair) {}
+
+        fn react(&mut self, _: &mut Pair, _: &[Event]) -> State {
+            self.0.set(self.0.get() + 1);
+            State::Done
+        }
+    }
+
+    #[test]
+    fn an_ended_session_neither_steps_nor_calls_its_scenario_again() {
+        let reactions = Rc::new(Cell::new(0));
+        let scenario = Box::new(EndsAtOnce(reactions.clone()));
+        let mut session = Session::new(&PairConfig::default(), Some(scenario)).unwrap();
+        session.step();
+        assert_eq!(session.state(), State::Done);
+        let now = session.now();
+        assert_eq!(session.step(), []);
+        assert_eq!(session.now(), now);
+        assert_eq!(reactions.get(), 1);
+    }
+}
