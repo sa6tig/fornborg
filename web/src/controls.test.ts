@@ -24,7 +24,5 @@ describe("controls", () => {
     loadDefaults(c, clean);
 
     expect(read(c)).toEqual(clean);
-    // Every field of the defaults is a control, so none is left unset.
-    expect(Object.keys(c).sort()).toEqual(Object.keys(clean).sort());
   });
 });

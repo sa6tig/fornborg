@@ -51,11 +51,11 @@ impl Default for PairConfig {
     }
 }
 
-/// The fading Doppler of `mode` must stay below this, Hz: half the modem's sample rate,
+/// The fading Doppler of `mode` must stay below this, Hz: half the channel's sample rate,
 /// where `vardefm_sim::Fading::gains` asserts. None for an unknown mode. A stopgap until
 /// vardeFM refuses such a Doppler with an error (notepid/vardeFM#126).
 pub fn max_doppler_hz(mode: &str) -> Option<f32> {
-    OfdmParams::by_name(mode).map(|p| p.fs / 2.0)
+    FmChannelConfig::by_name(mode).map(|c| c.fs / 2.0)
 }
 
 /// `PairConfig::mode` names no vardeFM mode.

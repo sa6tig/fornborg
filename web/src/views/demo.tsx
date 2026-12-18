@@ -3,9 +3,9 @@ import { useEffect, useRef } from "preact/hooks";
 import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
+import { type Controls, loadDefaults } from "../controls";
 import * as engine from "../engine";
 import { type End, Hold, type Released, STALL_MS } from "../hold";
-import { type Controls, loadDefaults } from "../controls";
 import { type Detector, type JsEvent, type ScenarioInfo, sendsAudio } from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.

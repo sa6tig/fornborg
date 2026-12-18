@@ -7,17 +7,8 @@ let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
 /// The scenario list, asked for once and kept; forgotten if the asking fails.
 let list:
-  | {
-      id: number;
-      promise: Promise<ScenarioInfo[]>;
-      resolve: (s: ScenarioInfo[]) => void;
-      reject: (err: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
+  | { id: number; promise: Promise<ScenarioInfo[]>; resolve: (s: ScenarioInfo[]) => void; reject: (err: Error) => void }
   | undefined;
-
-/// Real milliseconds the worker gets to list the scenarios, wasm load included.
-export const LIST_TIMEOUT_MS = 30_000;
 
 const send = (m: ToWorker) => worker?.postMessage(m);
 
@@ -27,10 +18,8 @@ const get = () => {
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   w.onmessage = (e: MessageEvent<FromWorker>) => {
     if (list && e.data.id === list.id) {
-      if (e.data.kind === "scenarios") {
-        clearTimeout(list.timer);
-        list.resolve(e.data.scenarios);
-      } else if (e.data.kind === "error") failList(new Error(e.data.message));
+      if (e.data.kind === "scenarios") list.resolve(e.data.scenarios);
+      else if (e.data.kind === "error") failList(new Error(e.data.message));
       return;
     }
     if (e.data.id !== active?.id) return;
@@ -54,13 +43,12 @@ const get = () => {
 /// Rejects the scenario list's promise if it is still pending, and forgets the list, pending or not,
 /// so the next call asks again.
 const failList = (err: Error) => {
-  clearTimeout(list?.timer);
   list?.reject(err);
   list = undefined;
 };
 
-/// The scenarios the worker offers, in the order to list them. Rejects if the worker
-/// has not listed them within `LIST_TIMEOUT_MS`.
+/// The scenarios the worker offers, in the order to list them. No timeout: the worker
+/// answers or reports an error, and a wasm load that hangs would hang every session too.
 export function scenarios(): Promise<ScenarioInfo[]> {
   if (list) return list.promise;
   const id = nextId++;
@@ -70,10 +58,7 @@ export function scenarios(): Promise<ScenarioInfo[]> {
     resolve = res;
     reject = rej;
   });
-  const timer = setTimeout(() => {
-    if (list?.id === id) failList(new Error(`the worker did not list the scenarios in ${LIST_TIMEOUT_MS / 1000} s`));
-  }, LIST_TIMEOUT_MS);
-  list = { id, promise, resolve, reject, timer };
+  list = { id, promise, resolve, reject };
   get().postMessage({ kind: "scenarios", id } satisfies ToWorker);
   return promise;
 }

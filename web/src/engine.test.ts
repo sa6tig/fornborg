@@ -48,7 +48,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -86,30 +85,6 @@ describe("engine", () => {
     workers[0].reply({ id: 1, kind: "scenarios", scenarios: list });
 
     expect(await listed).toEqual(list);
-  });
-
-  it("rejects the scenarios when the worker does not answer in time, and asks again on the next call", async () => {
-    vi.useFakeTimers();
-    const listed = engine.scenarios();
-    const failed = expect(listed).rejects.toThrow("did not list the scenarios");
-    vi.advanceTimersByTime(engine.LIST_TIMEOUT_MS);
-    await failed;
-
-    // A late answer is dropped.
-    workers[0].reply({ id: 1, kind: "scenarios", scenarios: list });
-    void engine.scenarios();
-    expect(workers[0].sent.map((m) => m.kind)).toEqual(["scenarios", "scenarios"]);
-  });
-
-  it("keeps an answered list past the timeout", async () => {
-    vi.useFakeTimers();
-    const listed = engine.scenarios();
-    workers[0].reply({ id: 1, kind: "scenarios", scenarios: list });
-    vi.advanceTimersByTime(engine.LIST_TIMEOUT_MS);
-
-    expect(await listed).toEqual(list);
-    expect(await engine.scenarios()).toEqual(list);
-    expect(workers[0].sent.length).toBe(1);
   });
 
   it("rejects the scenarios on an error and asks again on the next call", async () => {
