@@ -1,12 +1,14 @@
+import { LEAD_S } from "./audio/ring";
 import type { FromWorker, JsEvent } from "./messages";
 
 export type End = Extract<FromWorker, { kind: "end" }>;
 
 /// Simulated seconds by which a float sum of steps may miss the sample clock.
 const SLACK_S = 1e-6;
-/// Real milliseconds without progress after which held items count as stuck:
-/// several times the player's lead plus output latency.
-export const STALL_MS = 1000;
+/// Real milliseconds without progress after which held items count as stuck.
+/// Several times the player's lead, so that buffering the lead at the start or
+/// after an underrun never counts as a stall; at least 1 s.
+export const STALL_MS = Math.max(1000, 4 * LEAD_S * 1000);
 
 /// What a release lets through, in arrival order: events first, then the end.
 export type Released = { events: JsEvent[]; end?: End };
@@ -23,8 +25,15 @@ export class Hold {
   /// When something was last held into an empty queue, or the played time last advanced.
   private progress = 0;
 
+  /// Throws if `events` go back in time, here or against what is held:
+  /// `release` lets through a prefix, so the queue must stay in order of `t`.
   push(events: JsEvent[], now: number) {
     if (events.length === 0) return;
+    let last = this.events.at(-1)?.t ?? -Infinity;
+    for (const e of events) {
+      if (e.t < last) throw new Error(`event at ${e.t} s after one at ${last} s`);
+      last = e.t;
+    }
     if (this.empty()) this.progress = now;
     this.events.push(...events);
   }

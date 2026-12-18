@@ -1,3 +1,7 @@
+/// Buffered audio before playback starts, and again after an underrun: covers a
+/// slow decode in the worker and a busy main thread relaying the batch.
+export const LEAD_S = 0.15;
+
 /// A ring buffer of audio placed by simulated time, read at the output's pace.
 ///
 /// Positions are sample indices of simulated time. A push lands at its own

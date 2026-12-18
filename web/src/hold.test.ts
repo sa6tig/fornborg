@@ -51,6 +51,14 @@ describe("Hold", () => {
     expect(hold.releaseAll()).toEqual({ events: [] });
   });
 
+  it("refuses events that go back in time and keeps what it holds", () => {
+    const hold = new Hold();
+    hold.push([host(1)], 0);
+    expect(() => hold.push([host(0.5)], 0)).toThrow();
+    expect(() => hold.push([host(2), host(1.5)], 0)).toThrow();
+    expect(hold.releaseAll().events).toEqual([host(1)]);
+  });
+
   it("counts as stalled when the played time stops advancing while something is held", () => {
     const hold = new Hold();
     hold.push([host(1), host(2)], 0);
