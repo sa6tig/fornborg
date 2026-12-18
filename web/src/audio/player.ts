@@ -4,7 +4,7 @@
 // bundles it into one file. A plain `new URL(..., import.meta.url)` would copy
 // the TypeScript source into the build unbuilt.
 import workletUrl from "./player-worklet.ts?worker&url";
-import type { ToPlayer } from "../messages";
+import type { FromPlayer, ToPlayer } from "../messages";
 
 /// The modem's sample rate, Hz. The worker's audio is at this rate and is not resampled.
 const FS = 48000;
@@ -16,6 +16,9 @@ export class Player {
   readonly ready: Promise<AudioWorkletNode>;
   /// Called if the worklet throws while it plays. It then outputs silence for good.
   onError: (err: Error) => void = () => {};
+  /// Called with the simulated time, seconds, that has been heard so far.
+  onPlayed: (t: number) => void = () => {};
+  private epoch = 0;
 
   /// Create it in a click handler: browsers start an `AudioContext` made
   /// outside a user gesture suspended. Throws if the browser will not run at `FS`.
@@ -30,6 +33,14 @@ export class Player {
       const node = new AudioWorkletNode(this.ctx, "fornborg-player", { numberOfInputs: 0, outputChannelCount: [1] });
       node.connect(this.ctx.destination);
       node.onprocessorerror = () => this.onError(new Error("the audio worklet stopped with an error"));
+      node.port.onmessage = (e: MessageEvent<FromPlayer>) => {
+        // Delayed rather than shifted back by the latency, so the last report of
+        // a drained run still reaches the run's end time.
+        const { t, epoch } = e.data;
+        setTimeout(() => {
+          if (epoch === this.epoch) this.onPlayed(t);
+        }, this.latency() * 1000);
+      };
       return node;
     });
   }
@@ -39,14 +50,26 @@ export class Player {
     this.send({ kind: "audio", t, samples }, [samples.buffer]);
   }
 
+  /// Plays what is buffered without waiting for the lead: the session has ended.
+  drain() {
+    this.send({ kind: "drain" });
+  }
+
   /// Drops what is buffered; the next audio starts a new lead.
   flush() {
-    this.send({ kind: "flush" });
+    this.epoch++;
+    this.send({ kind: "flush", epoch: this.epoch });
   }
 
   /// Resumes playback if the browser suspended the context.
   resume() {
     if (this.ctx.state === "suspended") void this.ctx.resume();
+  }
+
+  /// Seconds from the worklet handing a sample over to it being heard.
+  /// `outputLatency` is missing in some browsers; then only the base latency counts.
+  private latency() {
+    return this.ctx.baseLatency + (this.ctx.outputLatency || 0);
   }
 
   close() {

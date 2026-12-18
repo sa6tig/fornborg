@@ -62,6 +62,15 @@ describe("Ring", () => {
     expect(ring.position).toBe(24);
   });
 
+  it("plays the rest without the lead once drained", () => {
+    const ring = new Ring(16, 4);
+    ring.push(0, ramp(1, 2));
+    expect(pull(ring, 2)).toEqual([0, 0]);
+    ring.drain();
+    expect(pull(ring, 4)).toEqual([1, 2, 0, 0]);
+    expect(ring.position).toBe(2);
+  });
+
   it("drops the oldest samples when a push would overfill it", () => {
     const ring = new Ring(4, 4);
     ring.push(0, ramp(1, 3));

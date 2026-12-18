@@ -75,6 +75,12 @@ export class Ring {
     return this.read;
   }
 
+  /// Plays what is buffered without waiting for the lead: the end of a run,
+  /// whose last samples may be fewer than the lead.
+  drain() {
+    if (this.read !== undefined) this.playing = true;
+  }
+
   flush() {
     this.read = undefined;
     this.end = 0;
