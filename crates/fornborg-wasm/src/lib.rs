@@ -175,7 +175,7 @@ mod tests {
         assert_eq!(err(build("narrow", 1, 4.0, "sc", Some("bogus"))), "unknown scenario \"bogus\"");
         assert!(err(build("bogus", 1, 4.0, "sc", None)).contains("unknown mode"));
         assert!(err(build("narrow", 1, f32::NAN, "sc", None)).contains("CNR"));
-        assert!(!err(build("narrow", 1, 4.0, "bogus", None)).is_empty());
+        assert!(err(build("narrow", 1, 4.0, "bogus", None)).contains("bogus"));
     }
 
     #[test]

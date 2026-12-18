@@ -15,8 +15,8 @@ class FakeSession {
   audioCalls: boolean[] = [];
   /// Steps run with audio on, not yet taken.
   untaken = 0;
-  scenario: string | undefined;
-  constructor(_mode: string, _seed: number, _cnrDb: number, _detector: string, scenario?: string) {
+  scenario: string | null;
+  constructor(_mode: string, _seed: number, _cnrDb: number, _detector: string, scenario: string | null) {
     if (scenario === "bogus") throw new Error('unknown scenario "bogus"');
     this.scenario = scenario;
     wasm.sessions.push(this);
@@ -24,7 +24,7 @@ class FakeSession {
   step(n: number): string {
     if (wasm.stepThrows) throw new Error("decode failed");
     // wasm-bindgen passes `steps: u32` as `n >>> 0`, which turns Infinity into 0.
-    const k = this.scenario === undefined ? n >>> 0 : Math.min(n >>> 0, wasm.steps - this.steps);
+    const k = this.scenario === null ? n >>> 0 : Math.min(n >>> 0, wasm.steps - this.steps);
     this.steps += k;
     if (this.audioCalls.at(-1)) this.untaken += k;
     return "[]";
@@ -46,7 +46,7 @@ class FakeSession {
     return this.steps * 0.01;
   }
   state(): string {
-    return this.scenario === undefined || this.steps < wasm.steps ? "running" : "done";
+    return this.scenario === null || this.steps < wasm.steps ? "running" : "done";
   }
   free() {
     this.freed = true;
@@ -154,7 +154,7 @@ describe("worker", () => {
   it("runs a session without a scenario until it is closed", async () => {
     await send({ kind: "open", id: 1, config: config(0, false, null) });
     const s = wasm.sessions[0];
-    expect(s.scenario).toBeUndefined();
+    expect(s.scenario).toBeNull();
     await vi.waitFor(() => expect(s.steps).toBeGreaterThan(wasm.steps));
     expect(posted.some((m) => m.kind === "end")).toBe(false);
     await send({ kind: "close", id: 1 });

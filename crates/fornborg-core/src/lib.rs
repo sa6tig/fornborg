@@ -11,10 +11,20 @@ pub use pair::{Event, Pair, PairConfig, UnknownMode, A, B, CHANNELS, KEYUP_S, MO
 pub use session::{Scenario, Session, State};
 pub use vardefm_modem::Detector;
 
-/// The scenario the page names `name`, ready to start; None for a name it does not know.
+/// The scenario named `name`, ready to start; None for an unknown name.
 pub fn scenario(name: &str) -> Option<Box<dyn Scenario>> {
     match name {
         "clean" => Some(Box::new(Clean::default())),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn scenarios_are_found_by_name_only() {
+        assert!(super::scenario("clean").is_some());
+        assert!(super::scenario("Clean").is_none());
+        assert!(super::scenario("bogus").is_none());
     }
 }

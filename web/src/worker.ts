@@ -85,7 +85,7 @@ const open = async (id: number, config: SessionConfig) => {
   // After the await: two opens can wait on the load together, and the later must close the earlier.
   close();
   const t0 = performance.now();
-  const sim = new WasmSession(config.mode, config.seed, config.cnrDb, config.detector, config.scenario ?? undefined);
+  const sim = new WasmSession(config.mode, config.seed, config.cnrDb, config.detector, config.scenario);
   const t1 = performance.now();
   const early = pending?.id === id ? pending : undefined;
   pending = undefined;
