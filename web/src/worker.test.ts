@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FromWorker, SessionConfig, ToWorker } from "./messages";
+import type { FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
 
 /// Frames per 10 ms step at 48 kHz.
 const STEP = 480;
@@ -16,9 +16,18 @@ class FakeSession {
   /// Steps run with audio on, not yet taken.
   untaken = 0;
   scenario: string | null;
-  constructor(_mode: string, _seed: number, _cnrDb: number, _detector: string, scenario: string | null) {
+  fading: string | null;
+  constructor(
+    _mode: string,
+    _seed: number,
+    _cnrDb: number,
+    fading: string | null,
+    _detector: string,
+    scenario: string | null,
+  ) {
     if (scenario === "bogus") throw new Error('unknown scenario "bogus"');
     this.scenario = scenario;
+    this.fading = fading;
     wasm.sessions.push(this);
   }
   step(n: number): string {
@@ -68,7 +77,16 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
     return wasm.load();
   },
   Session: FakeSession,
+  scenarios: () => JSON.stringify(SCENARIOS),
 }));
+
+const SCENARIOS: ScenarioInfo[] = [
+  {
+    name: "mobile",
+    description: "Fades.",
+    defaults: { mode: "narrow", seed: 1, cnrDb: 10, fading: "rayleigh:10", detector: "sc" },
+  },
+];
 
 type Scope = {
   postMessage: (m: FromWorker, transfer: Transferable[]) => void;
@@ -91,6 +109,7 @@ const config = (speed: number, sound = false, scenario: string | null = "clean")
   seed: 1,
   speed,
   cnrDb: 10,
+  fading: null,
   detector: "sc",
   sound,
 });
@@ -149,6 +168,37 @@ describe("worker", () => {
   it("builds the session with the scenario it names", async () => {
     await send({ kind: "open", id: 1, config: config(0) });
     expect(wasm.sessions[0].scenario).toBe("clean");
+  });
+
+  it("builds the session with the fading it names", async () => {
+    await send({ kind: "open", id: 1, config: { ...config(0), fading: "rayleigh:10" } });
+    expect(wasm.sessions[0].fading).toBe("rayleigh:10");
+  });
+
+  it("lists the scenarios under the id of the request", async () => {
+    await send({ kind: "scenarios", id: 1 });
+    expect(posted).toEqual([{ id: 1, kind: "scenarios", scenarios: SCENARIOS }]);
+    expect(wasm.sessions).toEqual([]);
+  });
+
+  it("reports a failed wasm load to a scenarios request, and loads again on the next", async () => {
+    wasm.load = () => Promise.reject(new Error("no wasm"));
+    await send({ kind: "scenarios", id: 1 });
+    expect(posted).toEqual([{ id: 1, kind: "error", message: "Error: no wasm" }]);
+
+    wasm.load = () => Promise.resolve();
+    await send({ kind: "scenarios", id: 2 });
+    expect(posted[1]).toEqual({ id: 2, kind: "scenarios", scenarios: SCENARIOS });
+  });
+
+  it("lists the scenarios without disturbing a running session", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(1) });
+    await send({ kind: "scenarios", id: 2 });
+    const count = posted.length;
+
+    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true));
+    expect(wasm.sessions[0].freed).toBe(false);
   });
 
   it("runs a session without a scenario until it is closed", async () => {

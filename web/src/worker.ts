@@ -1,5 +1,12 @@
-import init, { Session as WasmSession } from "../pkg/fornborg_wasm.js";
-import { type FromWorker, type JsEvent, type SessionConfig, sendsAudio, type ToWorker } from "./messages";
+import init, { scenarios, Session as WasmSession } from "../pkg/fornborg_wasm.js";
+import {
+  type FromWorker,
+  type JsEvent,
+  type ScenarioInfo,
+  type SessionConfig,
+  sendsAudio,
+  type ToWorker,
+} from "./messages";
 
 /// Simulated seconds per step.
 const STEP_S = 0.01;
@@ -85,7 +92,7 @@ const open = async (id: number, config: SessionConfig) => {
   // After the await: two opens can wait on the load together, and the later must close the earlier.
   close();
   const t0 = performance.now();
-  const sim = new WasmSession(config.mode, config.seed, config.cnrDb, config.detector, config.scenario);
+  const sim = new WasmSession(config.mode, config.seed, config.cnrDb, config.fading, config.detector, config.scenario);
   const t1 = performance.now();
   const early = pending?.id === id ? pending : undefined;
   pending = undefined;
@@ -135,6 +142,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   try {
     switch (m.kind) {
+      case "scenarios":
+        await load();
+        post({ id: m.id, kind: "scenarios", scenarios: JSON.parse(scenarios()) as ScenarioInfo[] });
+        break;
       case "open":
         await open(m.id, m.config);
         break;

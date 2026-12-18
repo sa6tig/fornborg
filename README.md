@@ -1,6 +1,6 @@
 # fornborg
 
-vardeFM in the browser. Two stations, A and B, run over vardeFM's simulated FM channel in a Web Worker and play a scenario: A calls B, sends a text and disconnects. The page draws each burst on a timeline and prints the log.
+vardeFM in the browser. Two stations, A and B, run over vardeFM's simulated FM channel in a Web Worker and play a scenario: A calls B, sends a text and disconnects, over a clean, a marginal or a fading channel, or to a B that does not answer. The page draws each burst on a timeline and prints the log.
 
 | Path | What |
 |---|---|
@@ -21,9 +21,9 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints. The page opens on `#/demo`. Set the mode, the CNR and the burst detector, and press Run. The speed, from real time to as fast as possible, can also change while the session runs. With Sound set to mono or stereo, the page plays what a receiver on the channel hears, at 1x and 2x only, and the timeline and the log follow the sound. 2x plays at twice the pitch. Stereo puts A's transmissions on the left and B's on the right, with 20 % of each also on the other side.
+Open the address Vite prints. The page opens on `#/demo`. Pick a scenario: its description shows next to the picker, and its defaults load into the mode, CNR and burst detector controls, which can then be changed. The scenario's fading and seed have no control and always apply. Press Run. The speed, from real time to as fast as possible, can also change while the session runs. With Sound set to mono or stereo, the page plays what a receiver on the channel hears, at 1x and 2x only, and the timeline and the log follow the sound. 2x plays at twice the pitch. Stereo puts A's transmissions on the left and B's on the right, with 20 % of each also on the other side.
 
-`cargo test` runs the scenario natively. `npm test` in `web/` tests the worker protocol in Node, with the wasm replaced by a fake, the audio player's ring buffer and the queue that holds events until their sound has played.
+`cargo test` runs the scenarios natively and checks that each reaches the outcome it is meant to show. `npm test` in `web/` tests the worker protocol in Node, with the wasm replaced by a fake, the audio player's ring buffer and the queue that holds events until their sound has played.
 
 With [just](https://github.com/casey/just) 1.42 or later and [uv](https://github.com/astral-sh/uv) installed, `just ci` runs the checks that CI runs (zizmor's online audits only when `GH_TOKEN` is set), and `just dev` builds the wasm and starts the dev server. `just --list` shows the other recipes.
 

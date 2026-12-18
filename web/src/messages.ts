@@ -2,7 +2,9 @@
 export type Detector = "sc" | "mf";
 
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
-/// `cnrDb`: carrier-to-noise ratio of the channel, dB.
+/// `cnrDb`: carrier-to-noise ratio of the channel, dB; with fading, the mean CNR.
+/// `fading`: flat fading of the carrier, "rayleigh:<Doppler Hz>" or
+/// "rician:<Doppler Hz>:<K dB>"; null for a static channel.
 /// `sound`: send the channel's audio; the worker makes it only while the speed is 1 or 2.
 /// `scenario`: the scenario that drives the stations, such as "clean"; null for none,
 /// and then the session runs until closed.
@@ -12,9 +14,24 @@ export type SessionConfig = {
   seed: number;
   speed: number;
   cnrDb: number;
+  fading: string | null;
   detector: Detector;
   sound: boolean;
 };
+
+/// Mirrors `JsDefaults` in `crates/fornborg-wasm/src/lib.rs`: the `SessionConfig`
+/// fields a scenario sets. `cnrDb` null is a noiseless channel.
+export type ScenarioDefaults = {
+  mode: string;
+  seed: number;
+  cnrDb: number | null;
+  fading: string | null;
+  detector: Detector;
+};
+
+/// Mirrors `JsScenario` in `crates/fornborg-wasm/src/lib.rs`. `name` is what
+/// `SessionConfig.scenario` takes.
+export type ScenarioInfo = { name: string; description: string; defaults: ScenarioDefaults };
 
 /// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
 /// The worker and the page both follow this one rule. At 5x, the next speed the
@@ -30,15 +47,20 @@ export type JsEvent =
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
 /// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
+/// `scenarios` asks for the list of scenarios; its `id` names the reply, not a session,
+/// and comes from the same count as the sessions' ids.
 export type ToWorker =
   | { kind: "open"; id: number; config: SessionConfig }
+  | { kind: "scenarios"; id: number }
   | { kind: "speed"; id: number; speed: number }
   | { kind: "sound"; id: number; on: boolean }
   | { kind: "close"; id: number };
 
 /// Every message names the session it belongs to, so the page can drop the
-/// stragglers of a session it has closed.
+/// stragglers of a session it has closed. A `scenarios` request gets a `scenarios`
+/// reply or an `error` with its id.
 export type FromWorker = { id: number } & (
+  | { kind: "scenarios"; scenarios: ScenarioInfo[] }
   | { kind: "built"; ms: number }
   /// `now`: simulated time after these events, seconds.
   | { kind: "events"; events: JsEvent[]; now: number }
