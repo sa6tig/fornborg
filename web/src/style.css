@@ -25,6 +25,8 @@
   --tl-label: #fdf6e3;
   --tl-label-on-ack: #002b36;
   --tl-hatch: #fdf6e3;
+  /* Light stripes vanish on the pale ack bar. */
+  --tl-hatch-on-ack: #002b36;
   --tl-lane: #1c4b57;
   --tl-axis: #586e75;
 
@@ -36,6 +38,8 @@
   --fs-small: 13px;
   --fs-caption: 12px;
   --fs-mono: 13px;
+  --fs-chart: 10px;
+  --fs-wordmark: 18px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -48,6 +52,9 @@
   --radius-card: 8px;
   --control-h: 36px;
   --rail-w: 184px;
+  --rail-pad: 20px;
+  /* Width of the current-page bar; other links are indented by it so text lines up. */
+  --rail-mark: 3px;
 }
 
 @media (prefers-color-scheme: light) {
@@ -69,6 +76,7 @@
     --tl-ack: #b8b2a0;
     --tl-lane: #d9d2bf;
     --tl-axis: #93a1a1;
+    --tl-hatch-on-ack: #073642;
   }
 }
 
@@ -137,7 +145,7 @@ button.primary {
   background: var(--accent);
   color: var(--on-accent);
   font-weight: 600;
-  padding: 0 18px;
+  padding: 0 var(--space-4);
 }
 
 button:disabled,
@@ -160,21 +168,21 @@ input[type="range"] {
   flex: none;
   width: var(--rail-w);
   background: var(--surface);
-  padding: 20px 0;
+  padding: var(--rail-pad) 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
 .wordmark {
-  padding: 0 20px var(--space-4);
+  padding: 0 var(--rail-pad) var(--space-4);
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
 .wordmark b {
-  font-size: 18px;
+  font-size: var(--fs-wordmark);
   color: var(--text-strong);
 }
 
@@ -185,14 +193,14 @@ input[type="range"] {
 
 .rail a {
   display: block;
-  padding: 10px 20px 10px 23px;
+  padding: var(--space-3) var(--rail-pad) var(--space-3) calc(var(--rail-pad) + var(--rail-mark));
   color: var(--text);
   text-decoration: none;
 }
 
 .rail a[aria-current="page"] {
-  padding-left: 20px;
-  border-left: 3px solid var(--accent);
+  padding-left: var(--rail-pad);
+  border-left: var(--rail-mark) solid var(--accent);
   background: var(--surface-raised);
   color: var(--text-strong);
   font-weight: 600;
@@ -201,10 +209,10 @@ input[type="range"] {
 .view {
   flex: 1;
   min-width: 0;
-  padding: 28px var(--space-6);
+  padding: var(--space-6);
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-5);
 }
 
 @media (max-width: 720px) {
@@ -228,14 +236,18 @@ input[type="range"] {
     display: none;
   }
 
+  .rail a {
+    padding: var(--space-3) var(--rail-pad);
+  }
+
   .rail a[aria-current="page"] {
     border-left: 0;
-    border-bottom: 3px solid var(--accent);
-    padding: 10px 20px 7px;
+    border-bottom: var(--rail-mark) solid var(--accent);
+    padding-bottom: calc(var(--space-3) - var(--rail-mark));
   }
 
   .view {
-    padding: 20px var(--space-4);
+    padding: var(--space-5) var(--space-4);
   }
 }
 
@@ -246,7 +258,7 @@ input[type="range"] {
 .controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 20px;
+  gap: var(--space-5);
   align-items: flex-end;
   background: var(--surface);
   border-radius: var(--radius-card);
@@ -256,7 +268,7 @@ input[type="range"] {
 .controls label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
   font-size: var(--fs-small);
 }
 
@@ -292,8 +304,8 @@ input[type="range"] {
 .legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) 20px;
-  padding: 6px var(--space-1) 0;
+  gap: var(--space-2) var(--space-5);
+  padding: var(--space-2) var(--space-1) 0;
   font-size: var(--fs-small);
   color: var(--text-muted);
 }
@@ -303,7 +315,7 @@ input[type="range"] {
   display: inline-block;
   width: 14px;
   height: 10px;
-  margin-right: 6px;
+  margin-right: var(--space-2);
   vertical-align: baseline;
 }
 
@@ -317,6 +329,11 @@ input[type="range"] {
 
 .legend .ack::before {
   background: var(--tl-ack);
+}
+
+.legend .failed::before,
+.legend .missed::before {
+  background: repeating-linear-gradient(45deg, transparent 0 2px, var(--fail) 2px 3px);
 }
 
 .legend .failed::before {
@@ -358,7 +375,7 @@ input[type="range"] {
 }
 
 .timeline .tick {
-  font-size: 10px;
+  font-size: var(--fs-chart);
   fill: var(--text-muted);
 }
 
@@ -394,6 +411,14 @@ input[type="range"] {
   stroke-width: 2;
 }
 
+.timeline .hatch-stripe.on-ack {
+  fill: var(--tl-hatch-on-ack);
+}
+
+.timeline .lost.on-ack {
+  fill: url(#tl-hatch-ack);
+}
+
 .timeline .lost.missed {
   stroke-dasharray: 5 3;
 }
@@ -413,7 +438,7 @@ input[type="range"] {
 }
 
 .timeline .note {
-  font-size: 10px;
+  font-size: var(--fs-chart);
   fill: var(--text-muted);
 }
 

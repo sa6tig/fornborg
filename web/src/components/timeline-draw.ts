@@ -47,7 +47,8 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
   const txs = events.filter((e): e is Tx => e.kind === "tx");
   const rxs = events.filter((e): e is Rx => e.kind === "rx");
   const parts: string[] = [
-    `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern></defs>`,
+    `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern>` +
+      `<pattern id="tl-hatch-ack" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe on-ack" width="2" height="6"/></pattern></defs>`,
   ];
 
   for (const i of [0, 1]) {
@@ -70,7 +71,10 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
     const box = `x="${x0}" y="${y}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}"`;
     parts.push(`<rect class="${kind(tx)}" ${box}><title>${title}</title></rect>`);
     // A lost burst is hatched as well as outlined, so it does not rely on colour.
-    if (missed || cwFailed) parts.push(`<rect class="lost${missed ? " missed" : ""}" ${box} pointer-events="none"/>`);
+    if (missed || cwFailed) {
+      const cls = `lost${missed ? " missed" : ""}${kind(tx) === "ack" ? " on-ack" : ""}`;
+      parts.push(`<rect class="${cls}" ${box} pointer-events="none"/>`);
+    }
     const text = label(tx);
     if (x1 - x0 > text.length * 7 + 6) {
       const on = kind(tx) === "ack" ? " on-ack" : "";

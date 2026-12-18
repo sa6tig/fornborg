@@ -78,12 +78,12 @@ export function Demo() {
           CNR
           <span class="range">
             <input
-            type="range"
-            min="0"
-            max="30"
-            step="1"
-            value={cnrDb}
-            disabled={running}
+              type="range"
+              min="0"
+              max="30"
+              step="1"
+              value={cnrDb}
+              disabled={running}
               onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
             />
             <output>{cnrDb} dB</output>
