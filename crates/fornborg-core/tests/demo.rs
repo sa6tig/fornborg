@@ -39,6 +39,9 @@ fn unknown_mode_is_an_error() {
     assert_eq!(Demo::new(&cfg).err(), Some(UnknownMode("bogus".into())));
 }
 
+/// The modem's sample rate, Hz.
+const FS: f64 = 48_000.0;
+
 /// Runs with audio on until `until_s` or the end; returns each step's events and audio.
 fn run_with_audio(cfg: &PairConfig, until_s: f64) -> Vec<(Vec<Event>, Vec<f32>)> {
     let mut demo = Demo::new(cfg).unwrap();
@@ -66,19 +69,19 @@ fn audio_is_silent_until_the_first_carrier_is_up() {
         panic!("no burst in the first 2 s")
     };
     let first_sound = steps.iter().flat_map(|(_, a)| a).position(|&x| x != 0.0).unwrap();
-    assert!(first_sound as f64 / 48_000.0 >= t + KEYUP_S, "sound at sample {first_sound}");
+    assert!(first_sound as f64 / FS >= t + KEYUP_S, "sound at sample {first_sound}");
 }
 
 #[test]
 fn audio_is_not_silent_during_a_received_burst() {
     let steps = run_with_audio(&PairConfig::default(), 2.0);
-    let mut audio = steps.iter().flat_map(|(_, a)| a.iter().copied());
+    let audio = steps.iter().flat_map(|(_, a)| a.iter().copied());
     let Some(Event::Tx { t, seconds, .. }) = steps.iter().flat_map(|(e, _)| e).find(|e| matches!(e, Event::Tx { .. }))
     else {
         panic!("no burst in the first 2 s")
     };
-    let (start, len) = ((t * 48_000.0) as usize, (*seconds * 48_000.0) as usize);
-    assert!(audio.by_ref().skip(start).take(len).any(|x| x != 0.0));
+    let (start, len) = ((t * FS) as usize, (*seconds as f64 * FS) as usize);
+    assert!(audio.skip(start).take(len).any(|x| x != 0.0));
 }
 
 #[test]
@@ -89,6 +92,8 @@ fn audio_off_gives_no_samples() {
     }
     assert!(demo.take_audio().is_empty());
     demo.set_audio(true);
+    demo.step();
+    assert_eq!(demo.take_audio().len(), STEP);
     demo.step();
     demo.set_audio(false);
     assert!(demo.take_audio().is_empty());
