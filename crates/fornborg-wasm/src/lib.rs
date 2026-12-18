@@ -44,9 +44,7 @@ impl JsDemo {
         if !cnr_db.is_finite() {
             return Err(JsError::new("CNR must be a finite number of dB"));
         }
-        let Some(detector) = Detector::ALL.into_iter().find(|d| d.name() == detector) else {
-            return Err(JsError::new("detector must be sc or mf"));
-        };
+        let detector: Detector = detector.parse().map_err(|e: String| JsError::new(&e))?;
         let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), detector };
         Ok(JsDemo(Demo::new(&cfg)?))
     }
