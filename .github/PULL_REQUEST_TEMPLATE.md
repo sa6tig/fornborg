@@ -1,5 +1,5 @@
+<!-- The whole description must make sense with only the repository and the diff: no outside plans, mockups, chats or option labels. -->
 ## What and why
-<!-- Must make sense with only the repository and the diff: no outside plans, mockups, chats or option labels. -->
 
 ## How it was tested
 <!-- Tests, and what was looked at in the browser. -->
