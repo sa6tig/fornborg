@@ -1,4 +1,4 @@
-import type { JsEvent } from "./messages";
+import type { JsEvent } from "../messages";
 
 type Tx = Extract<JsEvent, { kind: "tx" }>;
 type Rx = Extract<JsEvent, { kind: "rx" }>;

@@ -6,7 +6,7 @@ vardeFM in the browser. Two stations, A and B, run over vardeFM's simulated FM c
 |---|---|
 | `crates/fornborg-core` | The station pair and the script. No I/O. |
 | `crates/fornborg-wasm` | wasm-bindgen wrapper. |
-| `web/` | Vite page and worker. |
+| `web/` | Preact page and worker, built with Vite. |
 
 vardeFM is a git dependency pinned in `Cargo.toml`.
 
@@ -21,7 +21,7 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints, set the CNR and the burst detector, and press Run. The session plays in real time. Add `?mode=wide` for wide mode, and `?speed=10` for ten times real time (`0`: as fast as possible).
+Open the address Vite prints. The page opens on `#/demo`. Set the CNR and the burst detector, and press Run. The session plays in real time. Add `?mode=wide` for wide mode, and `?speed=10` for ten times real time (`0`: as fast as possible).
 
 `cargo test` runs the script natively.
 

@@ -10,7 +10,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 |---|---|
 | `crates/fornborg-core` | Station pair and script. Pure Rust, no I/O, no serde. |
 | `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. |
-| `web/` | Vanilla TypeScript and Vite. One Web Worker runs the simulation; the page only draws. |
+| `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. |
 
 Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM. Never the reverse.
 
@@ -58,7 +58,7 @@ cd web && npm ci && npm run wasm && npm run build
 - The PR description follows `.github/PULL_REQUEST_TEMPLATE.md`.
 - Line endings are LF in the repository (`.gitattributes`); `.editorconfig` sets the rest.
 - Commit title of at most 72 characters, imperative; body 0-3 lines plus trailers: what changed and why. A title must make sense in `git log` a year from now: no PR numbers or session context in titles (fine in the body).
-- A new dependency, Rust or npm, needs a one-line justification in the commit body. Prefer none: the page has no runtime npm dependencies.
+- A new dependency, Rust or npm, needs a one-line justification in the commit body. Prefer none: the page's only runtime npm dependencies are `preact` and `@preact/signals`.
 - Never commit build output (`target/`, `web/pkg/`, `web/dist/`, `web/node_modules/`).
 
 ## Issues
@@ -80,7 +80,9 @@ cd web && npm ci && npm run wasm && npm run build
 
 - `strict` in `tsconfig.json` stays on. No `any`.
 - Messages between worker and page are typed in `web/src/messages.ts`, the single place that defines them.
-- Plain DOM and SVG, no framework.
+- Preact function components with `@preact/signals` for state. No other UI library, no CSS framework.
+- Drawings (SVG, canvas) stay imperative: a component owns the element and redraws it in an effect.
+- One view per hash route, registered in `web/src/app.tsx`. Views open sessions only through `web/src/engine.ts` and close them on unmount.
 
 ## Comments
 
