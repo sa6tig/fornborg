@@ -5,7 +5,7 @@ import { Timeline } from "../components/timeline";
 import * as engine from "../engine";
 import type { Detector, JsEvent } from "../messages";
 
-/// Simulated seconds per real second; 0 = as fast as possible.
+/// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
 const SPEEDS = [1, 2, 5, 10, 0];
 const speedText = (speed: number) => (speed > 0 ? `${speed}x` : "max");
 
@@ -70,6 +70,7 @@ export function Demo() {
   };
 
   const changeSpeed = (value: number) => {
+    if (value === speed.value) return;
     speed.value = value;
     if (session.current === undefined) return;
     engine.setSpeed(session.current, value);
@@ -118,13 +119,17 @@ export function Demo() {
         </label>
         <label>
           Speed
-          <select value={String(speed.value)} onChange={(e) => changeSpeed(Number(e.currentTarget.value))}>
-            {SPEEDS.map((v) => (
-              <option key={v} value={String(v)}>
-                {speedText(v)}
-              </option>
-            ))}
-          </select>
+          <span class="range">
+            <input
+              type="range"
+              min="0"
+              max={SPEEDS.length - 1}
+              step="1"
+              value={SPEEDS.indexOf(speed.value)}
+              onInput={(e) => changeSpeed(SPEEDS[Number(e.currentTarget.value)])}
+            />
+            <output>{speedText(speed.value)}</output>
+          </span>
         </label>
         <div class="actions">
           <button class="primary" onClick={run} disabled={running}>
