@@ -30,7 +30,7 @@ export class Player {
       throw new Error(`the browser plays audio at ${rate} Hz, not ${FS} Hz`);
     }
     this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(() => {
-      const node = new AudioWorkletNode(this.ctx, "fornborg-player", { numberOfInputs: 0, outputChannelCount: [1] });
+      const node = new AudioWorkletNode(this.ctx, "fornborg-player", { numberOfInputs: 0, outputChannelCount: [2] });
       node.connect(this.ctx.destination);
       node.onprocessorerror = () => this.onError(new Error("the audio worklet stopped with an error"));
       node.port.onmessage = (e: MessageEvent<FromPlayer>) => {
@@ -46,8 +46,18 @@ export class Player {
   }
 
   /// Takes ownership of `samples`: its buffer is transferred to the worklet.
-  play(t: number, samples: Float32Array) {
-    this.send({ kind: "audio", t, samples }, [samples.buffer]);
+  play(t: number, channels: number, samples: Float32Array) {
+    this.send({ kind: "audio", t, channels, samples }, [samples.buffer]);
+  }
+
+  /// Simulated seconds per real second, 1 or 2. A change waits for a new lead.
+  setRate(rate: number) {
+    this.send({ kind: "rate", rate });
+  }
+
+  /// Plays both channels on both speakers, or each on its own.
+  setMono(on: boolean) {
+    this.send({ kind: "mono", on });
   }
 
   /// Plays what is buffered without waiting for the lead: the session has ended.

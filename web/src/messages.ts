@@ -50,11 +50,15 @@ export type FromWorker = { id: number } & (
 
 /// From the page to the audio player's worklet. `audio` is a `FromWorker` audio
 /// message passed on; `drain` plays the rest without waiting for the lead;
-/// `flush` drops everything buffered and starts epoch `epoch`.
+/// `flush` drops everything buffered and starts epoch `epoch`; `rate` plays
+/// `rate` simulated seconds per real second, 1 or 2, at that multiple of the
+/// pitch; `mono` plays the sum of both channels on both speakers.
 export type ToPlayer =
-  | { kind: "audio"; t: number; samples: Float32Array }
+  | { kind: "audio"; t: number; channels: number; samples: Float32Array }
   | { kind: "drain" }
-  | { kind: "flush"; epoch: number };
+  | { kind: "flush"; epoch: number }
+  | { kind: "rate"; rate: number }
+  | { kind: "mono"; on: boolean };
 
 /// From the worklet to the page. `t`: simulated time of the next sample to play,
 /// seconds, as the worklet hands samples to the output; sent when it changes.

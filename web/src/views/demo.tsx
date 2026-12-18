@@ -107,7 +107,7 @@ export function Demo() {
           }
           break;
         case "audio":
-          if (sound.value) player.current?.play(m.t, m.samples);
+          if (sound.value) player.current?.play(m.t, m.channels, m.samples);
           break;
         case "end":
           if (holding()) {
