@@ -38,16 +38,7 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs this list on every PR and must pass before merge. Run it locally before declaring a branch ready, and keep the two in step.
-
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo clippy -p fornborg-wasm --target wasm32-unknown-unknown --locked -- -D warnings
-cargo test --workspace --locked
-uvx zizmor@1.33.1 .
-cd web && npm ci && npm run wasm && npm run build && npm test
-```
+CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass before merge. The `justfile` recipe `ci` runs the same checks locally. Run `just ci` before declaring a branch ready, and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
 
 - `rust-toolchain.toml` pins the Rust version for local builds and CI, so a new release's lints cannot turn CI red on an unrelated PR. Bump it on purpose, in its own PR, and fix what the new clippy finds there.
 - `[profile.dev] opt-level = 2` is deliberate: at opt-level 0 the LDPC decode makes `cargo test` far too slow.
