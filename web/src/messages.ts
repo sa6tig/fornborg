@@ -1,5 +1,6 @@
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
-export type Start = { mode: string; seed: number; speed: number };
+/// `cnrDb`: carrier-to-noise ratio of the channel, dB.
+export type Start = { mode: string; seed: number; speed: number; cnrDb: number };
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 export type JsEvent =

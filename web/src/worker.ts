@@ -18,7 +18,7 @@ self.onmessage = async (e: MessageEvent<Start>) => {
   try {
     await init();
     const t0 = performance.now();
-    const demo = new Demo(e.data.mode, e.data.seed);
+    const demo = new Demo(e.data.mode, e.data.seed, e.data.cnrDb);
     const t1 = performance.now();
     post({ kind: "built", ms: t1 - t0 });
     const speed = e.data.speed;

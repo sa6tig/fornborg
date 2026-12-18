@@ -76,7 +76,8 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
       const rxX = x(rx.t);
       const ry = LANE_Y[rx.station];
       const fill = rx.ok < rx.ncw ? BAD : "#333";
-      const note = `${rx.ok}/${rx.ncw} ${rx.snr_db.toFixed(0)} dB`;
+      // Math.round, not toFixed: toFixed(0) prints -0.3 as "-0".
+      const note = `${rx.ok}/${rx.ncw} ${Math.round(rx.snr_db)} dB`;
       // Near the right edge the note goes left of the mark, so it is not cut off.
       const right = rxX + 60 > width;
       const at = right ? `x="${rxX - 6}" text-anchor="end"` : `x="${rxX + 6}"`;

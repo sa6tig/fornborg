@@ -34,13 +34,17 @@ pub struct JsDemo(Demo);
 
 #[wasm_bindgen(js_class = Demo)]
 impl JsDemo {
-    /// `mode`: "narrow" or "wide". Builds the modem, which takes a while.
+    /// `mode`: "narrow" or "wide". `cnr_db`: carrier-to-noise ratio of the channel.
+    /// Builds the modem, which takes a while.
     #[wasm_bindgen(constructor)]
-    pub fn new(mode: &str, seed: u32) -> Result<JsDemo, JsError> {
+    pub fn new(mode: &str, seed: u32, cnr_db: f32) -> Result<JsDemo, JsError> {
         if !matches!(mode, "narrow" | "wide") {
             return Err(JsError::new("mode must be narrow or wide"));
         }
-        let cfg = PairConfig { mode: mode.into(), seed: seed.into(), ..PairConfig::default() };
+        if !cnr_db.is_finite() {
+            return Err(JsError::new("CNR must be a finite number of dB"));
+        }
+        let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db) };
         Ok(JsDemo(Demo::new(&cfg)))
     }
 

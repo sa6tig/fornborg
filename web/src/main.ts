@@ -4,6 +4,11 @@ import { draw } from "./timeline";
 const button = document.querySelector<HTMLButtonElement>("#run")!;
 const log = document.querySelector<HTMLPreElement>("#log")!;
 const timeline = document.querySelector<SVGSVGElement>("#timeline")!;
+const cnr = document.querySelector<HTMLInputElement>("#cnr")!;
+const cnrValue = document.querySelector<HTMLOutputElement>("#cnr-value")!;
+cnr.oninput = () => {
+  cnrValue.textContent = `${cnr.value} dB`;
+};
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") ?? "narrow";
 const asked = Number(params.get("speed") ?? "1");
@@ -14,18 +19,24 @@ const print = (line: string) => {
   log.textContent += line + "\n";
 };
 
+const busy = (on: boolean) => {
+  button.disabled = on;
+  cnr.disabled = on;
+};
+
 button.onclick = () => {
-  button.disabled = true;
+  busy(true);
   log.textContent = "";
   const events: JsEvent[] = [];
   draw(timeline, events, 0);
-  print(`mode ${mode}, speed ${speed}, building modem...`);
+  const cnrDb = Number(cnr.value);
+  print(`mode ${mode}, CNR ${cnrDb} dB, speed ${speed}, building modem...`);
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   // A worker or wasm file that fails to load reports only here.
   worker.onerror = (e) => {
     print(`error: ${e.message || "the worker failed to load; has npm run wasm been run?"}`);
     worker.terminate();
-    button.disabled = false;
+    busy(false);
   };
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const m = e.data;
@@ -50,8 +61,8 @@ button.onclick = () => {
     }
     if (m.kind === "end" || m.kind === "error") {
       worker.terminate();
-      button.disabled = false;
+      busy(false);
     }
   };
-  worker.postMessage({ mode, seed: 1, speed } satisfies Start);
+  worker.postMessage({ mode, seed: 1, speed, cnrDb } satisfies Start);
 };
