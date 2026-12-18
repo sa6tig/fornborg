@@ -59,12 +59,18 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
   for (const tx of txs) {
     const end = tx.t + tx.seconds;
     const rx = decodeOf(tx, rxs);
-    const lost = !rx && now > end + DECODE_WINDOW_S;
-    const bad = lost || (rx !== undefined && rx.ok < rx.ncw);
+    // Two ways to lose a burst: no Rx at all means the receiver missed it or its
+    // header failed; an Rx with ok < ncw means the header decoded and codewords failed.
+    const missed = !rx && now > end + DECODE_WINDOW_S;
+    const cwFailed = rx !== undefined && rx.ok < rx.ncw;
     const [x0, x1] = [x(tx.t), x(Math.min(end, now))];
     const y = LANE_Y[tx.station];
-    const title = esc(tx.text) + (lost ? "\nnot decoded" : "");
-    const stroke = bad ? `stroke="${BAD}" stroke-width="2"` : "";
+    const title = esc(tx.text) + (missed ? "\nmissed: not detected or header failed" : "");
+    const stroke = missed
+      ? `stroke="${BAD}" stroke-width="2" stroke-dasharray="4 3"`
+      : cwFailed
+        ? `stroke="${BAD}" stroke-width="2"`
+        : "";
     parts.push(
       `<rect x="${x0}" y="${y}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}" fill="${colour(tx)}" ${stroke}><title>${title}</title></rect>`,
     );
@@ -84,6 +90,14 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
       parts.push(
         `<path d="M${rxX} ${ry + LANE_H + 2} l-4 7 h8 z" fill="${fill}"><title>${esc(rx.text)}</title></path>`,
         `<text ${at} y="${ry + LANE_H + 10}" font-size="10" fill="${fill}">${note}</text>`,
+      );
+    }
+    if (missed) {
+      const mx = x(end);
+      const my = LANE_Y[1 - tx.station];
+      parts.push(
+        `<path d="M${mx} ${my + LANE_H + 2} l-4 7 h8 z" fill="white" stroke="${BAD}"><title>missed: not detected or header failed</title></path>`,
+        `<text x="${mx + 6}" y="${my + LANE_H + 10}" font-size="10" fill="${BAD}">missed</text>`,
       );
     }
   }
