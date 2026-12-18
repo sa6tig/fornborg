@@ -8,7 +8,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 
 | Path | Role |
 |---|---|
-| `crates/fornborg-core` | Station pair and script. Pure Rust, no I/O, no serde. |
+| `crates/fornborg-core` | Station pair, `Session` and the `Scenario` impls. Pure Rust, no I/O, no serde. |
 | `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. |
 | `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. |
 

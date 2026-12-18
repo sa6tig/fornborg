@@ -1,8 +1,8 @@
-//! JavaScript wrapper around [`fornborg_core::Demo`].
+//! JavaScript wrapper around a [`fornborg_core::Session`] that plays [`fornborg_core::Clean`].
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Demo, Detector, Event, PairConfig, State, CHANNELS};
+use fornborg_core::{Clean, Detector, Event, PairConfig, Session, State, CHANNELS};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -32,7 +32,7 @@ impl From<&Event> for JsEvent {
 }
 
 #[wasm_bindgen(js_name = Demo)]
-pub struct JsDemo(Demo);
+pub struct JsDemo(Session);
 
 #[wasm_bindgen(js_class = Demo)]
 impl JsDemo {
@@ -46,7 +46,7 @@ impl JsDemo {
         }
         let detector: Detector = detector.parse().map_err(|e: String| JsError::new(&e))?;
         let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), detector };
-        Ok(JsDemo(Demo::new(&cfg)?))
+        Ok(JsDemo(Session::new(&cfg, Some(Box::new(Clean::default())))?))
     }
 
     /// Runs up to `steps` steps of 10 ms; returns their events as a JSON array.
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn every_burst_is_one_tx_and_one_rx_in_the_json() {
-        let mut demo = JsDemo(Demo::new(&PairConfig::default()).unwrap());
+        let mut demo = JsDemo(Session::new(&PairConfig::default(), Some(Box::new(Clean::default()))).unwrap());
         let mut events: Vec<Value> = Vec::new();
         while demo.0.state() == State::Running {
             events.extend(serde_json::from_str::<Vec<Value>>(&demo.step(100)).unwrap());
