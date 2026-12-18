@@ -13,10 +13,14 @@ use vardefm_sim::{transmit, FmChannelConfig};
 /// Samples per step: 10 ms at 48 kHz.
 pub const STEP: usize = 480;
 
-/// Scales the monitor audio into full scale. Unscaled, the sum peaked at up to about
-/// 5.3 in runs of 30 s with seeds 1 to 3 at 0, 4, 20 and 60 dB, in both modes, and
-/// hardly changed with the CNR: the OFDM crest sets the peak, not the noise.
-/// A collision of two bursts can still clip.
+/// Channels of the monitor audio: left is what A transmits as heard on the channel
+/// (what B receives), right is what B transmits.
+pub const CHANNELS: usize = 2;
+
+/// Scales the monitor audio into full scale. Unscaled, the sum of both channels peaked
+/// at up to about 5.3 in runs of 30 s with seeds 1 to 3 at 0, 4, 20 and 60 dB, in both
+/// modes, and hardly changed with the CNR: the OFDM crest sets the peak, not the noise.
+/// Each channel alone stays within full scale; a mono sum of a collision can clip.
 pub const MONITOR_GAIN: f32 = 0.15;
 
 pub const A: usize = 0;
@@ -161,7 +165,7 @@ impl Pair {
     }
 
     /// Turns the monitor receiver on or off. While it is on, each step appends `STEP`
-    /// samples to the audio that [`Pair::take_audio`] returns. Turning it off drops
+    /// frames of `CHANNELS` samples to the audio that [`Pair::take_audio`] returns. Turning it off drops
     /// what was not taken.
     pub fn set_audio(&mut self, on: bool) {
         if on != self.audio.is_some() {
@@ -169,9 +173,9 @@ impl Pair {
         }
     }
 
-    /// Drains the monitor audio made since the last call: the sum of what both
-    /// stations receive, scaled by `MONITOR_GAIN`, at the modem's sample rate.
-    /// Empty while audio is off.
+    /// Drains the monitor audio made since the last call: what each station receives,
+    /// scaled by `MONITOR_GAIN`, at the modem's sample rate, interleaved by frame with
+    /// the channel of its transmitter (see `CHANNELS`). Empty while audio is off.
     pub fn take_audio(&mut self) -> Vec<f32> {
         self.audio.as_mut().map(std::mem::take).unwrap_or_default()
     }
@@ -202,7 +206,7 @@ impl Pair {
         }
 
         let (a, b) = (self.t, self.t + STEP as u64);
-        let mut mix = self.audio.is_some().then(|| vec![0f32; STEP]);
+        let mut frames = self.audio.is_some().then(|| vec![0f32; STEP * CHANNELS]);
         for i in 0..2 {
             let mut chunk = vec![0f32; STEP];
             for (s, audio) in &self.incoming[i] {
@@ -215,16 +219,18 @@ impl Pair {
                 }
             }
             self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
-            if let Some(mix) = &mut mix {
-                mix.iter_mut().zip(&chunk).for_each(|(m, x)| *m += x * MONITOR_GAIN);
+            if let Some(frames) = &mut frames {
+                // Station i hears the other station's transmission, whose channel is 1 - i.
+                let ch = 1 - i;
+                frames.chunks_exact_mut(CHANNELS).zip(&chunk).for_each(|(f, x)| f[ch] = x * MONITOR_GAIN);
             }
             for burst in self.stations[i].rx_audio(now, &chunk) {
                 let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
                 events.push(Event::Rx { t: now, station: i, header: burst.header, codewords_ok, snr_db: burst.snr_db });
             }
         }
-        if let (Some(audio), Some(mix)) = (&mut self.audio, mix) {
-            audio.extend(mix);
+        if let (Some(audio), Some(frames)) = (&mut self.audio, frames) {
+            audio.extend(frames);
         }
 
         for i in 0..2 {

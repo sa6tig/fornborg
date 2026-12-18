@@ -1,4 +1,4 @@
-use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, A, B, KEYUP_S, STEP, TEXT};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, A, B, CHANNELS, KEYUP_S, STEP, TEXT};
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
     let mut demo = Demo::new(cfg).unwrap();
@@ -55,9 +55,9 @@ fn run_with_audio(cfg: &PairConfig, until_s: f64) -> Vec<(Vec<Event>, Vec<f32>)>
 }
 
 #[test]
-fn audio_on_gives_one_step_of_samples_per_step() {
+fn audio_on_gives_one_step_of_frames_per_step() {
     let steps = run_with_audio(&PairConfig::default(), 2.0);
-    assert!(steps.iter().all(|(_, audio)| audio.len() == STEP));
+    assert!(steps.iter().all(|(_, audio)| audio.len() == STEP * CHANNELS));
 }
 
 #[test]
@@ -66,17 +66,25 @@ fn audio_is_silent_until_the_first_carrier_is_up() {
     let Some(Event::Tx { t, .. }) = steps.iter().flat_map(|(e, _)| e).find(|e| matches!(e, Event::Tx { .. })) else {
         panic!("no burst in the first 2 s")
     };
-    let first_sound = steps.iter().flat_map(|(_, a)| a).position(|&x| x != 0.0).unwrap();
+    let first_sound = steps.iter().flat_map(|(_, a)| a).position(|&x| x != 0.0).unwrap() / CHANNELS;
     // In whole samples: `KEYUP_S` is an f32, a little above 0.05 once widened.
     let open = ((t + f64::from(KEYUP_S)) * FS).round() as usize;
     assert!(first_sound >= open, "sound at sample {first_sound}, squelch opens at {open}");
 }
 
+/// RMS of channel `ch` over frames `start..end`.
+fn rms(audio: &[f32], ch: usize, start: usize, end: usize) -> f64 {
+    let sum: f64 =
+        audio[start * CHANNELS..end * CHANNELS].iter().skip(ch).step_by(CHANNELS).map(|x| f64::from(x * x)).sum();
+    (sum / (end - start) as f64).sqrt()
+}
+
 #[test]
-fn each_station_s_bursts_are_heard() {
+fn each_station_s_first_burst_is_heard_on_its_own_channel_only() {
     let steps = run_with_audio(&PairConfig::default(), 4.0);
     let audio: Vec<f32> = steps.iter().flat_map(|(_, a)| a.iter().copied()).collect();
     let events: Vec<&Event> = steps.iter().flat_map(|(e, _)| e).collect();
+    // A's channel is left, B's right.
     for station in [A, B] {
         let Some(Event::Tx { t, seconds, .. }) =
             events.iter().find(|e| matches!(e, Event::Tx { station: s, .. } if *s == station))
@@ -84,11 +92,12 @@ fn each_station_s_bursts_are_heard() {
             panic!("station {station} sent nothing in the first 4 s")
         };
         // From the squelch opening to the end of the burst.
-        let start = ((t + f64::from(KEYUP_S)) * FS) as usize;
-        let window = &audio[start..((t + f64::from(*seconds)) * FS) as usize];
-        let rms = (window.iter().map(|x| f64::from(x * x)).sum::<f64>() / window.len() as f64).sqrt();
+        let (start, end) = (((t + f64::from(KEYUP_S)) * FS) as usize, ((t + f64::from(*seconds)) * FS) as usize);
+        let own = rms(&audio, station, start, end);
+        let other = rms(&audio, 1 - station, start, end);
         // About 0.06 at the default 20 dB; a click or a dropped station would be far below.
-        assert!(rms > 0.02, "station {station}: RMS {rms}");
+        assert!(own > 0.02, "station {station}: RMS {own} on its own channel");
+        assert!(other < 0.002, "station {station}: RMS {other} on the other channel");
     }
 }
 
@@ -101,14 +110,14 @@ fn audio_off_gives_no_samples() {
     assert!(demo.take_audio().is_empty());
     demo.set_audio(true);
     demo.step();
-    assert_eq!(demo.take_audio().len(), STEP);
+    assert_eq!(demo.take_audio().len(), STEP * CHANNELS);
     demo.step();
     demo.set_audio(false);
     assert!(demo.take_audio().is_empty());
 }
 
 #[test]
-fn audio_at_0_db_stays_within_full_scale() {
+fn each_channel_at_0_db_stays_within_full_scale() {
     for mode in ["narrow", "wide"] {
         let steps = run_with_audio(&PairConfig { mode: mode.into(), cnr_db: Some(0.0), ..PairConfig::default() }, 10.0);
         let peak = steps.iter().flat_map(|(_, a)| a).fold(0f32, |p, x| p.max(x.abs()));
