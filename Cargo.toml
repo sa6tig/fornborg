@@ -5,6 +5,8 @@ members = ["crates/fornborg-core", "crates/fornborg-wasm"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/sa6tig/fornborg"
 
 [workspace.dependencies]
 vardefm-engine = { git = "https://github.com/notepid/vardeFM", rev = "747c3191bab653b43bbe33da90ffc4441c74560f" }

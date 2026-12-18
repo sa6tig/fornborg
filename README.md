@@ -24,3 +24,7 @@ npm run dev
 Open the address Vite prints, set the CNR and press Run. The session plays in real time. Add `?mode=wide` for wide mode, and `?speed=10` for ten times real time (`0`: as fast as possible).
 
 `cargo test` runs the script natively.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.

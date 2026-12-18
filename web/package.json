@@ -1,6 +1,7 @@
 {
   "name": "fornborg-web",
   "private": true,
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {
     "wasm": "wasm-pack build ../crates/fornborg-wasm --target web --out-dir ../../web/pkg",
