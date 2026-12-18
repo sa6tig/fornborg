@@ -1,0 +1,10 @@
+[package]
+name = "fornborg-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+vardefm-engine.workspace = true
+vardefm-link.workspace = true
+vardefm-modem.workspace = true
+vardefm-sim.workspace = true

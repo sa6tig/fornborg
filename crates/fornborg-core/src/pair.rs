@@ -1,0 +1,171 @@
+//! Two stations, A and B, joined by the FM channel simulator.
+//!
+//! The stepping follows `vardefm-tnc/src/simpair.rs` (sim-pair) for a plain pair,
+//! without its TCP ports, thread, pacing and recording. Seeds are derived as sim-pair
+//! derives them.
+
+use std::sync::Arc;
+use vardefm_engine::{HostOut, Station, TxStart};
+use vardefm_link::LinkConfig;
+use vardefm_modem::{Header, Modem, OfdmParams};
+use vardefm_sim::{transmit, FmChannelConfig};
+
+/// Samples per step: 10 ms at 48 kHz.
+pub const STEP: usize = 480;
+
+pub const A: usize = 0;
+pub const B: usize = 1;
+
+#[derive(Clone, Debug)]
+pub struct PairConfig {
+    /// "narrow" or "wide".
+    pub mode: String,
+    /// Carrier-to-noise ratio in dB; None = noiseless.
+    pub cnr_db: Option<f32>,
+    pub seed: u64,
+}
+
+impl Default for PairConfig {
+    fn default() -> Self {
+        Self { mode: "narrow".into(), cnr_db: Some(20.0), seed: 1 }
+    }
+}
+
+/// Radio key-up delay, seconds (sim-pair's default).
+const KEYUP_S: f32 = 0.05;
+/// Leader before each burst, seconds; must exceed `KEYUP_S` (sim-pair's default).
+const TXDELAY_S: f32 = 0.1;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// A station's host got a line or data.
+    Host { t: f64, station: usize, out: HostOut },
+    /// A station keyed up.
+    Tx { t: f64, station: usize, header: Header, seconds: f32 },
+    /// A station's receiver found a burst.
+    Rx { t: f64, station: usize, header: Header, codewords_ok: usize, snr_db: f32 },
+}
+
+pub struct Pair {
+    stations: [Station; 2],
+    channel: FmChannelConfig,
+    /// Audio on its way to each station: (start sample, samples).
+    incoming: [Vec<(u64, Vec<f32>)>; 2],
+    /// Sample index at which each station's transmission ends.
+    tx_end: [Option<u64>; 2],
+    /// Current sample index.
+    t: u64,
+    tx_count: u64,
+    seed: u64,
+}
+
+impl Pair {
+    /// Builds the modem, which takes a while: it constructs the LDPC codes.
+    pub fn new(cfg: &PairConfig) -> Self {
+        let params = OfdmParams::by_name(&cfg.mode).expect("mode must be narrow or wide");
+        let channel = FmChannelConfig::by_name(&cfg.mode).expect("mode must be narrow or wide");
+        let modem = Arc::new(Modem::new(params, TXDELAY_S));
+        let link = LinkConfig::default();
+        let seed = cfg.seed as u32 * 2;
+        Self {
+            stations: [
+                Station::new("A", modem.clone(), link.clone(), seed + 1),
+                Station::new("B", modem, link, seed + 2),
+            ],
+            channel: FmChannelConfig {
+                cnr_db: cfg.cnr_db,
+                clock_offset_ppm: 0.0,
+                keyup_delay_s: KEYUP_S,
+                lead_silence_s: 0.0,
+                ..channel
+            },
+            incoming: [Vec::new(), Vec::new()],
+            tx_end: [None; 2],
+            t: 0,
+            tx_count: 0,
+            seed: cfg.seed,
+        }
+    }
+
+    fn fs(&self) -> f64 {
+        self.stations[0].modem().fs() as f64
+    }
+
+    /// Simulated time, seconds.
+    pub fn now(&self) -> f64 {
+        self.t as f64 / self.fs()
+    }
+
+    /// A command line from station `i`'s host.
+    pub fn host_line(&mut self, i: usize, line: &str) {
+        let now = self.now();
+        self.stations[i].host_line(now, line);
+    }
+
+    /// Data from station `i`'s host.
+    pub fn host_data(&mut self, i: usize, data: &[u8]) {
+        self.stations[i].host_data(data);
+    }
+
+    /// Advances one step of `STEP` samples.
+    pub fn step(&mut self) -> Vec<Event> {
+        let now = self.now();
+        let mut events = Vec::new();
+
+        for s in &mut self.stations {
+            s.tick(now);
+        }
+
+        for i in 0..2 {
+            if self.tx_end[i].is_some_and(|e| e <= self.t) {
+                self.tx_end[i] = None;
+                self.stations[i].tx_done(now);
+            }
+        }
+
+        for i in 0..2 {
+            if self.tx_end[i].is_none() {
+                if let Some(tx) = self.stations[i].poll_tx(now) {
+                    events.push(Event::Tx { t: now, station: i, header: tx.header, seconds: tx.seconds });
+                    self.start_tx(i, tx);
+                }
+            }
+        }
+
+        let (a, b) = (self.t, self.t + STEP as u64);
+        for i in 0..2 {
+            let mut chunk = vec![0f32; STEP];
+            for (s, audio) in &self.incoming[i] {
+                let end = s + audio.len() as u64;
+                if end <= a || *s >= b {
+                    continue;
+                }
+                for k in a.max(*s)..b.min(end) {
+                    chunk[(k - a) as usize] += audio[(k - s) as usize];
+                }
+            }
+            self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
+            for burst in self.stations[i].rx_audio(now, &chunk) {
+                let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
+                events.push(Event::Rx { t: now, station: i, header: burst.header, codewords_ok, snr_db: burst.snr_db });
+            }
+        }
+
+        for i in 0..2 {
+            for out in self.stations[i].take_output() {
+                events.push(Event::Host { t: now, station: i, out });
+            }
+        }
+
+        self.t = b;
+        events
+    }
+
+    fn start_tx(&mut self, i: usize, tx: TxStart) {
+        let j = 1 - i;
+        let channel = FmChannelConfig { seed: self.seed * 100_000 + self.tx_count, ..self.channel.clone() };
+        self.incoming[j].push((self.t, transmit(&channel, &tx.audio)));
+        self.tx_count += 1;
+        self.tx_end[i] = Some(self.t + tx.audio.len() as u64);
+    }
+}

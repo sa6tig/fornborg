@@ -1,0 +1,23 @@
+[workspace]
+resolver = "2"
+members = ["crates/fornborg-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+vardefm-engine = { git = "https://github.com/notepid/vardeFM", rev = "747c3191bab653b43bbe33da90ffc4441c74560f" }
+vardefm-link = { git = "https://github.com/notepid/vardeFM", rev = "747c3191bab653b43bbe33da90ffc4441c74560f" }
+vardefm-modem = { git = "https://github.com/notepid/vardeFM", rev = "747c3191bab653b43bbe33da90ffc4441c74560f" }
+vardefm-sim = { git = "https://github.com/notepid/vardeFM", rev = "747c3191bab653b43bbe33da90ffc4441c74560f" }
+
+# To build against a local checkout instead, add:
+# [patch."https://github.com/notepid/vardeFM"]
+# vardefm-engine = { path = "../vardeFM/crates/vardefm-engine" }
+# (and the same for vardefm-link, vardefm-modem, vardefm-sim)
+
+# vardeFM's own profile does not apply to it as a dependency. At opt-level 0 the
+# LDPC code is too slow to run a session in a test.
+[profile.dev]
+opt-level = 2
