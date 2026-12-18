@@ -19,8 +19,8 @@ impl Scenario for Marginal {
     }
 
     fn description(&self) -> &'static str {
-        "The clean call near the noise floor: bursts get lost, and the link layer retries and resends until B \
-has the whole text."
+        "A calls B over a channel near the noise floor and sends a text. Bursts get lost, and the link layer \
+retries and resends until B has it all; then A disconnects."
     }
 
     fn defaults(&self) -> PairConfig {
@@ -52,8 +52,9 @@ impl Scenario for Mobile {
     }
 
     fn description(&self) -> &'static str {
-        "The clean call with a station on the move: Rayleigh fading at 10 Hz Doppler (about 70 km/h on 2 m). \
-The mean CNR is good, but bursts that fall into a fade get lost, a picket fence along the timeline."
+        "A calls B, sends a text and disconnects while one of them is on the move: Rayleigh fading at 10 Hz \
+Doppler (about 70 km/h on 2 m). The mean CNR is good, but bursts that fall into a fade get lost, a picket \
+fence along the timeline."
     }
 
     fn defaults(&self) -> PairConfig {
@@ -84,7 +85,8 @@ impl Scenario for NoAnswer {
     }
 
     fn description(&self) -> &'static str {
-        "B is not listening, so A's connect goes unanswered. A retries, then gives up, and the run ends failed."
+        "A calls B, but B is not listening, so the connect goes unanswered. A retries, then gives up, and the \
+run ends failed."
     }
 
     fn defaults(&self) -> PairConfig {
