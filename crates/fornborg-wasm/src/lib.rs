@@ -282,6 +282,26 @@ mod tests {
     }
 
     #[test]
+    fn the_list_gives_each_scenario_s_own_defaults() {
+        let list: Vec<Value> = serde_json::from_str(&list().unwrap()).unwrap();
+        let names: Vec<&str> = list.iter().map(|s| s["name"].as_str().unwrap()).collect();
+        let core: Vec<_> = fornborg_core::scenarios();
+        assert_eq!(names, core.iter().map(|s| s.name()).collect::<Vec<_>>());
+        for (s, c) in list.iter().zip(&core) {
+            let d = c.defaults();
+            let expected = serde_json::json!({
+                "mode": d.mode,
+                "seed": d.seed,
+                "cnrDb": d.cnr_db,
+                "fading": d.fading.map(|f| f.to_string()),
+                "detector": d.detector.name(),
+            });
+            assert_eq!(s["defaults"], expected, "{}", c.name());
+            assert_eq!(s["description"], c.description(), "{}", c.name());
+        }
+    }
+
+    #[test]
     fn every_listed_scenario_builds_from_its_listed_defaults() {
         let list: Vec<Value> = serde_json::from_str(&list().unwrap()).unwrap();
         assert_eq!(list.len(), fornborg_core::scenarios().len());
@@ -298,8 +318,8 @@ mod tests {
             );
             assert!(session.is_ok(), "{name}: {:?}", session.err());
         }
-        let mobile = list.iter().find(|s| s["name"] == "mobile").unwrap();
-        assert_eq!(mobile["defaults"]["fading"], fornborg_core::Mobile::FADING.to_string());
+        let fast_car = list.iter().find(|s| s["name"] == "fast-car").unwrap();
+        assert_eq!(fast_car["defaults"]["fading"], fornborg_core::FastCar::FADING.to_string());
     }
 
     #[test]

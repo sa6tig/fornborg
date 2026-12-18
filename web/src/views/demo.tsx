@@ -3,7 +3,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
-import { type Controls, loadDefaults } from "../controls";
+import { type Controls, loadDefaults, toConfig } from "../controls";
 import * as engine from "../engine";
 import { type End, Hold, type Released, STALL_MS } from "../hold";
 import { type Detector, type JsEvent, type ScenarioInfo, sendsAudio } from "../messages";
@@ -41,14 +41,19 @@ export function Demo() {
   const sound = useSignal(false);
   const stereo = useSignal(true);
   const session = useRef<number | undefined>(undefined);
+  /// Why the scenarios could not be listed; undefined while they load or once they have.
+  const listError = useSignal<string | undefined>(undefined);
+  /// False once the view has unmounted, so a late answer is dropped.
+  const live = useRef(true);
   /// Made on the first click that turns the sound on, and kept for the life of the view.
   const player = useRef<Player | undefined>(undefined);
 
-  useEffect(() => {
-    let live = true;
+  /// Asks the worker for the scenarios; on failure the picker offers to ask again.
+  const listScenarios = () => {
+    listError.value = undefined;
     engine.scenarios().then(
       (list) => {
-        if (!live) return;
+        if (!live.current) return;
         scenarios.value = list;
         const first = list.find((s) => s.name === FIRST_SCENARIO);
         if (!first) print(`error: no scenario "${FIRST_SCENARIO}" to open on`);
@@ -56,16 +61,21 @@ export function Demo() {
         if (shown) pick(shown);
       },
       (err: unknown) => {
-        if (live) print(`error: ${err instanceof Error ? err.message : String(err)}`);
+        if (live.current) listError.value = err instanceof Error ? err.message : String(err);
       },
     );
+  };
+
+  useEffect(() => {
+    live.current = true;
+    listScenarios();
     // Held events must not wait for sound that never comes: a suspended or
     // interrupted context, or a run that ended before its audio reached the player.
     const watchdog = setInterval(() => {
       if (hold.current.stalled(performance.now())) releaseAll();
     }, STALL_MS / 4);
     return () => {
-      live = false;
+      live.current = false;
       clearInterval(watchdog);
       if (session.current !== undefined) engine.close(session.current);
       player.current?.close();
@@ -132,16 +142,7 @@ export function Demo() {
         `fading ${fading.value ?? "none"}, detector ${detector.value}, seed ${seed.value}, ` +
         `speed ${speedText(speed.value)}, building modem...`,
     );
-    const config = {
-      scenario: scenario.value.name,
-      mode: mode.value,
-      seed: seed.value,
-      speed: speed.value,
-      cnrDb: cnrDb.value,
-      fading: fading.value,
-      detector: detector.value,
-      sound: sound.value,
-    };
+    const config = toConfig(controls, scenario.value.name, speed.value, sound.value);
     session.current = engine.open(config, (m) => {
       switch (m.kind) {
         case "built":
@@ -271,7 +272,14 @@ export function Demo() {
               ))}
             </select>
           </label>
-          <p class="description">{scenario.value?.description ?? "Loading the scenarios..."}</p>
+          {listError.value === undefined ? (
+            <p class="description">{scenario.value?.description ?? "Loading the scenarios..."}</p>
+          ) : (
+            <p class="description">
+              The scenarios could not be listed: {listError.value}{" "}
+              <button onClick={listScenarios}>Retry</button>
+            </p>
+          )}
         </div>
         <label>
           Mode
@@ -287,7 +295,7 @@ export function Demo() {
               type="range"
               min="0"
               max="30"
-              step="1"
+              step="0.5"
               value={cnrDb}
               disabled={running}
               onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}

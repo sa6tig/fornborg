@@ -9,8 +9,12 @@ use vardefm_sim::Fading;
 #[derive(Default)]
 pub struct Marginal(Clean);
 
+// The CNR and seeds of Marginal and FastCar come from runs over seeds 1 to 40: the
+// lowest CNR at which none of them failed. That close to the failing CNR only some
+// seeds lose bursts, so the default seed is one that does.
 impl Marginal {
-    pub const CNR_DB: f32 = 4.0;
+    pub const CNR_DB: f32 = 5.5;
+    pub const SEED: u64 = 2;
 }
 
 impl Scenario for Marginal {
@@ -24,7 +28,7 @@ retries and resends until B has it all; then A disconnects."
     }
 
     fn defaults(&self) -> PairConfig {
-        PairConfig { cnr_db: Some(Self::CNR_DB), ..PairConfig::default() }
+        PairConfig { cnr_db: Some(Self::CNR_DB), seed: Self::SEED, ..PairConfig::default() }
     }
 
     fn start(&mut self, pair: &mut Pair) {
@@ -36,29 +40,31 @@ retries and resends until B has it all; then A disconnects."
     }
 }
 
-/// The clean call with a station on the move.
+/// The clean call from a fast car.
 #[derive(Default)]
-pub struct Mobile(Clean);
+pub struct FastCar(Clean);
 
-impl Mobile {
+impl FastCar {
     /// Mean CNR, dB: without the fading, the call loses no burst at this CNR.
-    pub const CNR_DB: f32 = 10.0;
-    pub const FADING: Fading = Fading { doppler_hz: 20.0, k_factor: 0.0 };
+    pub const CNR_DB: f32 = 14.0;
+    /// 100 km/h on 70 cm: 27.8 m/s over a 0.69 m wavelength is 40 Hz.
+    pub const FADING: Fading = Fading { doppler_hz: 40.0, k_factor: 0.0 };
+    pub const SEED: u64 = 3;
 }
 
-impl Scenario for Mobile {
+impl Scenario for FastCar {
     fn name(&self) -> &'static str {
-        "mobile"
+        "fast-car"
     }
 
     fn description(&self) -> &'static str {
-        "A calls B, sends a text and disconnects while one of them is on the move: Rayleigh fading at 20 Hz \
-Doppler (about 50 km/h on 70 cm). The mean CNR is good, but bursts that fall into a fade get lost, a picket \
-fence along the timeline."
+        "A calls B from a car at about 100 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
+40 Hz Doppler. The signal fades tens of times a second, many times within every burst, so every burst \
+arrives weaker than the mean CNR suggests and some get lost."
     }
 
     fn defaults(&self) -> PairConfig {
-        PairConfig { cnr_db: Some(Self::CNR_DB), fading: Some(Self::FADING), ..PairConfig::default() }
+        PairConfig { cnr_db: Some(Self::CNR_DB), fading: Some(Self::FADING), seed: Self::SEED, ..PairConfig::default() }
     }
 
     fn start(&mut self, pair: &mut Pair) {

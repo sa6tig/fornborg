@@ -87,6 +87,17 @@ describe("engine", () => {
     expect(await listed).toEqual(list);
   });
 
+  it("passes session messages to the session after the scenarios are listed", async () => {
+    const listed = engine.scenarios();
+    workers[0].reply({ id: 1, kind: "scenarios", scenarios: list });
+    await listed;
+    const seen: FromWorker[] = [];
+    const id = engine.open(config, (m) => seen.push(m));
+    workers[0].reply({ id, kind: "built", ms: 1 });
+
+    expect(seen).toEqual([{ id, kind: "built", ms: 1 }]);
+  });
+
   it("rejects the scenarios on an error and asks again on the next call", async () => {
     const first = engine.scenarios();
     workers[0].reply({ id: 1, kind: "error", message: "no wasm" });

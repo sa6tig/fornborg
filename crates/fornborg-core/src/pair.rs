@@ -2,7 +2,8 @@
 //!
 //! The stepping follows `vardefm-tnc/src/simpair.rs` (sim-pair) for a plain pair,
 //! without its TCP ports, thread, pacing and recording. Seeds are derived as sim-pair
-//! derives them.
+//! derives them. [`max_doppler_hz`] is a stopgap copy of the fading Doppler limit that
+//! vardeFM asserts (notepid/vardeFM#126).
 
 use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};

@@ -56,9 +56,9 @@ export type ToWorker =
   | { kind: "sound"; id: number; on: boolean }
   | { kind: "close"; id: number };
 
-/// Every message names the session it belongs to, so the page can drop the
-/// stragglers of a session it has closed. A `scenarios` request gets a `scenarios`
-/// reply or an `error` with its id.
+/// Every message carries the id of the session or request it answers, so the page
+/// can drop the stragglers of a session it has closed. A `scenarios` request gets a
+/// `scenarios` reply or an `error` with its id.
 export type FromWorker = { id: number } & (
   | { kind: "scenarios"; scenarios: ScenarioInfo[] }
   | { kind: "built"; ms: number }

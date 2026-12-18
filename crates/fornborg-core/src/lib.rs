@@ -9,7 +9,7 @@ mod session;
 
 pub use clean::Clean;
 pub use pair::{max_doppler_hz, Event, Pair, PairConfig, UnknownMode, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
-pub use scenarios::{Marginal, Mobile, NoAnswer};
+pub use scenarios::{FastCar, Marginal, NoAnswer};
 pub use session::{Scenario, Session, State};
 pub use vardefm_modem::Detector;
 pub use vardefm_sim::Fading;
@@ -19,7 +19,7 @@ pub fn scenarios() -> Vec<Box<dyn Scenario>> {
     vec![
         Box::new(Clean::default()),
         Box::new(Marginal::default()),
-        Box::new(Mobile::default()),
+        Box::new(FastCar::default()),
         Box::new(NoAnswer::default()),
     ]
 }

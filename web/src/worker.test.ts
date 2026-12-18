@@ -86,7 +86,7 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
 
 const SCENARIOS: ScenarioInfo[] = [
   {
-    name: "mobile",
+    name: "fast-car",
     description: "Fades.",
     defaults: { mode: "narrow", seed: 1, cnrDb: 10, fading: "rayleigh:10", detector: "sc" },
   },
