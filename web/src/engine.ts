@@ -39,6 +39,12 @@ export function open(config: SessionConfig, handler: Handler): number {
   return id;
 }
 
+/// Changes the speed of session `id` while it runs, if it is still the open one.
+export function setSpeed(id: number, speed: number) {
+  if (active?.id !== id) return;
+  send({ kind: "speed", id, speed });
+}
+
 /// Closes session `id` if it is still the open one.
 export function close(id: number) {
   if (active?.id !== id) return;

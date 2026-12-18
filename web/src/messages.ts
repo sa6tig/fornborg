@@ -13,7 +13,11 @@ export type JsEvent =
 
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
-export type ToWorker = { kind: "open"; id: number; config: SessionConfig } | { kind: "close"; id: number };
+/// `speed` changes the pace of a running session, as `SessionConfig.speed`.
+export type ToWorker =
+  | { kind: "open"; id: number; config: SessionConfig }
+  | { kind: "speed"; id: number; speed: number }
+  | { kind: "close"; id: number };
 
 /// Every message names the session it belongs to, so the page can drop the
 /// stragglers of a session it has closed.

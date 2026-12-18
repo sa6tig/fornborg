@@ -92,12 +92,20 @@ describe("engine", () => {
     expect(workers[0].sent.map((m) => m.kind)).toEqual(["open"]);
   });
 
-  it("sends no close for a session that is no longer open", () => {
+  it("sends no close or speed for a session that is no longer open", () => {
     const a = engine.open(config, () => {});
     engine.open(config, () => {});
+    engine.setSpeed(a, 0);
     engine.close(a);
 
     expect(workers[0].sent.map((m) => m.kind)).toEqual(["open", "open"]);
+  });
+
+  it("sends a speed change for the open session", () => {
+    const id = engine.open(config, () => {});
+    engine.setSpeed(id, 10);
+
+    expect(workers[0].sent.at(-1)).toEqual({ kind: "speed", id, speed: 10 });
   });
 
   it("reports a worker load failure and starts a new worker on the next open", () => {
