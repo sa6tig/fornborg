@@ -25,7 +25,7 @@ Open the address Vite prints. The page opens on `#/demo`. Set the CNR and the bu
 
 `cargo test` runs the script natively. `npm test` in `web/` tests the worker protocol in Node, with the wasm replaced by a fake.
 
-With [just](https://github.com/casey/just) and [uv](https://github.com/astral-sh/uv) installed, `just ci` runs every check that CI runs, and `just dev` builds the wasm and starts the dev server. `just --list` shows the other recipes.
+With [just](https://github.com/casey/just) 1.42 or later and [uv](https://github.com/astral-sh/uv) installed, `just ci` runs the checks that CI runs (zizmor's online audits only when `GH_TOKEN` is set), and `just dev` builds the wasm and starts the dev server. `just --list` shows the other recipes.
 
 ## License
 
