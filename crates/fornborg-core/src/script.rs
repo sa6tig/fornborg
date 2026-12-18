@@ -23,8 +23,7 @@ pub enum State {
 pub struct Demo {
     pair: Pair,
     disconnected: [bool; 2],
-    /// B has reported CONNECTED. Without it, A's DISCONNECTED ends the run: B was
-    /// never connected and will report nothing.
+    /// B has reported CONNECTED. Until then B has nothing to disconnect from.
     b_connected: bool,
     /// What B's host received.
     received: Vec<u8>,
