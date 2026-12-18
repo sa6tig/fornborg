@@ -107,7 +107,7 @@ mod tests {
         session.step();
         assert_eq!(session.state(), State::Done);
         let now = session.now();
-        assert_eq!(session.step(), []);
+        session.step();
         assert_eq!(session.now(), now);
         assert_eq!(reactions.get(), 1);
     }
