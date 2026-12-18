@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Detector, Event, PairConfig, Session, State, CHANNELS};
+use fornborg_core::{Detector, Event, Fading, PairConfig, Session, State, CHANNELS};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -31,18 +31,83 @@ impl From<&Event> for JsEvent {
     }
 }
 
+/// A scenario's defaults as the page reads them. Mirrored by `ScenarioDefaults` in
+/// `web/src/messages.ts`. `fading` is written as [`JsSession::new`] takes it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsDefaults {
+    mode: String,
+    seed: u64,
+    cnr_db: Option<f32>,
+    fading: Option<String>,
+    detector: &'static str,
+}
+
+/// A scenario as the page lists it. Mirrored by `ScenarioInfo` in `web/src/messages.ts`.
+#[derive(Serialize)]
+struct JsScenario {
+    name: &'static str,
+    description: &'static str,
+    defaults: JsDefaults,
+}
+
+/// Every scenario the `scenario` argument of `new Session` accepts, with its
+/// description and defaults, as a JSON array in the order to list them.
+#[wasm_bindgen]
+pub fn scenarios() -> String {
+    let list: Vec<JsScenario> = fornborg_core::scenarios()
+        .iter()
+        .map(|s| {
+            let d = s.defaults();
+            JsScenario {
+                name: s.name(),
+                description: s.description(),
+                defaults: JsDefaults {
+                    mode: d.mode,
+                    seed: d.seed,
+                    cnr_db: d.cnr_db,
+                    fading: d.fading.map(|f| f.to_string()),
+                    detector: d.detector.name(),
+                },
+            }
+        })
+        .collect();
+    // invariant: the list holds only strings and finite-or-null numbers, which always serialize.
+    serde_json::to_string(&list).expect("scenarios serialize")
+}
+
+/// Half the modem's sample rate, Hz. vardeFM panics on a fading Doppler at or above it.
+const NYQUIST_HZ: f32 = 24_000.0;
+
 /// Validated arguments of [`JsSession::new`]; refusals as messages, since a
 /// `JsError` cannot be made outside wasm.
-fn build(mode: &str, seed: u32, cnr_db: f32, detector: &str, scenario: Option<&str>) -> Result<Session, String> {
+fn build(
+    mode: &str,
+    seed: u32,
+    cnr_db: f32,
+    fading: Option<&str>,
+    detector: &str,
+    scenario: Option<&str>,
+) -> Result<Session, String> {
     if !cnr_db.is_finite() {
         return Err("CNR must be a finite number of dB".into());
     }
+    let fading = match fading {
+        Some(spec) => {
+            let f: Fading = spec.parse()?;
+            if f.doppler_hz >= NYQUIST_HZ {
+                return Err(format!("fading Doppler {} Hz: must be below {NYQUIST_HZ} Hz", f.doppler_hz));
+            }
+            Some(f)
+        }
+        None => None,
+    };
     let detector: Detector = detector.parse()?;
     let scenario = match scenario {
         Some(name) => Some(fornborg_core::scenario(name).ok_or_else(|| format!("unknown scenario {name:?}"))?),
         None => None,
     };
-    let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), detector };
+    let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), fading, detector };
     Session::new(&cfg, scenario).map_err(|e| e.to_string())
 }
 
@@ -59,7 +124,9 @@ pub struct JsSession(Session);
 
 #[wasm_bindgen(js_class = Session)]
 impl JsSession {
-    /// `mode`: "narrow" or "wide". `cnr_db`: carrier-to-noise ratio of the channel.
+    /// `mode`: "narrow" or "wide". `cnr_db`: carrier-to-noise ratio of the channel,
+    /// the mean CNR with fading. `fading`: flat fading of the carrier, as
+    /// "rayleigh:<Doppler Hz>" or "rician:<Doppler Hz>:<K dB>"; none for a static channel.
     /// `detector`: "sc" (Schmidl-Cox) or "mf" (matched filter), for both receivers.
     /// `scenario`: the scenario that drives the stations, such as "clean"; without
     /// one the session runs until freed and takes host input only from the page.
@@ -69,10 +136,13 @@ impl JsSession {
         mode: &str,
         seed: u32,
         cnr_db: f32,
+        fading: Option<String>,
         detector: &str,
         scenario: Option<String>,
     ) -> Result<JsSession, JsError> {
-        build(mode, seed, cnr_db, detector, scenario.as_deref()).map(JsSession).map_err(|e| JsError::new(&e))
+        build(mode, seed, cnr_db, fading.as_deref(), detector, scenario.as_deref())
+            .map(JsSession)
+            .map_err(|e| JsError::new(&e))
     }
 
     /// A command line from the host of `station` (0 is A, 1 is B).
@@ -143,7 +213,7 @@ mod tests {
 
     #[test]
     fn every_burst_is_one_tx_and_one_rx_in_the_json() {
-        let mut demo = JsSession(build("narrow", 1, 20.0, "sc", Some("clean")).unwrap());
+        let mut demo = JsSession(build("narrow", 1, 20.0, None, "sc", Some("clean")).unwrap());
         let mut events: Vec<Value> = Vec::new();
         while demo.0.state() == State::Running {
             events.extend(serde_json::from_str::<Vec<Value>>(&demo.step(100)).unwrap());
@@ -165,23 +235,23 @@ mod tests {
 
     #[test]
     fn a_session_is_built_with_or_without_a_scenario() {
-        assert_eq!(build("narrow", 1, 4.0, "mf", Some("clean")).unwrap().state(), State::Running);
-        assert_eq!(build("wide", 1, 4.0, "sc", None).unwrap().state(), State::Running);
+        assert_eq!(build("narrow", 1, 4.0, None, "mf", Some("clean")).unwrap().state(), State::Running);
+        assert_eq!(build("wide", 1, 4.0, None, "sc", None).unwrap().state(), State::Running);
     }
 
     #[test]
     fn bad_arguments_are_refused_with_a_message() {
         let err = |r: Result<Session, String>| r.err().unwrap();
-        assert_eq!(err(build("narrow", 1, 4.0, "sc", Some("bogus"))), "unknown scenario \"bogus\"");
-        assert!(err(build("bogus", 1, 4.0, "sc", None)).contains("unknown mode"));
-        assert!(err(build("narrow", 1, f32::NAN, "sc", None)).contains("CNR"));
-        assert!(err(build("narrow", 1, 4.0, "bogus", None)).contains("bogus"));
+        assert_eq!(err(build("narrow", 1, 4.0, None, "sc", Some("bogus"))), "unknown scenario \"bogus\"");
+        assert!(err(build("bogus", 1, 4.0, None, "sc", None)).contains("unknown mode"));
+        assert!(err(build("narrow", 1, f32::NAN, None, "sc", None)).contains("CNR"));
+        assert!(err(build("narrow", 1, 4.0, None, "bogus", None)).contains("bogus"));
     }
 
     #[test]
     fn host_input_reaches_only_the_station_it_names() {
         for (station, call, other) in [(0, "LA1AAA", "LA2BBB"), (1, "LA2BBB", "LA1AAA")] {
-            let mut session = JsSession(build("narrow", 1, 20.0, "sc", None).unwrap());
+            let mut session = JsSession(build("narrow", 1, 20.0, None, "sc", None).unwrap());
             assert!(session.host_line(station, &format!("MYCALL {call}")).is_ok());
             assert!(session.host_line(station, &format!("CONNECT {call} {other}")).is_ok());
             let events: Vec<Value> = serde_json::from_str(&session.step(200)).unwrap();
@@ -189,6 +259,38 @@ mod tests {
             assert!(!keyed.is_empty(), "station {station} never keyed up");
             assert!(keyed.iter().all(|&s| *s == station), "station {station}: {keyed:?}");
         }
+    }
+
+    #[test]
+    fn a_fading_spec_is_parsed_and_a_bad_one_refused() {
+        assert!(build("narrow", 1, 10.0, Some("rayleigh:10"), "sc", None).is_ok());
+        assert!(build("narrow", 1, 10.0, Some("rician:10:6"), "sc", None).is_ok());
+        let err = |f: &str| build("narrow", 1, 10.0, Some(f), "sc", None).err().unwrap();
+        assert!(err("bogus").contains("fading"));
+        assert!(err("rayleigh:-1").contains("Doppler"));
+        assert!(err("rayleigh:24000").contains("below"));
+    }
+
+    #[test]
+    fn every_listed_scenario_builds_from_its_listed_defaults() {
+        let list: Vec<Value> = serde_json::from_str(&scenarios()).unwrap();
+        assert_eq!(list.len(), fornborg_core::scenarios().len());
+        for s in &list {
+            let (name, d) = (s["name"].as_str().unwrap(), &s["defaults"]);
+            assert!(s["description"].as_str().is_some_and(|t| !t.is_empty()), "{name}");
+            let session = build(
+                d["mode"].as_str().unwrap(),
+                d["seed"].as_u64().unwrap().try_into().unwrap(),
+                // The page's CNR control cannot say "noiseless".
+                d["cnrDb"].as_f64().unwrap() as f32,
+                d["fading"].as_str(),
+                d["detector"].as_str().unwrap(),
+                Some(name),
+            );
+            assert!(session.is_ok(), "{name}: {:?}", session.err());
+        }
+        let mobile = list.iter().find(|s| s["name"] == "mobile").unwrap();
+        assert_eq!(mobile["defaults"]["fading"], "rayleigh:10");
     }
 
     #[test]
