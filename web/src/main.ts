@@ -2,7 +2,9 @@ import type { FromWorker, Start } from "./messages";
 
 const button = document.querySelector<HTMLButtonElement>("#run")!;
 const log = document.querySelector<HTMLPreElement>("#log")!;
-const mode = new URLSearchParams(location.search).get("mode") ?? "narrow";
+const params = new URLSearchParams(location.search);
+const mode = params.get("mode") ?? "narrow";
+const speed = Number(params.get("speed") ?? "1");
 
 const print = (line: string) => {
   log.textContent += line + "\n";
@@ -11,7 +13,7 @@ const print = (line: string) => {
 button.onclick = () => {
   button.disabled = true;
   log.textContent = "";
-  print(`mode ${mode}, building modem...`);
+  print(`mode ${mode}, speed ${speed}, building modem...`);
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const m = e.data;
@@ -37,5 +39,5 @@ button.onclick = () => {
       button.disabled = false;
     }
   };
-  worker.postMessage({ mode, seed: 1 } satisfies Start);
+  worker.postMessage({ mode, seed: 1, speed } satisfies Start);
 };

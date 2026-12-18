@@ -1,8 +1,12 @@
 import init, { Demo } from "../pkg/fornborg_wasm.js";
 import type { FromWorker, Start } from "./messages";
 
-/// Steps per call into wasm: 1 simulated second.
+/// Simulated seconds per step.
+const STEP_S = 0.01;
+/// Most steps per call into wasm: 1 simulated second.
 const BATCH = 100;
+/// Real milliseconds between catch-ups when paced.
+const TICK_MS = 20;
 
 const post = (m: FromWorker) => self.postMessage(m);
 
@@ -13,12 +17,39 @@ self.onmessage = async (e: MessageEvent<Start>) => {
     const demo = new Demo(e.data.mode, e.data.seed);
     const t1 = performance.now();
     post({ kind: "built", ms: t1 - t0 });
-    while (demo.state() === "running") {
-      const lines = demo.step(BATCH);
-      if (lines.length > 0) post({ kind: "lines", lines });
+    const speed = e.data.speed;
+
+    const finish = () => {
+      post({ kind: "end", state: demo.state(), simS: demo.now(), ms: performance.now() - t1 });
+      demo.free();
+    };
+
+    if (speed <= 0) {
+      while (demo.state() === "running") {
+        const lines = demo.step(BATCH);
+        if (lines.length > 0) post({ kind: "lines", lines });
+      }
+      finish();
+      return;
     }
-    post({ kind: "end", state: demo.state(), simS: demo.now(), ms: performance.now() - t1 });
-    demo.free();
+
+    // Catch the simulation up with the wall clock times the speed. A step that
+    // falls behind is caught up on the next tick, so slow decodes only delay output.
+    const tick = () => {
+      try {
+        const target = ((performance.now() - t1) / 1000) * speed;
+        const due = Math.floor((target - demo.now()) / STEP_S);
+        if (due > 0) {
+          const lines = demo.step(Math.min(due, BATCH));
+          if (lines.length > 0) post({ kind: "lines", lines });
+        }
+        if (demo.state() === "running") setTimeout(tick, TICK_MS);
+        else finish();
+      } catch (err) {
+        post({ kind: "error", message: String(err) });
+      }
+    };
+    tick();
   } catch (err) {
     post({ kind: "error", message: String(err) });
   }
