@@ -11,6 +11,10 @@ import { type Detector, type JsEvent, sendsAudio } from "../messages";
 const SPEEDS = [1, 2, 5, 10, 0];
 const speedText = (speed: number) => (speed > 0 ? `${speed}x` : "max");
 
+/// The sound control's choices. Stereo puts A's transmissions left and B's right.
+type SoundChoice = "off" | "mono" | "stereo";
+const SOUND_CHOICES: SoundChoice[] = ["off", "mono", "stereo"];
+
 /// The fixed script: A calls B, sends a text and disconnects.
 export function Demo() {
   const mode = useSignal("narrow");
@@ -22,6 +26,7 @@ export function Demo() {
   const events = useSignal<JsEvent[]>([]);
   const now = useSignal(0);
   const sound = useSignal(false);
+  const stereo = useSignal(true);
   const session = useRef<number | undefined>(undefined);
   /// Made on the first click that turns the sound on, and kept for the life of the view.
   const player = useRef<Player | undefined>(undefined);
@@ -107,7 +112,7 @@ export function Demo() {
           }
           break;
         case "audio":
-          if (sound.value) player.current?.play(m.t, m.samples);
+          if (sound.value) player.current?.play(m.t, m.channels, m.samples);
           break;
         case "end":
           if (holding()) {
@@ -135,24 +140,33 @@ export function Demo() {
     if (leaving) {
       releaseAll();
       player.current?.flush();
+    } else if (sendsAudio(value, true)) {
+      player.current?.setRate(value);
     }
     if (session.current === undefined) return;
     engine.setSpeed(session.current, value);
     print(`speed ${speedText(value)}`);
   };
 
-  const changeSound = (on: boolean) => {
-    sound.value = on;
+  /// Mono and stereo switch in the player alone: the worker always sends both channels.
+  const changeSound = (choice: SoundChoice) => {
+    const on = choice !== "off";
     if (on) {
+      stereo.value = choice === "stereo";
+      player.current?.setMono(!stereo.value);
+    }
+    const changed = on !== sound.value;
+    sound.value = on;
+    if (changed && on) {
       if (!startPlayer()) return;
       player.current?.resume();
-    } else {
+    } else if (changed) {
       releaseAll();
       player.current?.flush();
     }
     if (session.current === undefined) return;
-    engine.setSound(session.current, on);
-    print(`sound ${on ? "on" : "off"}`);
+    if (changed) engine.setSound(session.current, on);
+    print(`sound ${choice}`);
   };
 
   /// Makes the player if there is none; on failure, says why and turns the sound off.
@@ -172,6 +186,8 @@ export function Demo() {
         if (player.current === p) fail(err);
       };
       p.onPlayed = played;
+      p.setMono(!stereo.value);
+      if (sendsAudio(speed.value, true)) p.setRate(speed.value);
       player.current = p;
       p.ready.catch((err: unknown) => {
         if (player.current === p) fail(err);
@@ -187,8 +203,9 @@ export function Demo() {
     <>
       <p class="intro">
         Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed and
-        the sound can change while it runs. The sound plays at 1x only: what a receiver on the channel hears.
-        While it plays, the timeline and the log follow it.
+        the sound can change while it runs. The sound is what a receiver on the channel hears, at 1x and 2x only;
+        2x plays at twice the pitch. In stereo, A's transmissions are mostly on the left and B's on the right. While the
+        sound plays, the timeline and the log follow it.
       </p>
       <div class="controls">
         <label>
@@ -238,13 +255,23 @@ export function Demo() {
             <output>{speedText(speed.value)}</output>
           </span>
         </label>
-        <label>
-          Sound
+        <div class="field" role="radiogroup" aria-labelledby="sound-label">
+          <span id="sound-label">Sound at 1x and 2x</span>
           <span class="check">
-            <input type="checkbox" checked={sound} onChange={(e) => changeSound(e.currentTarget.checked)} />
-            at 1x
+            {SOUND_CHOICES.map((choice) => (
+              <label key={choice}>
+                <input
+                  type="radio"
+                  name="sound"
+                  value={choice}
+                  checked={choice === (!sound.value ? "off" : stereo.value ? "stereo" : "mono")}
+                  onChange={() => changeSound(choice)}
+                />
+                {choice}
+              </label>
+            ))}
           </span>
-        </label>
+        </div>
         <div class="actions">
           <button class="primary" onClick={run} disabled={running}>
             Run

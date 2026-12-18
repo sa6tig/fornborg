@@ -3,7 +3,7 @@ export type Detector = "sc" | "mf";
 
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
 /// `cnrDb`: carrier-to-noise ratio of the channel, dB.
-/// `sound`: send the channel's audio; the worker makes it only while the speed is 1.
+/// `sound`: send the channel's audio; the worker makes it only while the speed is 1 or 2.
 export type SessionConfig = {
   mode: string;
   seed: number;
@@ -14,8 +14,9 @@ export type SessionConfig = {
 };
 
 /// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
-/// The worker and the page both follow this one rule.
-export const sendsAudio = (speed: number, sound: boolean) => sound && speed === 1;
+/// The worker and the page both follow this one rule. At 5x, the next speed the
+/// page offers, the wide mode's band would pass the output's Nyquist frequency.
+export const sendsAudio = (speed: number, sound: boolean) => sound && (speed === 1 || speed === 2);
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 export type JsEvent =
@@ -39,9 +40,9 @@ export type FromWorker = { id: number } & (
   /// `now`: simulated time after these events, seconds.
   | { kind: "events"; events: JsEvent[]; now: number }
   /// The channel's audio for the steps of the `events` message before it: 48 kHz,
-  /// full scale 1. `t`: simulated time of the first sample, seconds. `samples` is
-  /// transferred, not copied.
-  | { kind: "audio"; t: number; samples: Float32Array }
+  /// full scale 1, frames of `channels` samples (left: what A transmits, right: B).
+  /// `t`: simulated time of the first frame, seconds. `samples` is transferred, not copied.
+  | { kind: "audio"; t: number; channels: number; samples: Float32Array }
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "error"; message: string }
@@ -49,13 +50,18 @@ export type FromWorker = { id: number } & (
 
 /// From the page to the audio player's worklet. `audio` is a `FromWorker` audio
 /// message passed on; `drain` plays the rest without waiting for the lead;
-/// `flush` drops everything buffered and starts epoch `epoch`.
+/// `flush` drops everything buffered and starts epoch `epoch`; `rate` plays
+/// `rate` simulated seconds per real second, 1 or 2, at that multiple of the
+/// pitch; `mono` plays the sum of both channels on both speakers.
 export type ToPlayer =
-  | { kind: "audio"; t: number; samples: Float32Array }
+  | { kind: "audio"; t: number; channels: number; samples: Float32Array }
   | { kind: "drain" }
-  | { kind: "flush"; epoch: number };
+  | { kind: "flush"; epoch: number }
+  | { kind: "rate"; rate: number }
+  | { kind: "mono"; on: boolean };
 
-/// From the worklet to the page. `t`: simulated time of the next sample to play,
-/// seconds, as the worklet hands samples to the output; sent when it changes.
-/// `epoch`: that of the last flush, so the page can drop reports sent before it.
-export type FromPlayer = { kind: "played"; t: number; epoch: number };
+/// From the worklet to the page. `played`: `t` is the simulated time of the next
+/// sample to play, seconds, as the worklet hands samples to the output; sent when
+/// it changes. `epoch` is that of the last flush, so the page can drop reports
+/// sent before it. `error`: a message from the page was refused.
+export type FromPlayer = { kind: "played"; t: number; epoch: number } | { kind: "error"; message: string };

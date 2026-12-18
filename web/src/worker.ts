@@ -17,7 +17,7 @@ type Session = {
   demo: Demo;
   speed: number;
   sound: boolean;
-  /// Whether the demo makes audio: only with sound on at speed 1.
+  /// Whether the demo makes audio: see `sendsAudio`.
   audio: boolean;
   /// Real milliseconds, `performance.now()`.
   wall0: number;
@@ -75,7 +75,8 @@ const run = (s: Session, steps: number) => {
   post({ id: s.id, kind: "events", events: JSON.parse(s.demo.step(steps)) as JsEvent[], now: s.demo.now() });
   if (!s.audio) return;
   const samples = s.demo.take_audio();
-  if (samples.length > 0) post({ id: s.id, kind: "audio", t, samples }, [samples.buffer]);
+  const channels = s.demo.audio_channels();
+  if (samples.length > 0) post({ id: s.id, kind: "audio", t, channels, samples }, [samples.buffer]);
 };
 
 const open = async (id: number, config: SessionConfig) => {
