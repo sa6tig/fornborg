@@ -52,6 +52,12 @@ cd web && npm ci && npm run wasm && npm run build
 - `[profile.dev] opt-level = 2` is deliberate: at opt-level 0 the LDPC decode makes `cargo test` far too slow.
 - Visual changes to the page are checked in the browser (dev server `npm run dev`); say what was looked at.
 
+## Supply chain
+
+- Actions are pinned to a full commit SHA with the version in a comment; the repository refuses tag refs. Jobs get `permissions: contents: read` unless they need more, and `actions/checkout` sets `persist-credentials: false`.
+- The `Workflow lint` job runs zizmor on `.github/`. Fix its findings rather than silencing them.
+- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm, only for releases at least 7 days old. It skips the `vardefm-*` crates and `rust-toolchain.toml`, which are bumped by hand.
+
 ## Git workflow
 
 - One branch per task off `main`. The owner reviews the PR and squash-merges. `main` takes changes only through PRs; GitHub enforces it.
