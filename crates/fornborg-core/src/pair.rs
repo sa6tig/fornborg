@@ -31,6 +31,18 @@ impl Default for PairConfig {
     }
 }
 
+/// `PairConfig::mode` names no vardeFM mode.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnknownMode(pub String);
+
+impl std::fmt::Display for UnknownMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "unknown mode {:?}: must be narrow or wide", self.0)
+    }
+}
+
+impl std::error::Error for UnknownMode {}
+
 /// Radio key-up delay, seconds (sim-pair's default).
 const KEYUP_S: f32 = 0.05;
 /// Leader before each burst, seconds; must exceed `KEYUP_S` (sim-pair's default).
@@ -89,13 +101,14 @@ pub struct Pair {
 
 impl Pair {
     /// Builds the modem, which takes a while: it constructs the LDPC codes.
-    pub fn new(cfg: &PairConfig) -> Self {
-        let params = OfdmParams::by_name(&cfg.mode).expect("mode must be narrow or wide");
-        let channel = FmChannelConfig::by_name(&cfg.mode).expect("mode must be narrow or wide");
+    pub fn new(cfg: &PairConfig) -> Result<Self, UnknownMode> {
+        let unknown = || UnknownMode(cfg.mode.clone());
+        let params = OfdmParams::by_name(&cfg.mode).ok_or_else(unknown)?;
+        let channel = FmChannelConfig::by_name(&cfg.mode).ok_or_else(unknown)?;
         let modem = Arc::new(Modem::new(params, TXDELAY_S));
         let link = LinkConfig::default();
         let seed = (cfg.seed as u32).wrapping_mul(2);
-        Self {
+        Ok(Self {
             stations: [
                 Station::new("A", modem.clone(), link.clone(), seed.wrapping_add(1)),
                 Station::new("B", modem, link, seed.wrapping_add(2)),
@@ -112,7 +125,7 @@ impl Pair {
             t: 0,
             tx_count: 0,
             seed: cfg.seed,
-        }
+        })
     }
 
     fn fs(&self) -> f64 {

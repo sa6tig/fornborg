@@ -1,7 +1,7 @@
 use fornborg_core::{Demo, Event, PairConfig, State, TEXT};
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
-    let mut demo = Demo::new(cfg);
+    let mut demo = Demo::new(cfg).unwrap();
     let mut log = Vec::new();
     while demo.state() == State::Running {
         log.extend(demo.step());
