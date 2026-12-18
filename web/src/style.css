@@ -1,0 +1,422 @@
+/* Solarized, dark first; light when the OS asks for it. */
+:root {
+  color-scheme: dark light;
+
+  --bg: #002b36;
+  --surface: #073642;
+  --surface-raised: #0b3d4a;
+  --border: #1c4b57;
+  --control-border: #586e75;
+  --text: #93a1a1;
+  --text-strong: #eee8d5;
+  --text-muted: #839496;
+  --accent: #b58900;
+  --on-accent: #002b36;
+  --link: #2aa198;
+  --focus: #268bd2;
+  --fail: #cb4b16;
+  --fail-text: #e8834e;
+
+  /* Burst timeline. Burst kinds differ in lightness, so failures (orange, hatched)
+     stay apart from them without hue. */
+  --tl-control: #5b7682;
+  --tl-data: #2d7099;
+  --tl-ack: #93a1a1;
+  --tl-label: #fdf6e3;
+  --tl-label-on-ack: #002b36;
+  --tl-hatch: #fdf6e3;
+  --tl-lane: #1c4b57;
+  --tl-axis: #586e75;
+
+  --font: system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  --fs-h1: 28px;
+  --fs-h2: 20px;
+  --fs-body: 15px;
+  --fs-small: 13px;
+  --fs-caption: 12px;
+  --fs-mono: 13px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --radius: 6px;
+  --radius-card: 8px;
+  --control-h: 36px;
+  --rail-w: 184px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #fdf6e3;
+    --surface: #eee8d5;
+    --surface-raised: #e4dcc4;
+    --border: #d9d2bf;
+    --control-border: #93a1a1;
+    /* base00 is only 4.1:1 on base3, so body text is base02. */
+    --text: #073642;
+    --text-strong: #002b36;
+    --text-muted: #586e75;
+    --link: #1f7a73;
+    --fail-text: #a53c10;
+
+    --tl-control: #657b83;
+    --tl-data: #1f6fa8;
+    --tl-ack: #b8b2a0;
+    --tl-lane: #d9d2bf;
+    --tl-axis: #93a1a1;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--fs-body) / 1.5 var(--font);
+}
+
+h1,
+h2 {
+  margin: 0;
+  color: var(--text-strong);
+  line-height: 1.25;
+}
+
+h1 {
+  font-size: var(--fs-h1);
+}
+
+h2 {
+  font-size: var(--fs-h2);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--link);
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button,
+select {
+  min-height: var(--control-h);
+  border-radius: var(--radius);
+  border: 1px solid var(--control-border);
+  background: var(--bg);
+  padding: 0 var(--space-3);
+}
+
+button.primary {
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  padding: 0 18px;
+}
+
+button:disabled,
+select:disabled,
+input:disabled {
+  opacity: 0.55;
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
+/* Shell: a side rail, which becomes a top bar on narrow screens. */
+.shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.rail {
+  flex: none;
+  width: var(--rail-w);
+  background: var(--surface);
+  padding: 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wordmark {
+  padding: 0 20px var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wordmark b {
+  font-size: 18px;
+  color: var(--text-strong);
+}
+
+.wordmark span {
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+}
+
+.rail a {
+  display: block;
+  padding: 10px 20px 10px 23px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.rail a[aria-current="page"] {
+  padding-left: 20px;
+  border-left: 3px solid var(--accent);
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.view {
+  flex: 1;
+  min-width: 0;
+  padding: 28px var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+@media (max-width: 720px) {
+  .shell {
+    flex-direction: column;
+  }
+
+  .rail {
+    width: auto;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    padding: var(--space-2) 0;
+  }
+
+  .wordmark {
+    padding-bottom: 0;
+  }
+
+  .wordmark span {
+    display: none;
+  }
+
+  .rail a[aria-current="page"] {
+    border-left: 0;
+    border-bottom: 3px solid var(--accent);
+    padding: 10px 20px 7px;
+  }
+
+  .view {
+    padding: 20px var(--space-4);
+  }
+}
+
+.intro {
+  max-width: 760px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-end;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+}
+
+.controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fs-small);
+}
+
+.controls .range {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 220px;
+  min-height: var(--control-h);
+}
+
+.controls .range input {
+  flex: 1;
+}
+
+.controls output {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  min-width: 4.5ch;
+}
+
+.controls .actions {
+  margin-left: auto;
+}
+
+.card {
+  margin: 0;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  padding: var(--space-3);
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) 20px;
+  padding: 6px var(--space-1) 0;
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: baseline;
+}
+
+.legend .control::before {
+  background: var(--tl-control);
+}
+
+.legend .data::before {
+  background: var(--tl-data);
+}
+
+.legend .ack::before {
+  background: var(--tl-ack);
+}
+
+.legend .failed::before {
+  border: 2px solid var(--fail);
+}
+
+.legend .missed::before {
+  border: 2px dashed var(--fail);
+}
+
+.log {
+  margin: 0;
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--fs-mono);
+  line-height: 1.5;
+  overflow-x: auto;
+  min-height: 10rem;
+}
+
+/* Timeline drawing (components/timeline-draw.ts). */
+.timeline {
+  display: block;
+  font-family: var(--font);
+}
+
+.timeline .name {
+  font-weight: bold;
+  fill: var(--text-strong);
+}
+
+.timeline .lane {
+  stroke: var(--tl-lane);
+}
+
+.timeline .axis {
+  stroke: var(--tl-axis);
+}
+
+.timeline .tick {
+  font-size: 10px;
+  fill: var(--text-muted);
+}
+
+.timeline .control {
+  fill: var(--tl-control);
+}
+
+.timeline .data {
+  fill: var(--tl-data);
+}
+
+.timeline .ack {
+  fill: var(--tl-ack);
+}
+
+.timeline .label {
+  fill: var(--tl-label);
+  pointer-events: none;
+}
+
+.timeline .label.on-ack {
+  fill: var(--tl-label-on-ack);
+}
+
+.timeline .hatch-stripe {
+  fill: var(--tl-hatch);
+  fill-opacity: 0.35;
+}
+
+.timeline .lost {
+  fill: url(#tl-hatch);
+  stroke: var(--fail);
+  stroke-width: 2;
+}
+
+.timeline .lost.missed {
+  stroke-dasharray: 5 3;
+}
+
+.timeline .mark {
+  fill: var(--text);
+}
+
+.timeline .mark.failed {
+  fill: var(--fail);
+}
+
+.timeline .mark.missed {
+  fill: var(--surface);
+  stroke: var(--fail);
+  stroke-width: 1.5;
+}
+
+.timeline .note {
+  font-size: 10px;
+  fill: var(--text-muted);
+}
+
+.timeline .note.failed {
+  fill: var(--fail-text);
+}

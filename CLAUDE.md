@@ -82,6 +82,8 @@ cd web && npm ci && npm run wasm && npm run build
 - Messages between worker and page are typed in `web/src/messages.ts`, the single place that defines them.
 - Preact function components with `@preact/signals` for state. No other UI library, no CSS framework.
 - Drawings (SVG, canvas) stay imperative: a component owns the element and redraws it in an effect.
+- One stylesheet, `web/src/style.css`. Colours, type sizes and spacing are its custom properties (Solarized, dark first, light when the OS asks). No colour literals in components or drawings: SVG elements get classes that the stylesheet colours.
+- Failure marks never rely on hue alone: a lost burst is also hatched and outlined, solid or dashed.
 - One view per hash route, registered in `web/src/app.tsx`. Views open sessions only through `web/src/engine.ts` and close them on unmount.
 
 ## Comments

@@ -68,27 +68,29 @@ export function Demo() {
 
   return (
     <>
-      <p>
+      <p class="intro">
         Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. It runs in real
         time. Add <code>?mode=wide</code> to the address for wide mode, and <code>?speed=10</code> for ten times real
         time (<code>0</code>: as fast as possible).
       </p>
-      <p>
+      <div class="controls">
         <label>
-          CNR{" "}
-          <input
+          CNR
+          <span class="range">
+            <input
             type="range"
             min="0"
             max="30"
             step="1"
             value={cnrDb}
             disabled={running}
-            onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
-          />
-        </label>{" "}
-        <output>{cnrDb} dB</output>{" "}
+              onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
+            />
+            <output>{cnrDb} dB</output>
+          </span>
+        </label>
         <label>
-          Detector{" "}
+          Detector
           <select
             value={detector}
             disabled={running}
@@ -97,16 +99,23 @@ export function Demo() {
             <option value="sc">Schmidl-Cox</option>
             <option value="mf">matched filter</option>
           </select>
-        </label>{" "}
-        <button onClick={run} disabled={running}>
-          Run
-        </button>
-      </p>
-      <p class="legend">
-        Red outline, solid: the header decoded but codewords failed. Dashed, with a hollow mark: the burst was missed
-        (not detected, or its header failed).
-      </p>
-      <Timeline events={events.value} now={now.value} />
+        </label>
+        <div class="actions">
+          <button class="primary" onClick={run} disabled={running}>
+            Run
+          </button>
+        </div>
+      </div>
+      <figure class="card">
+        <Timeline events={events.value} now={now.value} />
+        <figcaption class="legend">
+          <span class="control">control</span>
+          <span class="data">data</span>
+          <span class="ack">ack</span>
+          <span class="failed">solid outline, hatched: header decoded, codewords failed</span>
+          <span class="missed">dashed outline, hollow mark: missed (not detected, or its header failed)</span>
+        </figcaption>
+      </figure>
       <Log lines={lines.value} />
     </>
   );

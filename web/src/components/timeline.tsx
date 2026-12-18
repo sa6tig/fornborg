@@ -8,5 +8,5 @@ export function Timeline({ events, now }: { events: JsEvent[]; now: number }) {
   useEffect(() => {
     if (svg.current) draw(svg.current, events, now);
   }, [events, now]);
-  return <svg ref={svg} class="timeline" width="100%" height="140" font-size="12" font-family="system-ui, sans-serif" />;
+  return <svg ref={svg} class="timeline" width="100%" height="140" font-size="12" />;
 }
