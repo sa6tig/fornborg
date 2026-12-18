@@ -13,20 +13,22 @@ export function App() {
   if (!page) return null;
   const View = page.view;
   return (
-    <>
-      <header>
-        <h1>fornborg</h1>
-        <nav>
-          {Object.entries(ROUTES).map(([path, r]) => (
-            <a key={path} href={`#${path}`} aria-current={path === route.value ? "page" : undefined}>
-              {r.title}
-            </a>
-          ))}
-        </nav>
-      </header>
-      <main>
+    <div class="shell">
+      <nav class="rail" aria-label="Views">
+        <div class="wordmark">
+          <b>fornborg</b>
+          <span>vardeFM in the browser</span>
+        </div>
+        {Object.entries(ROUTES).map(([path, r]) => (
+          <a key={path} href={`#${path}`} aria-current={path === route.value ? "page" : undefined}>
+            {r.title}
+          </a>
+        ))}
+      </nav>
+      <main class="view">
+        <h1>{page.title}</h1>
         <View />
       </main>
-    </>
+    </div>
   );
 }

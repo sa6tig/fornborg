@@ -17,12 +17,11 @@ const LEFT = 24;
 const RIGHT = 10;
 const AXIS_Y = 122;
 const HEIGHT = 140;
-const BAD = "#d62728";
 
-const colour = (tx: Tx) => {
-  if (tx.burst === "ConnectReq" || tx.burst === "ConnectAck") return "#4c78a8";
-  if (tx.burst === "Data") return tx.ncw > 0 ? "#59a14f" : "#bab0ac";
-  return "#b07aa1";
+/// The CSS class of a burst's bar; `style.css` colours it.
+const kind = (tx: Tx) => {
+  if (tx.burst === "Data") return tx.ncw > 0 ? "data" : "ack";
+  return "control";
 };
 
 const label = (tx: Tx) => {
@@ -47,12 +46,15 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
   const x = (t: number) => LEFT + (t / span) * (width - LEFT - RIGHT);
   const txs = events.filter((e): e is Tx => e.kind === "tx");
   const rxs = events.filter((e): e is Rx => e.kind === "rx");
-  const parts: string[] = [];
+  const parts: string[] = [
+    `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern>` +
+      `<pattern id="tl-hatch-ack" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe on-ack" width="2" height="6"/></pattern></defs>`,
+  ];
 
   for (const i of [0, 1]) {
     parts.push(
-      `<text x="4" y="${LANE_Y[i] + 18}" font-weight="bold">${NAMES[i]}</text>`,
-      `<line x1="${LEFT}" x2="${width - RIGHT}" y1="${LANE_Y[i] + LANE_H / 2}" y2="${LANE_Y[i] + LANE_H / 2}" stroke="#ddd"/>`,
+      `<text class="name" x="4" y="${LANE_Y[i] + 18}">${NAMES[i]}</text>`,
+      `<line class="lane" x1="${LEFT}" x2="${width - RIGHT}" y1="${LANE_Y[i] + LANE_H / 2}" y2="${LANE_Y[i] + LANE_H / 2}"/>`,
     );
   }
 
@@ -66,48 +68,48 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
     const [x0, x1] = [x(tx.t), x(Math.min(end, now))];
     const y = LANE_Y[tx.station];
     const title = esc(tx.text) + (missed ? "\nmissed: not detected or header failed" : "");
-    const stroke = missed
-      ? `stroke="${BAD}" stroke-width="2" stroke-dasharray="4 3"`
-      : cwFailed
-        ? `stroke="${BAD}" stroke-width="2"`
-        : "";
-    parts.push(
-      `<rect x="${x0}" y="${y}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}" fill="${colour(tx)}" ${stroke}><title>${title}</title></rect>`,
-    );
+    const box = `x="${x0}" y="${y}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}"`;
+    parts.push(`<rect class="${kind(tx)}" ${box}><title>${title}</title></rect>`);
+    // A lost burst is hatched as well as outlined, so it does not rely on colour.
+    if (missed || cwFailed) {
+      const cls = `lost${missed ? " missed" : ""}${kind(tx) === "ack" ? " on-ack" : ""}`;
+      parts.push(`<rect class="${cls}" ${box} pointer-events="none"/>`);
+    }
     const text = label(tx);
     if (x1 - x0 > text.length * 7 + 6) {
-      parts.push(`<text x="${x0 + 4}" y="${y + 17}" fill="white" pointer-events="none">${esc(text)}</text>`);
+      const on = kind(tx) === "ack" ? " on-ack" : "";
+      parts.push(`<text class="label${on}" x="${x0 + 4}" y="${y + 17}">${esc(text)}</text>`);
     }
     if (rx) {
       const rxX = x(rx.t);
       const ry = LANE_Y[rx.station];
-      const fill = rx.ok < rx.ncw ? BAD : "#333";
+      const failed = rx.ok < rx.ncw ? " failed" : "";
       // Math.round, not toFixed: toFixed(0) prints -0.3 as "-0".
       const note = `${rx.ok}/${rx.ncw} ${Math.round(rx.snr_db)} dB`;
       // Near the right edge the note goes left of the mark, so it is not cut off.
       const right = rxX + 60 > width;
       const at = right ? `x="${rxX - 6}" text-anchor="end"` : `x="${rxX + 6}"`;
       parts.push(
-        `<path d="M${rxX} ${ry + LANE_H + 2} l-4 7 h8 z" fill="${fill}"><title>${esc(rx.text)}</title></path>`,
-        `<text ${at} y="${ry + LANE_H + 10}" font-size="10" fill="${fill}">${note}</text>`,
+        `<path class="mark${failed}" d="M${rxX} ${ry + LANE_H + 2} l-4 7 h8 z"><title>${esc(rx.text)}</title></path>`,
+        `<text class="note${failed}" ${at} y="${ry + LANE_H + 10}">${note}</text>`,
       );
     }
     if (missed) {
       const mx = x(end);
       const my = LANE_Y[1 - tx.station];
       parts.push(
-        `<path d="M${mx} ${my + LANE_H + 2} l-4 7 h8 z" fill="white" stroke="${BAD}"><title>missed: not detected or header failed</title></path>`,
-        `<text x="${mx + 6}" y="${my + LANE_H + 10}" font-size="10" fill="${BAD}">missed</text>`,
+        `<path class="mark missed" d="M${mx} ${my + LANE_H + 2} l-4 7 h8 z"><title>missed: not detected or header failed</title></path>`,
+        `<text class="note failed" x="${mx + 6}" y="${my + LANE_H + 10}">missed</text>`,
       );
     }
   }
 
-  parts.push(`<line x1="${LEFT}" x2="${width - RIGHT}" y1="${AXIS_Y}" y2="${AXIS_Y}" stroke="#999"/>`);
+  parts.push(`<line class="axis" x1="${LEFT}" x2="${width - RIGHT}" y1="${AXIS_Y}" y2="${AXIS_Y}"/>`);
   const every = span > 30 ? 5 : 1;
   for (let s = 0; s <= span; s += every) {
     parts.push(
-      `<line x1="${x(s)}" x2="${x(s)}" y1="${AXIS_Y}" y2="${AXIS_Y + 4}" stroke="#999"/>`,
-      `<text x="${x(s)}" y="${AXIS_Y + 15}" font-size="10" text-anchor="middle">${s} s</text>`,
+      `<line class="axis" x1="${x(s)}" x2="${x(s)}" y1="${AXIS_Y}" y2="${AXIS_Y + 4}"/>`,
+      `<text class="tick" x="${x(s)}" y="${AXIS_Y + 15}" text-anchor="middle">${s} s</text>`,
     );
   }
 
