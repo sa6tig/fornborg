@@ -27,6 +27,9 @@ let current: Session | undefined;
 /// The highest session id the page has closed. Ids only grow, so an open that
 /// finds its id at or below this was closed while it waited for the wasm.
 let closedUpTo = 0;
+/// A speed change for a session not built yet: the page can change the speed
+/// while the first open waits for the wasm.
+let pendingSpeed: { id: number; speed: number } | undefined;
 
 let ready: Promise<unknown> | undefined;
 /// Loads the wasm once. A failed load is forgotten, so the next open tries again.
@@ -67,7 +70,9 @@ const open = async (id: number, config: SessionConfig) => {
   const t0 = performance.now();
   const demo = new Demo(config.mode, config.seed, config.cnrDb, config.detector);
   const t1 = performance.now();
-  const s: Session = { id, demo, speed: config.speed, wall0: t1, sim0: 0 };
+  const speed = pendingSpeed?.id === id ? pendingSpeed.speed : config.speed;
+  pendingSpeed = undefined;
+  const s: Session = { id, demo, speed, wall0: t1, sim0: 0 };
   current = s;
   post({ id, kind: "built", ms: t1 - t0 });
 
@@ -84,7 +89,7 @@ const open = async (id: number, config: SessionConfig) => {
       } else {
         const target = s.sim0 + ((performance.now() - s.wall0) / 1000) * s.speed;
         const due = Math.floor((target - demo.now()) / STEP_S);
-        // Clamped to u32, so an infinite speed runs to the end instead of passing 0.
+        // Clamped to u32 in case the page sends an infinite speed, which would otherwise pass 0.
         if (due > 0) run(s, Math.min(due, 0xffffffff));
       }
       if (demo.state() !== "running") {
@@ -115,6 +120,8 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
           current.speed = m.speed;
           current.wall0 = performance.now();
           current.sim0 = current.demo.now();
+        } else if (m.id > closedUpTo && (current === undefined || m.id > current.id)) {
+          pendingSpeed = { id: m.id, speed: m.speed };
         }
         break;
       case "close":

@@ -192,6 +192,19 @@ describe("worker", () => {
     expect(posted.at(-1)).toMatchObject({ id: 1, kind: "end", state: "done", simS: 3 });
   });
 
+  it("applies a speed change sent while the wasm loads", async () => {
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const opened = send({ kind: "open", id: 1, config: config(1) });
+    await send({ kind: "speed", id: 1, speed: 0 });
+    load.resolve();
+    await opened;
+    // 3 simulated seconds: at speed 1 the run would outlast the wait below.
+    await vi.waitFor(() => expect(posted.at(-1)?.kind).toBe("end"), { timeout: 1000 });
+
+    expect(posted.at(-1)).toMatchObject({ id: 1, kind: "end", state: "done", simS: 3 });
+  });
+
   it("paces an unpaced session from where it is once its speed is set", async () => {
     wasm.steps = Infinity;
     await send({ kind: "open", id: 1, config: config(0) });

@@ -55,7 +55,7 @@ export function Demo() {
         case "end":
           print(
             `${m.state}: ${m.simS.toFixed(2)} s simulated in ${(m.ms / 1000).toFixed(2)} s, ` +
-              `${(m.simS / (m.ms / 1000)).toFixed(1)} x real time`,
+              `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
           );
           break;
         case "error":
