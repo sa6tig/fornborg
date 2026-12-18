@@ -60,6 +60,10 @@ cd web && npm ci && npm run wasm && npm run build
 - Commit title of at most 72 characters, imperative; body 0-3 lines plus trailers: what changed and why. A title must make sense in `git log` a year from now: no PR numbers or session context in titles (fine in the body).
 - A new dependency, Rust or npm, needs a one-line justification in the commit body. Prefer none: the page's only runtime npm dependencies are `preact` and `@preact/signals`.
 - Never commit build output (`target/`, `web/pkg/`, `web/dist/`, `web/node_modules/`).
+- Commit messages, PR descriptions and issues are read by people who saw none of the work behind them. Make each one stand on its own:
+  - Name only what a reader of the repository can open: files, types, commits, issues and PRs in this repo or vardeFM, and public links. Never cite the owner's plan, a design mockup or canvas, a chat, a session, a notes folder or a local path.
+  - Never use labels that only had meaning while the work was planned or reviewed, such as option tags ("4B", `muted_orange`), deliverable ids ("D1") or review finding numbers. Say the decision itself in plain words, and its reason when the code does not show it.
+  - Before running `git commit` or `gh pr create`/`gh pr edit`, reread the text as someone who has only the repository and the diff, and rewrite anything they could not follow.
 
 ## Issues
 
