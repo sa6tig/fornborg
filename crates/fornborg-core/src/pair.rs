@@ -8,7 +8,7 @@ use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};
 use vardefm_link::LinkConfig;
 use vardefm_modem::{Detector, Header, Modem, OfdmParams};
-use vardefm_sim::{transmit, FmChannelConfig};
+use vardefm_sim::{transmit, Fading, FmChannelConfig};
 
 /// Samples per step: 10 ms at 48 kHz.
 pub const STEP: usize = 480;
@@ -34,8 +34,12 @@ const _: () = assert!(CHANNELS == 2 && A == 0 && B == 1);
 pub struct PairConfig {
     /// "narrow" or "wide".
     pub mode: String,
-    /// Carrier-to-noise ratio in dB; None = noiseless.
+    /// Carrier-to-noise ratio in dB; None = noiseless. With fading, the mean CNR.
     pub cnr_db: Option<f32>,
+    /// Flat fading of the carrier, the same on both directions; None = a static channel.
+    /// Each burst fades independently of the others. vardeFM panics on a Doppler at or
+    /// above half the modem's sample rate, 24 kHz.
+    pub fading: Option<Fading>,
     pub seed: u64,
     /// How both receivers find bursts.
     pub detector: Detector,
@@ -43,7 +47,7 @@ pub struct PairConfig {
 
 impl Default for PairConfig {
     fn default() -> Self {
-        Self { mode: "narrow".into(), cnr_db: Some(20.0), seed: 1, detector: Detector::default() }
+        Self { mode: "narrow".into(), cnr_db: Some(20.0), fading: None, seed: 1, detector: Detector::default() }
     }
 }
 
@@ -134,6 +138,7 @@ impl Pair {
             ],
             channel: FmChannelConfig {
                 cnr_db: cfg.cnr_db,
+                fading: cfg.fading,
                 clock_offset_ppm: 0.0,
                 keyup_delay_s: KEYUP_S,
                 lead_silence_s: 0.0,

@@ -13,6 +13,16 @@ pub enum State {
 
 /// Plays a part on top of a [`Session`]: feeds the hosts and judges the outcome.
 pub trait Scenario {
+    /// Short lowercase name that [`crate::scenario`] finds it by, such as "clean".
+    fn name(&self) -> &'static str;
+
+    /// What the scenario shows, in a sentence or two for the page.
+    fn description(&self) -> &'static str;
+
+    /// The configuration the scenario is meant to run with. A caller may change any
+    /// part of it; the scenario still runs, only perhaps to another outcome.
+    fn defaults(&self) -> PairConfig;
+
     /// Called once, before the first step.
     fn start(&mut self, pair: &mut Pair);
 
@@ -91,6 +101,18 @@ mod tests {
     struct EndsAtOnce(Rc<Cell<u32>>);
 
     impl Scenario for EndsAtOnce {
+        fn name(&self) -> &'static str {
+            "ends-at-once"
+        }
+
+        fn description(&self) -> &'static str {
+            ""
+        }
+
+        fn defaults(&self) -> PairConfig {
+            PairConfig::default()
+        }
+
         fn start(&mut self, _: &mut Pair) {}
 
         fn react(&mut self, _: &mut Pair, _: &[Event]) -> State {
