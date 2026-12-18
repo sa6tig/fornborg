@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Demo, Event, PairConfig, State};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -37,13 +37,17 @@ pub struct JsDemo(Demo);
 #[wasm_bindgen(js_class = Demo)]
 impl JsDemo {
     /// `mode`: "narrow" or "wide". `cnr_db`: carrier-to-noise ratio of the channel.
+    /// `detector`: "sc" (Schmidl-Cox) or "mf" (matched filter), for both receivers.
     /// Builds the modem, which takes a while.
     #[wasm_bindgen(constructor)]
-    pub fn new(mode: &str, seed: u32, cnr_db: f32) -> Result<JsDemo, JsError> {
+    pub fn new(mode: &str, seed: u32, cnr_db: f32, detector: &str) -> Result<JsDemo, JsError> {
         if !cnr_db.is_finite() {
             return Err(JsError::new("CNR must be a finite number of dB"));
         }
-        let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db) };
+        let Some(detector) = Detector::ALL.into_iter().find(|d| d.name() == detector) else {
+            return Err(JsError::new("detector must be sc or mf"));
+        };
+        let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), detector };
         Ok(JsDemo(Demo::new(&cfg)?))
     }
 

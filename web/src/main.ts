@@ -6,6 +6,7 @@ const log = document.querySelector<HTMLPreElement>("#log")!;
 const timeline = document.querySelector<SVGSVGElement>("#timeline")!;
 const cnr = document.querySelector<HTMLInputElement>("#cnr")!;
 const cnrValue = document.querySelector<HTMLOutputElement>("#cnr-value")!;
+const detector = document.querySelector<HTMLSelectElement>("#detector")!;
 cnr.oninput = () => {
   cnrValue.textContent = `${cnr.value} dB`;
 };
@@ -22,6 +23,7 @@ const print = (line: string) => {
 const busy = (on: boolean) => {
   button.disabled = on;
   cnr.disabled = on;
+  detector.disabled = on;
 };
 
 button.onclick = () => {
@@ -30,7 +32,7 @@ button.onclick = () => {
   const events: JsEvent[] = [];
   draw(timeline, events, 0);
   const cnrDb = Number(cnr.value);
-  print(`mode ${mode}, CNR ${cnrDb} dB, speed ${speed}, building modem...`);
+  print(`mode ${mode}, CNR ${cnrDb} dB, detector ${detector.value}, speed ${speed}, building modem...`);
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   // A worker or wasm file that fails to load reports only here.
   worker.onerror = (e) => {
@@ -64,5 +66,5 @@ button.onclick = () => {
       busy(false);
     }
   };
-  worker.postMessage({ mode, seed: 1, speed, cnrDb } satisfies Start);
+  worker.postMessage({ mode, seed: 1, speed, cnrDb, detector: detector.value } satisfies Start);
 };

@@ -17,6 +17,12 @@
     <p>
       <label>CNR <input id="cnr" type="range" min="0" max="30" step="1" value="4" /></label>
       <output id="cnr-value">4 dB</output>
+      <label>Detector
+        <select id="detector">
+          <option value="sc">Schmidl-Cox</option>
+          <option value="mf">matched filter</option>
+        </select>
+      </label>
       <button id="run">Run</button>
     </p>
     <p class="legend">Red outline, solid: the header decoded but codewords failed. Dashed, with a hollow mark: the burst was missed (not detected, or its header failed).</p>

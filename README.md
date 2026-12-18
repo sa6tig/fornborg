@@ -21,7 +21,7 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints, set the CNR and press Run. The session plays in real time. Add `?mode=wide` for wide mode, and `?speed=10` for ten times real time (`0`: as fast as possible).
+Open the address Vite prints, set the CNR and the burst detector, and press Run. The session plays in real time. Add `?mode=wide` for wide mode, and `?speed=10` for ten times real time (`0`: as fast as possible).
 
 `cargo test` runs the script natively.
 
