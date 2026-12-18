@@ -68,6 +68,7 @@ const wasm = vi.hoisted(() => ({
   loads: 0,
   steps: 0,
   stepThrows: false,
+  listThrows: false,
   sessions: [] as FakeSession[],
 }));
 
@@ -77,7 +78,10 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
     return wasm.load();
   },
   Session: FakeSession,
-  scenarios: () => JSON.stringify(SCENARIOS),
+  scenarios: () => {
+    if (wasm.listThrows) throw new Error('scenario "quiet": its default channel is noiseless');
+    return JSON.stringify(SCENARIOS);
+  },
 }));
 
 const SCENARIOS: ScenarioInfo[] = [
@@ -140,6 +144,7 @@ beforeEach(async () => {
   wasm.loads = 0;
   wasm.steps = 300;
   wasm.stepThrows = false;
+  wasm.listThrows = false;
   wasm.sessions = [];
   posted = [];
   transfers = [];
@@ -189,6 +194,14 @@ describe("worker", () => {
     wasm.load = () => Promise.resolve();
     await send({ kind: "scenarios", id: 2 });
     expect(posted[1]).toEqual({ id: 2, kind: "scenarios", scenarios: SCENARIOS });
+  });
+
+  it("reports a scenario list the wasm refuses", async () => {
+    wasm.listThrows = true;
+    await send({ kind: "scenarios", id: 1 });
+    expect(posted).toEqual([
+      { id: 1, kind: "error", message: 'Error: scenario "quiet": its default channel is noiseless' },
+    ]);
   });
 
   it("lists the scenarios without disturbing a running session", async () => {

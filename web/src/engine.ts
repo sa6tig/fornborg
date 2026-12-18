@@ -38,7 +38,8 @@ const get = () => {
   return w;
 };
 
-/// Rejects the scenario list's promise, if it is still pending, and forgets it so the next call asks again.
+/// Rejects the scenario list's promise if it is still pending, and forgets the list, pending or not,
+/// so the next call asks again.
 const failList = (err: Error) => {
   list?.reject(err);
   list = undefined;

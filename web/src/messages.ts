@@ -20,11 +20,11 @@ export type SessionConfig = {
 };
 
 /// Mirrors `JsDefaults` in `crates/fornborg-wasm/src/lib.rs`: the `SessionConfig`
-/// fields a scenario sets. `cnrDb` null is a noiseless channel.
+/// fields a scenario sets.
 export type ScenarioDefaults = {
   mode: string;
   seed: number;
-  cnrDb: number | null;
+  cnrDb: number;
   fading: string | null;
   detector: Detector;
 };

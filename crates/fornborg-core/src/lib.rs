@@ -41,6 +41,13 @@ mod tests {
     }
 
     #[test]
+    fn no_scenario_defaults_to_a_noiseless_channel() {
+        for s in scenarios() {
+            assert!(s.defaults().cnr_db.is_some(), "{}", s.name());
+        }
+    }
+
+    #[test]
     fn every_scenario_is_found_by_its_own_name_and_no_two_share_one() {
         let names: Vec<&str> = scenarios().iter().map(|s| s.name()).collect();
         for name in &names {

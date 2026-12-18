@@ -33,12 +33,13 @@ impl From<&Event> for JsEvent {
 
 /// A scenario's defaults as the page reads them. Mirrored by `ScenarioDefaults` in
 /// `web/src/messages.ts`. `fading` is written as [`JsSession::new`] takes it.
+/// `cnr_db` is never noiseless: the page's CNR control cannot say so.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct JsDefaults {
     mode: String,
     seed: u64,
-    cnr_db: Option<f32>,
+    cnr_db: f32,
     fading: Option<String>,
     detector: &'static str,
 }
@@ -52,31 +53,41 @@ struct JsScenario {
 }
 
 /// Every scenario the `scenario` argument of `new Session` accepts, with its
-/// description and defaults, as a JSON array in the order to list them.
+/// description and defaults, as a JSON array in the order to list them. Refuses
+/// a scenario whose default channel is noiseless.
 #[wasm_bindgen]
-pub fn scenarios() -> String {
-    let list: Vec<JsScenario> = fornborg_core::scenarios()
+pub fn scenarios() -> Result<String, JsError> {
+    list().map_err(|e| JsError::new(&e))
+}
+
+/// [`scenarios`], with its refusal as a message, since a `JsError` cannot be made outside wasm.
+fn list() -> Result<String, String> {
+    let list = fornborg_core::scenarios()
         .iter()
         .map(|s| {
             let d = s.defaults();
-            JsScenario {
+            let cnr_db =
+                d.cnr_db.ok_or_else(|| format!("scenario {:?}: its default channel is noiseless", s.name()))?;
+            Ok(JsScenario {
                 name: s.name(),
                 description: s.description(),
                 defaults: JsDefaults {
                     mode: d.mode,
                     seed: d.seed,
-                    cnr_db: d.cnr_db,
+                    cnr_db,
                     fading: d.fading.map(|f| f.to_string()),
                     detector: d.detector.name(),
                 },
-            }
+            })
         })
-        .collect();
-    // invariant: the list holds only strings and finite-or-null numbers, which always serialize.
-    serde_json::to_string(&list).expect("scenarios serialize")
+        .collect::<Result<Vec<JsScenario>, String>>()?;
+    // invariant: the list holds only strings, numbers and options, which serde_json always serializes.
+    Ok(serde_json::to_string(&list).expect("scenarios serialize"))
 }
 
 /// Half the modem's sample rate, Hz. vardeFM panics on a fading Doppler at or above it.
+/// A stopgap copy of the limit that `vardefm_sim::Fading::gains` asserts; drop it once
+/// vardeFM refuses such a Doppler with an error.
 const NYQUIST_HZ: f32 = 24_000.0;
 
 /// Validated arguments of [`JsSession::new`]; refusals as messages, since a
@@ -273,7 +284,7 @@ mod tests {
 
     #[test]
     fn every_listed_scenario_builds_from_its_listed_defaults() {
-        let list: Vec<Value> = serde_json::from_str(&scenarios()).unwrap();
+        let list: Vec<Value> = serde_json::from_str(&list().unwrap()).unwrap();
         assert_eq!(list.len(), fornborg_core::scenarios().len());
         for s in &list {
             let (name, d) = (s["name"].as_str().unwrap(), &s["defaults"]);
@@ -281,7 +292,6 @@ mod tests {
             let session = build(
                 d["mode"].as_str().unwrap(),
                 d["seed"].as_u64().unwrap().try_into().unwrap(),
-                // The page's CNR control cannot say "noiseless".
                 d["cnrDb"].as_f64().unwrap() as f32,
                 d["fading"].as_str(),
                 d["detector"].as_str().unwrap(),
