@@ -204,7 +204,7 @@ export function Demo() {
       <p class="intro">
         Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed and
         the sound can change while it runs. The sound is what a receiver on the channel hears, at 1x and 2x only;
-        2x plays at twice the pitch. In stereo, A's transmissions are on the left and B's on the right. While the
+        2x plays at twice the pitch. In stereo, A's transmissions are mostly on the left and B's on the right. While the
         sound plays, the timeline and the log follow it.
       </p>
       <div class="controls">

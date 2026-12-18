@@ -16,6 +16,9 @@ const REPORT_FRAMES = 1024;
 const CAPACITY_S = 2;
 /// Channels of the worker's audio, and of the output.
 const CHANNELS = 2;
+/// Share of each channel also played on the other in stereo, so a station
+/// heard on headphones is not wholly on one ear. Mono is a share of 1.
+const CROSSFEED = 0.2;
 
 class Player extends AudioWorkletProcessor {
   private readonly ring = new Ring(Math.round(CAPACITY_S * sampleRate), Math.round(LEAD_S * sampleRate), CHANNELS);
@@ -54,8 +57,14 @@ class Player extends AudioWorkletProcessor {
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const [left, right] = outputs[0];
     this.ring.pull(left, right);
-    // The sum, not the mean: at the level of one station heard alone, as in stereo.
-    if (this.mono) for (let i = 0; i < left.length; i++) left[i] = right[i] = left[i] + right[i];
+    // Added, not averaged: a station heard alone keeps its level on its own side.
+    const share = this.mono ? 1 : CROSSFEED;
+    for (let i = 0; i < left.length; i++) {
+      const l = left[i];
+      const r = right[i];
+      left[i] = l + share * r;
+      right[i] = r + share * l;
+    }
     this.frames += left.length;
     const position = this.ring.position;
     if (this.frames >= REPORT_FRAMES && position !== undefined && position !== this.reported) {
