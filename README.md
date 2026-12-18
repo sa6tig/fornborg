@@ -23,7 +23,7 @@ npm run dev
 
 Open the address Vite prints. The page opens on `#/demo`. Set the CNR and the burst detector, and press Run. The session plays in real time. Add `?mode=wide` for wide mode, and `?speed=10` for ten times real time (`0`: as fast as possible).
 
-`cargo test` runs the script natively. `npm test` in `web/` tests the worker protocol in Node, without the wasm.
+`cargo test` runs the script natively. `npm test` in `web/` tests the worker protocol in Node, with the wasm replaced by a fake.
 
 ## License
 

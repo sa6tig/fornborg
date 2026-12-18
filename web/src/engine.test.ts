@@ -79,13 +79,17 @@ describe("engine", () => {
     expect(seen).toEqual([]);
   });
 
-  it("drops messages after a session's end", () => {
+  it.each<FromWorker["kind"]>(["end", "error"])("drops messages and sends no close after a session's %s", (kind) => {
     const seen: FromWorker[] = [];
     const id = engine.open(config, (m) => seen.push(m));
-    workers[0].reply({ id, kind: "end", state: "done", simS: 1, ms: 1 });
+    const last: FromWorker =
+      kind === "end" ? { id, kind, state: "done", simS: 1, ms: 1 } : { id, kind: "error", message: "failed" };
+    workers[0].reply(last);
     workers[0].reply({ id, kind: "events", events: [], now: 2 });
+    engine.close(id);
 
-    expect(seen.map((m) => m.kind)).toEqual(["end"]);
+    expect(seen).toEqual([last]);
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["open"]);
   });
 
   it("sends no close for a session that is no longer open", () => {
@@ -106,5 +110,13 @@ describe("engine", () => {
 
     engine.open(config, () => {});
     expect(workers.length).toBe(2);
+  });
+
+  it("passes on the browser's message for a worker load failure", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.open(config, (m) => seen.push(m));
+    workers[0].onerror?.({ message: "SyntaxError: bad module" });
+
+    expect(seen).toEqual([{ id, kind: "error", message: "SyntaxError: bad module" }]);
   });
 });
