@@ -41,7 +41,7 @@ export function Demo() {
       `mode ${mode.value}, CNR ${cnrDb.value} dB, detector ${detector.value}, speed ${speedText(speed.value)}, ` +
         "building modem...",
     );
-    const config = { mode: mode.value, seed: 1, speed: speed.value, cnrDb: cnrDb.value, detector: detector.value };
+    const config = { mode: mode.value, seed: 1, speed: speed.value, cnrDb: cnrDb.value, detector: detector.value, sound: false };
     session.current = engine.open(config, (m) => {
       switch (m.kind) {
         case "built":

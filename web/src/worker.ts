@@ -16,6 +16,9 @@ type Session = {
   id: number;
   demo: Demo;
   speed: number;
+  sound: boolean;
+  /// Whether the demo makes audio: only with sound on at speed 1.
+  audio: boolean;
   /// Real milliseconds, `performance.now()`.
   wall0: number;
   /// Simulated seconds.
@@ -27,9 +30,9 @@ let current: Session | undefined;
 /// The highest session id the page has closed. Ids only grow, so an open that
 /// finds its id at or below this was closed while it waited for the wasm.
 let closedUpTo = 0;
-/// A speed change for a session not built yet: the page can change the speed
+/// Speed and sound changes for a session not built yet: the page can change them
 /// while the first open waits for the wasm.
-let pendingSpeed: { id: number; speed: number } | undefined;
+let pending: { id: number; speed?: number; sound?: boolean } | undefined;
 
 let ready: Promise<unknown> | undefined;
 /// Loads the wasm once. A failed load is forgotten, so the next open tries again.
@@ -49,7 +52,7 @@ const yieldThen = (f: () => void) => {
   channel.port2.postMessage(null);
 };
 
-const post = (m: FromWorker) => self.postMessage(m);
+const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(m, transfer);
 
 const close = () => {
   if (!current) return;
@@ -58,9 +61,22 @@ const close = () => {
   current = undefined;
 };
 
-/// Runs up to `steps` steps and posts their events with the new simulated time.
-const run = (s: Session, steps: number) =>
+/// Turns the demo's audio on or off to match the session's speed and sound.
+const applyAudio = (s: Session) => {
+  const audio = s.sound && s.speed === 1;
+  if (audio !== s.audio) s.demo.set_audio(audio);
+  s.audio = audio;
+};
+
+/// Runs up to `steps` steps and posts their events with the new simulated time,
+/// then their audio if the demo makes any.
+const run = (s: Session, steps: number) => {
+  const t = s.demo.now();
   post({ id: s.id, kind: "events", events: JSON.parse(s.demo.step(steps)) as JsEvent[], now: s.demo.now() });
+  if (!s.audio) return;
+  const samples = s.demo.take_audio();
+  if (samples.length > 0) post({ id: s.id, kind: "audio", t, samples }, [samples.buffer]);
+};
 
 const open = async (id: number, config: SessionConfig) => {
   await load();
@@ -70,9 +86,12 @@ const open = async (id: number, config: SessionConfig) => {
   const t0 = performance.now();
   const demo = new Demo(config.mode, config.seed, config.cnrDb, config.detector);
   const t1 = performance.now();
-  const speed = pendingSpeed?.id === id ? pendingSpeed.speed : config.speed;
-  pendingSpeed = undefined;
-  const s: Session = { id, demo, speed, wall0: t1, sim0: 0 };
+  const early = pending?.id === id ? pending : undefined;
+  pending = undefined;
+  const speed = early?.speed ?? config.speed;
+  const sound = early?.sound ?? config.sound;
+  const s: Session = { id, demo, speed, sound, audio: false, wall0: t1, sim0: 0 };
+  applyAudio(s);
   current = s;
   post({ id, kind: "built", ms: t1 - t0 });
 
@@ -108,6 +127,9 @@ const open = async (id: number, config: SessionConfig) => {
   tick();
 };
 
+/// Whether session `id` is neither closed nor older than the open one: one still waiting for the wasm.
+const isPending = (id: number) => id > closedUpTo && (current === undefined || id > current.id);
+
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   try {
@@ -120,8 +142,17 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
           current.speed = m.speed;
           current.wall0 = performance.now();
           current.sim0 = current.demo.now();
-        } else if (m.id > closedUpTo && (current === undefined || m.id > current.id)) {
-          pendingSpeed = { id: m.id, speed: m.speed };
+          applyAudio(current);
+        } else if (isPending(m.id)) {
+          pending = { ...(pending?.id === m.id ? pending : { id: m.id }), speed: m.speed };
+        }
+        break;
+      case "sound":
+        if (current?.id === m.id) {
+          current.sound = m.on;
+          applyAudio(current);
+        } else if (isPending(m.id)) {
+          pending = { ...(pending?.id === m.id ? pending : { id: m.id }), sound: m.on };
         }
         break;
       case "close":
