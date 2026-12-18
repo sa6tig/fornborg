@@ -55,8 +55,8 @@ class Player extends AudioWorkletProcessor {
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    this.ring.pull(outputs[0]);
     const [left, right] = outputs[0];
-    this.ring.pull(left, right);
     // Added, not averaged: a station heard alone keeps its level on its own side.
     const share = this.mono ? 1 : CROSSFEED;
     for (let i = 0; i < left.length; i++) {

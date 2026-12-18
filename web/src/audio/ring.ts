@@ -79,16 +79,19 @@ export class Ring {
       at = this.read;
     }
     if (from >= frames) return;
-    for (let p = this.end; p < at; p++) this.buf.fill(0, (p % cap) * ch, (p % cap) * ch + ch);
+    // Plain loops: this runs on the audio thread, where garbage risks a dropout.
+    const buf = this.buf;
+    for (let p = this.end; p < at; p++) for (let c = 0; c < ch; c++) buf[(p % cap) * ch + c] = 0;
     for (let i = from; i < frames; i++, at++) {
-      this.buf.set(samples.subarray(i * ch, i * ch + ch), (at % cap) * ch);
+      for (let c = 0; c < ch; c++) buf[(at % cap) * ch + c] = samples[i * ch + c];
     }
     this.end = Math.max(this.end, last);
   }
 
   /// Fills one output per channel with the next frames, or silence while
-  /// waiting for the lead. Throws unless given `channels` outputs.
-  pull(...outs: Float32Array[]) {
+  /// waiting for the lead. Throws unless given `channels` outputs. An array
+  /// rather than rest parameters, so the worklet passes its outputs without a copy.
+  pull(outs: readonly Float32Array[]) {
     if (outs.length !== this.channels) throw new Error(`${outs.length} outputs for ${this.channels} channels`);
     for (const out of outs) out.fill(0);
     if (this.read === undefined) return;

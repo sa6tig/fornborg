@@ -6,7 +6,7 @@ const ramp = (start: number, n: number) => Float32Array.from({ length: n }, (_, 
 
 const pull = (ring: Ring, n: number) => {
   const out = new Float32Array(n);
-  ring.pull(out);
+  ring.pull([out]);
   return Array.from(out);
 };
 
@@ -175,7 +175,7 @@ describe("Ring", () => {
     const ring = new Ring(16, 2, 2);
     ring.push(0, Float32Array.of(1, -1, 2, -2));
     const [left, right] = [new Float32Array(3), new Float32Array(3)];
-    ring.pull(left, right);
+    ring.pull([left, right]);
     expect(Array.from(left)).toEqual([1, 2, 0]);
     expect(Array.from(right)).toEqual([-1, -2, 0]);
   });
@@ -185,7 +185,7 @@ describe("Ring", () => {
     ring.rate = 2;
     ring.push(0, Float32Array.of(1, 10, 3, 30, 5, 50, 7, 70));
     const [left, right] = [new Float32Array(2), new Float32Array(2)];
-    ring.pull(left, right);
+    ring.pull([left, right]);
     expect(Array.from(left)).toEqual([2, 6]);
     expect(Array.from(right)).toEqual([20, 60]);
   });
@@ -200,7 +200,7 @@ describe("Ring", () => {
       const frames = Float32Array.from({ length: 28 }, (_, i) => (i % 2 ? -1 : 1) * (k * 14 + (i >> 1) + 1));
       ring.push(k * 14, frames);
       const [l, r] = [new Float32Array(7), new Float32Array(7)];
-      ring.pull(l, r);
+      ring.pull([l, r]);
       left.push(...l);
       right.push(...r);
     }
@@ -216,7 +216,7 @@ describe("Ring", () => {
     const ring = new Ring(16, 2, 2);
     expect(() => ring.push(0, ramp(1, 3))).toThrow();
     expect(ring.position).toBeUndefined();
-    expect(() => ring.pull(new Float32Array(2))).toThrow();
+    expect(() => ring.pull([new Float32Array(2)])).toThrow();
   });
 
   it("starts from the next push after a flush", () => {
