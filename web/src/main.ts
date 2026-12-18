@@ -1,7 +1,9 @@
-import type { FromWorker, Start } from "./messages";
+import type { FromWorker, JsEvent, Start } from "./messages";
+import { draw } from "./timeline";
 
 const button = document.querySelector<HTMLButtonElement>("#run")!;
 const log = document.querySelector<HTMLPreElement>("#log")!;
+const timeline = document.querySelector<SVGSVGElement>("#timeline")!;
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") ?? "narrow";
 const asked = Number(params.get("speed") ?? "1");
@@ -15,6 +17,8 @@ const print = (line: string) => {
 button.onclick = () => {
   button.disabled = true;
   log.textContent = "";
+  const events: JsEvent[] = [];
+  draw(timeline, events, 0);
   print(`mode ${mode}, speed ${speed}, building modem...`);
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   // A worker or wasm file that fails to load reports only here.
@@ -29,8 +33,10 @@ button.onclick = () => {
       case "built":
         print(`modem built in ${m.ms.toFixed(0)} ms`);
         break;
-      case "lines":
-        m.lines.forEach(print);
+      case "events":
+        events.push(...m.events);
+        m.events.forEach((ev) => print(ev.text));
+        draw(timeline, events, m.now);
         break;
       case "end":
         print(

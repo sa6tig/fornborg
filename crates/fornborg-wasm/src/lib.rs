@@ -1,7 +1,33 @@
 //! JavaScript wrapper around [`fornborg_core::Demo`].
 
-use fornborg_core::{Demo, PairConfig, State};
+use fornborg_core::{Demo, Event, PairConfig, State};
+use serde::Serialize;
 use wasm_bindgen::prelude::*;
+
+/// An [`Event`] as the page reads it. Mirrored by `JsEvent` in `web/src/messages.ts`.
+/// `text` is the event's log line.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum JsEvent {
+    Host { t: f64, station: usize, text: String },
+    Tx { t: f64, station: usize, burst: String, level: u8, ncw: u8, seconds: f32, text: String },
+    Rx { t: f64, station: usize, burst: String, ncw: u8, ok: usize, snr_db: f32, text: String },
+}
+
+impl From<&Event> for JsEvent {
+    fn from(e: &Event) -> Self {
+        let text = e.to_string();
+        match *e {
+            Event::Host { t, station, .. } => JsEvent::Host { t, station, text },
+            Event::Tx { t, station, header: h, seconds } => {
+                JsEvent::Tx { t, station, burst: format!("{:?}", h.kind), level: h.level, ncw: h.ncw, seconds, text }
+            }
+            Event::Rx { t, station, header: h, codewords_ok, snr_db } => {
+                JsEvent::Rx { t, station, burst: format!("{:?}", h.kind), ncw: h.ncw, ok: codewords_ok, snr_db, text }
+            }
+        }
+    }
+}
 
 #[wasm_bindgen(js_name = Demo)]
 pub struct JsDemo(Demo);
@@ -18,16 +44,16 @@ impl JsDemo {
         Ok(JsDemo(Demo::new(&cfg)))
     }
 
-    /// Runs up to `steps` steps of 10 ms; returns their log lines.
-    pub fn step(&mut self, steps: u32) -> Vec<String> {
-        let mut lines = Vec::new();
+    /// Runs up to `steps` steps of 10 ms; returns their events as a JSON array.
+    pub fn step(&mut self, steps: u32) -> String {
+        let mut events = Vec::new();
         for _ in 0..steps {
             if self.0.state() != State::Running {
                 break;
             }
-            lines.extend(self.0.step().iter().map(|e| e.to_string()));
+            events.extend(self.0.step().iter().map(JsEvent::from));
         }
-        lines
+        serde_json::to_string(&events).expect("events serialize")
     }
 
     /// "running", "done" or "failed".
@@ -43,5 +69,33 @@ impl JsDemo {
     /// Simulated time, seconds.
     pub fn now(&self) -> f64 {
         self.0.now()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    #[test]
+    fn every_burst_is_one_tx_and_one_rx_in_the_json() {
+        let mut demo = JsDemo(Demo::new(&PairConfig::default()));
+        let mut events: Vec<Value> = Vec::new();
+        while demo.0.state() == State::Running {
+            events.extend(serde_json::from_str::<Vec<Value>>(&demo.step(100)).unwrap());
+        }
+        let of = |kind: &str| events.iter().filter(|e| e["kind"] == kind).collect::<Vec<_>>();
+        let (tx, rx) = (of("tx"), of("rx"));
+        assert!(!tx.is_empty());
+        // At the default 20 dB every burst decodes, so each one is received once, by the other station.
+        assert_eq!(tx.len(), rx.len());
+        for (t, r) in tx.iter().zip(&rx) {
+            assert_eq!(t["burst"], r["burst"]);
+            assert_eq!(t["ncw"], r["ncw"]);
+            assert_ne!(t["station"], r["station"]);
+            assert_eq!(r["ok"], r["ncw"]);
+            assert!(r["t"].as_f64() >= Some(t["t"].as_f64().unwrap() + t["seconds"].as_f64().unwrap()));
+        }
+        assert!(events.iter().all(|e| e["text"].as_str().is_some_and(|s| !s.is_empty())));
     }
 }

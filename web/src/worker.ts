@@ -1,5 +1,5 @@
 import init, { Demo } from "../pkg/fornborg_wasm.js";
-import type { FromWorker, Start } from "./messages";
+import type { FromWorker, JsEvent, Start } from "./messages";
 
 /// Simulated seconds per step.
 const STEP_S = 0.01;
@@ -9,6 +9,10 @@ const BATCH = 100;
 const TICK_MS = 20;
 
 const post = (m: FromWorker) => self.postMessage(m);
+
+/// Runs up to `steps` steps and posts their events with the new simulated time.
+const run = (demo: Demo, steps: number) =>
+  post({ kind: "events", events: JSON.parse(demo.step(steps)) as JsEvent[], now: demo.now() });
 
 self.onmessage = async (e: MessageEvent<Start>) => {
   try {
@@ -26,8 +30,7 @@ self.onmessage = async (e: MessageEvent<Start>) => {
 
     if (speed <= 0) {
       while (demo.state() === "running") {
-        const lines = demo.step(BATCH);
-        if (lines.length > 0) post({ kind: "lines", lines });
+        run(demo, BATCH);
       }
       finish();
       return;
@@ -41,8 +44,7 @@ self.onmessage = async (e: MessageEvent<Start>) => {
         const due = Math.floor((target - demo.now()) / STEP_S);
         if (due > 0) {
           // Clamped to u32, so ?speed=Infinity runs to the end instead of passing 0.
-          const lines = demo.step(Math.min(due, 0xffffffff));
-          if (lines.length > 0) post({ kind: "lines", lines });
+          run(demo, Math.min(due, 0xffffffff));
         }
         if (demo.state() === "running") setTimeout(tick, TICK_MS);
         else finish();
