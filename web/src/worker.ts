@@ -13,7 +13,27 @@ const SLICE_MS = 50;
 type Session = { id: number; demo: Demo; timer?: ReturnType<typeof setTimeout> };
 
 let current: Session | undefined;
-const ready = init();
+/// The highest session id the page has closed. Ids only grow, so an open that
+/// finds its id at or below this was closed while it waited for the wasm.
+let closedUpTo = 0;
+
+let ready: Promise<unknown> | undefined;
+/// Loads the wasm once. A failed load is forgotten, so the next open tries again.
+const load = () =>
+  (ready ??= init().catch((err: unknown) => {
+    ready = undefined;
+    throw err;
+  }));
+
+// Nested setTimeout(0) is clamped to about 4 ms, which would show as idle time
+// in an unpaced run; a message to ourselves yields without the clamp.
+const channel = new MessageChannel();
+let resume: (() => void) | undefined;
+channel.port1.onmessage = () => resume?.();
+const yieldThen = (f: () => void) => {
+  resume = f;
+  channel.port2.postMessage(null);
+};
 
 const post = (m: FromWorker) => self.postMessage(m);
 
@@ -29,8 +49,9 @@ const run = (s: Session, steps: number) =>
   post({ id: s.id, kind: "events", events: JSON.parse(s.demo.step(steps)) as JsEvent[], now: s.demo.now() });
 
 const open = async (id: number, config: SessionConfig) => {
-  await ready;
-  // After the await: two opens can wait on `ready` together, and the later must close the earlier.
+  await load();
+  if (id <= closedUpTo) return;
+  // After the await: two opens can wait on the load together, and the later must close the earlier.
   close();
   const t0 = performance.now();
   const demo = new Demo(config.mode, config.seed, config.cnrDb, config.detector);
@@ -53,11 +74,13 @@ const open = async (id: number, config: SessionConfig) => {
         // Clamped to u32, so ?speed=Infinity runs to the end instead of passing 0.
         if (due > 0) run(s, Math.min(due, 0xffffffff));
       }
-      if (demo.state() === "running") {
-        s.timer = setTimeout(tick, config.speed <= 0 ? 0 : TICK_MS);
-      } else {
+      if (demo.state() !== "running") {
         post({ id, kind: "end", state: demo.state(), simS: demo.now(), ms: performance.now() - t1 });
         close();
+      } else if (config.speed <= 0) {
+        yieldThen(tick);
+      } else {
+        s.timer = setTimeout(tick, TICK_MS);
       }
     } catch (err) {
       post({ id, kind: "error", message: String(err) });
@@ -75,6 +98,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await open(m.id, m.config);
         break;
       case "close":
+        closedUpTo = Math.max(closedUpTo, m.id);
         if (current?.id === m.id) close();
         break;
     }

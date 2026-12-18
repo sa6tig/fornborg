@@ -13,7 +13,10 @@ const get = () => {
   if (worker) return worker;
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   w.onmessage = (e: MessageEvent<FromWorker>) => {
-    if (e.data.id === active?.id) active.handler(e.data);
+    if (e.data.id !== active?.id) return;
+    const { handler } = active;
+    if (e.data.kind === "end" || e.data.kind === "error") active = undefined;
+    handler(e.data);
   };
   // A worker or wasm file that fails to load reports only here. The worker is
   // dropped so the next open tries again.
