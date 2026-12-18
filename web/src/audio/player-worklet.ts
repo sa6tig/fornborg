@@ -1,4 +1,5 @@
 import type { FromPlayer, ToPlayer } from "../messages";
+import { CROSSFEED, crossfeed } from "./mix";
 import { LEAD_S, Ring } from "./ring";
 
 // The AudioWorklet global scope. TypeScript has no lib for it, and its DOM lib
@@ -16,9 +17,6 @@ const REPORT_FRAMES = 1024;
 const CAPACITY_S = 2;
 /// Channels of the worker's audio, and of the output.
 const CHANNELS = 2;
-/// Share of each channel also played on the other in stereo, so a station
-/// heard on headphones is not wholly on one ear. Mono is a share of 1.
-const CROSSFEED = 0.2;
 
 class Player extends AudioWorkletProcessor {
   private readonly ring = new Ring(Math.round(CAPACITY_S * sampleRate), Math.round(LEAD_S * sampleRate), CHANNELS);
@@ -65,17 +63,10 @@ class Player extends AudioWorkletProcessor {
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
-    this.ring.pull(outputs[0]);
-    const [left, right] = outputs[0];
-    // Added, not averaged: a station heard alone keeps its level on its own side.
-    const share = this.mono ? 1 : CROSSFEED;
-    for (let i = 0; i < left.length; i++) {
-      const l = left[i];
-      const r = right[i];
-      left[i] = l + share * r;
-      right[i] = r + share * l;
-    }
-    this.frames += left.length;
+    const out = outputs[0];
+    this.ring.pull(out);
+    crossfeed(out[0], out[1], this.mono ? 1 : CROSSFEED);
+    this.frames += out[0].length;
     const position = this.ring.position;
     if (this.frames >= REPORT_FRAMES && position !== undefined && position !== this.reported) {
       this.frames = 0;
