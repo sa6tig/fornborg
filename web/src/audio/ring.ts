@@ -1,3 +1,7 @@
+/// Buffered audio before playback starts, and again after an underrun: covers a
+/// slow decode in the worker and a busy main thread relaying the batch.
+export const LEAD_S = 0.15;
+
 /// A ring buffer of audio placed by simulated time, read at the output's pace.
 ///
 /// Positions are sample indices of simulated time. A push lands at its own
@@ -73,6 +77,12 @@ export class Ring {
   /// Position of the next sample to play; undefined while empty.
   get position(): number | undefined {
     return this.read;
+  }
+
+  /// Plays what is buffered without waiting for the lead: the end of a run,
+  /// whose last samples may be fewer than the lead.
+  drain() {
+    if (this.read !== undefined) this.playing = true;
   }
 
   flush() {

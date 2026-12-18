@@ -4,6 +4,7 @@ import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
 import * as engine from "../engine";
+import { type End, Hold, type Released, STALL_MS } from "../hold";
 import { type Detector, type JsEvent, sendsAudio } from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
@@ -25,16 +26,57 @@ export function Demo() {
   /// Made on the first click that turns the sound on, and kept for the life of the view.
   const player = useRef<Player | undefined>(undefined);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Held events must not wait for sound that never comes: a suspended or
+    // interrupted context, or a run that ended before its audio reached the player.
+    const watchdog = setInterval(() => {
+      if (hold.current.stalled(performance.now())) releaseAll();
+    }, STALL_MS / 4);
+    return () => {
+      clearInterval(watchdog);
       if (session.current !== undefined) engine.close(session.current);
       player.current?.close();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const print = (...more: string[]) => {
     lines.value = [...lines.value, ...more];
+  };
+
+  /// Events and the end wait here while the sound plays, so they show as they are heard.
+  const hold = useRef(new Hold());
+  /// Simulated time the worker has reached, seconds.
+  const reached = useRef(0);
+  const holding = () => sendsAudio(speed.value, sound.value) && player.current !== undefined;
+
+  const show = (r: Released) => {
+    if (r.events.length > 0) {
+      events.value = [...events.value, ...r.events];
+      print(...r.events.map((ev) => ev.text));
+    }
+    if (r.end) finish(r.end);
+  };
+
+  const finish = (m: End) => {
+    print(
+      `${m.state}: ${m.simS.toFixed(2)} s simulated in ${(m.ms / 1000).toFixed(2)} s, ` +
+        `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
+    );
+    running.value = false;
+    session.current = undefined;
+    player.current?.flush();
+  };
+
+  /// Shows everything held, at once: the sound has stopped following the run.
+  const releaseAll = () => {
+    show(hold.current.releaseAll());
+    now.value = reached.current;
+  };
+
+  const played = (t: number) => {
+    if (!holding()) return;
+    now.value = Math.min(Math.max(now.value, t), reached.current);
+    show(hold.current.release(t, performance.now()));
   };
 
   const run = () => {
@@ -42,6 +84,8 @@ export function Demo() {
     lines.value = [];
     events.value = [];
     now.value = 0;
+    reached.current = 0;
+    hold.current.clear();
     player.current?.flush();
     print(
       `mode ${mode.value}, CNR ${cnrDb.value} dB, detector ${detector.value}, speed ${speedText(speed.value)}, ` +
@@ -54,35 +98,44 @@ export function Demo() {
           print(`modem built in ${m.ms.toFixed(0)} ms`);
           break;
         case "events":
-          events.value = [...events.value, ...m.events];
-          now.value = m.now;
-          print(...m.events.map((ev) => ev.text));
+          reached.current = m.now;
+          if (holding()) {
+            hold.current.push(m.events, performance.now());
+          } else {
+            show({ events: m.events });
+            now.value = m.now;
+          }
           break;
         case "audio":
           if (sound.value) player.current?.play(m.t, m.samples);
           break;
         case "end":
-          print(
-            `${m.state}: ${m.simS.toFixed(2)} s simulated in ${(m.ms / 1000).toFixed(2)} s, ` +
-              `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
-          );
+          if (holding()) {
+            hold.current.finish(m, performance.now());
+            player.current?.drain();
+          } else {
+            finish(m);
+          }
           break;
         case "error":
+          releaseAll();
           print(`error: ${m.message}`);
+          running.value = false;
+          session.current = undefined;
           player.current?.flush();
           break;
-      }
-      if (m.kind === "end" || m.kind === "error") {
-        running.value = false;
-        session.current = undefined;
       }
     });
   };
 
   const changeSpeed = (value: number) => {
     if (value === speed.value) return;
-    if (sendsAudio(speed.value, true) && !sendsAudio(value, true)) player.current?.flush();
+    const leaving = sendsAudio(speed.value, true) && !sendsAudio(value, true);
     speed.value = value;
+    if (leaving) {
+      releaseAll();
+      player.current?.flush();
+    }
     if (session.current === undefined) return;
     engine.setSpeed(session.current, value);
     print(`speed ${speedText(value)}`);
@@ -94,6 +147,7 @@ export function Demo() {
       if (!startPlayer()) return;
       player.current?.resume();
     } else {
+      releaseAll();
       player.current?.flush();
     }
     if (session.current === undefined) return;
@@ -107,6 +161,7 @@ export function Demo() {
     const fail = (err: unknown) => {
       print(`sound failed: ${err instanceof Error ? err.message : String(err)}`);
       sound.value = false;
+      releaseAll();
       player.current?.close();
       player.current = undefined;
       if (session.current !== undefined) engine.setSound(session.current, false);
@@ -116,6 +171,7 @@ export function Demo() {
       p.onError = (err) => {
         if (player.current === p) fail(err);
       };
+      p.onPlayed = played;
       player.current = p;
       p.ready.catch((err: unknown) => {
         if (player.current === p) fail(err);
@@ -132,6 +188,7 @@ export function Demo() {
       <p class="intro">
         Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed and
         the sound can change while it runs. The sound plays at 1x only: what a receiver on the channel hears.
+        While it plays, the timeline and the log follow it.
       </p>
       <div class="controls">
         <label>

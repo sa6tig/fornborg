@@ -48,5 +48,14 @@ export type FromWorker = { id: number } & (
 );
 
 /// From the page to the audio player's worklet. `audio` is a `FromWorker` audio
-/// message passed on; `flush` drops everything buffered.
-export type ToPlayer = { kind: "audio"; t: number; samples: Float32Array } | { kind: "flush" };
+/// message passed on; `drain` plays the rest without waiting for the lead;
+/// `flush` drops everything buffered and starts epoch `epoch`.
+export type ToPlayer =
+  | { kind: "audio"; t: number; samples: Float32Array }
+  | { kind: "drain" }
+  | { kind: "flush"; epoch: number };
+
+/// From the worklet to the page. `t`: simulated time of the next sample to play,
+/// seconds, as the worklet hands samples to the output; sent when it changes.
+/// `epoch`: that of the last flush, so the page can drop reports sent before it.
+export type FromPlayer = { kind: "played"; t: number; epoch: number };
