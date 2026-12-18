@@ -26,6 +26,10 @@ pub const MONITOR_GAIN: f32 = 0.15;
 pub const A: usize = 0;
 pub const B: usize = 1;
 
+// `step` puts each transmitter's audio in the channel of its station index:
+// A's on the left, B's on the right.
+const _: () = assert!(CHANNELS == 2 && A == 0 && B == 1);
+
 #[derive(Clone, Debug)]
 pub struct PairConfig {
     /// "narrow" or "wide".
@@ -220,7 +224,7 @@ impl Pair {
             }
             self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
             if let Some(frames) = &mut frames {
-                // Station i hears the other station's transmission, whose channel is 1 - i.
+                // Station i hears the other station's transmission, whose channel is its index.
                 let ch = 1 - i;
                 frames.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(&chunk).for_each(|(f, x)| f[ch] = x * MONITOR_GAIN);
             }
