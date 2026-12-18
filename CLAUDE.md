@@ -45,6 +45,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy -p fornborg-wasm --target wasm32-unknown-unknown --locked -- -D warnings
 cargo test --workspace --locked
+uvx zizmor@1.33.1 .
 cd web && npm ci && npm run wasm && npm run build
 ```
 
@@ -55,8 +56,8 @@ cd web && npm ci && npm run wasm && npm run build
 ## Supply chain
 
 - Actions are pinned to a full commit SHA with the version in a comment; the repository refuses tag refs. Jobs get `permissions: contents: read` unless they need more, and `actions/checkout` sets `persist-credentials: false`.
-- The `Workflow lint` job runs zizmor on `.github/`. Fix its findings rather than silencing them.
-- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm, only for releases at least 7 days old. It skips the `vardefm-*` crates and `rust-toolchain.toml`, which are bumped by hand.
+- The `Workflow lint` job runs zizmor on the repository's workflows and Dependabot config. Fix its findings rather than silencing them.
+- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm, only for releases at least 7 days old. It skips the `vardefm-*` crates, `rust-toolchain.toml`, and the zizmor and wasm-pack versions in `ci.yml`, which are bumped by hand.
 
 ## Git workflow
 

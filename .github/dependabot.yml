@@ -1,5 +1,6 @@
-# A release must be a week old before an update PR proposes it, so a
-# compromised version that is yanked within days never reaches the lockfile.
+# A release must be a week old before a version update proposes it, so a
+# compromised version that is yanked within days is never proposed.
+# Security updates skip this wait.
 version: 2
 updates:
   - package-ecosystem: github-actions
