@@ -38,7 +38,7 @@ pub struct PairConfig {
     pub cnr_db: Option<f32>,
     /// Flat fading of the carrier, the same on both directions; None = a static channel.
     /// Each burst fades independently of the others. vardeFM panics on a Doppler at or
-    /// above half the modem's sample rate, 24 kHz.
+    /// above [`max_doppler_hz`].
     pub fading: Option<Fading>,
     pub seed: u64,
     /// How both receivers find bursts.
@@ -49,6 +49,13 @@ impl Default for PairConfig {
     fn default() -> Self {
         Self { mode: "narrow".into(), cnr_db: Some(20.0), fading: None, seed: 1, detector: Detector::default() }
     }
+}
+
+/// The fading Doppler of `mode` must stay below this, Hz: half the modem's sample rate,
+/// where `vardefm_sim::Fading::gains` asserts. None for an unknown mode. A stopgap until
+/// vardeFM refuses such a Doppler with an error (notepid/vardeFM#126).
+pub fn max_doppler_hz(mode: &str) -> Option<f32> {
+    OfdmParams::by_name(mode).map(|p| p.fs / 2.0)
 }
 
 /// `PairConfig::mode` names no vardeFM mode.

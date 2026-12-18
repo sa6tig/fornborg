@@ -43,7 +43,7 @@ pub struct Mobile(Clean);
 impl Mobile {
     /// Mean CNR, dB: without the fading, the call loses no burst at this CNR.
     pub const CNR_DB: f32 = 10.0;
-    pub const FADING: Fading = Fading { doppler_hz: 10.0, k_factor: 0.0 };
+    pub const FADING: Fading = Fading { doppler_hz: 20.0, k_factor: 0.0 };
 }
 
 impl Scenario for Mobile {
@@ -52,8 +52,8 @@ impl Scenario for Mobile {
     }
 
     fn description(&self) -> &'static str {
-        "A calls B, sends a text and disconnects while one of them is on the move: Rayleigh fading at 10 Hz \
-Doppler (about 70 km/h on 2 m). The mean CNR is good, but bursts that fall into a fade get lost, a picket \
+        "A calls B, sends a text and disconnects while one of them is on the move: Rayleigh fading at 20 Hz \
+Doppler (about 50 km/h on 70 cm). The mean CNR is good, but bursts that fall into a fade get lost, a picket \
 fence along the timeline."
     }
 

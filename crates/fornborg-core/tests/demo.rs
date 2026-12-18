@@ -1,3 +1,5 @@
+mod common;
+
 use fornborg_core::{Clean, Detector, Event, PairConfig, Session, State, UnknownMode, A, B, CHANNELS, KEYUP_S, STEP};
 use vardefm_engine::HostOut;
 
@@ -18,12 +20,7 @@ fn received(log: &[Event]) -> Vec<u8> {
 }
 
 fn run(cfg: &PairConfig) -> (Session, Vec<Event>) {
-    let mut session = clean(cfg);
-    let mut log = Vec::new();
-    while session.state() == State::Running {
-        log.extend(session.step());
-    }
-    (session, log)
+    common::run(cfg, Box::new(Clean::default()))
 }
 
 #[test]
@@ -49,13 +46,7 @@ fn a_failed_connect_ends_the_run_when_a_gives_up() {
             .any(|e| matches!(e, Event::Host { station: B, out: HostOut::Line(l), .. } if l.starts_with("CONNECTED ")));
         assert!(!b_connected, "{d}: B connected, so this run does not test a failed connect");
         assert_eq!(session.state(), State::Failed, "{d}");
-        let a_gave_up = log
-            .iter()
-            .find_map(|e| match e {
-                Event::Host { t, station: A, out: HostOut::Line(l) } if l == "DISCONNECTED" => Some(*t),
-                _ => None,
-            })
-            .expect("A never reported DISCONNECTED");
+        let a_gave_up = common::a_gave_up_at(&log).expect("A never reported DISCONNECTED");
         let end = session.now();
         assert!(end - a_gave_up < 1.0, "{d}: A gave up at {a_gave_up:.2} s, run ended at {end:.2} s");
         assert!(end < Clean::CAP_S / 4.0, "{d}: run ended at {end:.2} s, not well before the {} s cap", Clean::CAP_S);

@@ -5,6 +5,7 @@ import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
 import * as engine from "../engine";
 import { type End, Hold, type Released, STALL_MS } from "../hold";
+import { type Controls, loadDefaults } from "../controls";
 import { type Detector, type JsEvent, type ScenarioInfo, sendsAudio } from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
@@ -23,13 +24,16 @@ export function Demo() {
   /// Undefined until the worker has listed them.
   const scenarios = useSignal<ScenarioInfo[] | undefined>(undefined);
   const scenario = useSignal<ScenarioInfo | undefined>(undefined);
-  const mode = useSignal("narrow");
+  /// Seed and fading have no control: they are always the picked scenario's.
+  const controls: Controls = {
+    mode: useSignal("narrow"),
+    seed: useSignal(1),
+    cnrDb: useSignal(4),
+    fading: useSignal<string | null>(null),
+    detector: useSignal<Detector>("sc"),
+  };
+  const { mode, cnrDb, seed, fading, detector } = controls;
   const speed = useSignal(1);
-  const cnrDb = useSignal(4);
-  /// No control sets these: they are the picked scenario's.
-  const seed = useSignal(1);
-  const fading = useSignal<string | null>(null);
-  const detector = useSignal<Detector>("sc");
   const running = useSignal(false);
   const lines = useSignal<string[]>([]);
   const events = useSignal<JsEvent[]>([]);
@@ -46,8 +50,10 @@ export function Demo() {
       (list) => {
         if (!live) return;
         scenarios.value = list;
-        const first = list.find((s) => s.name === FIRST_SCENARIO) ?? list.at(0);
-        if (first) pick(first);
+        const first = list.find((s) => s.name === FIRST_SCENARIO);
+        if (!first) print(`error: no scenario "${FIRST_SCENARIO}" to open on`);
+        const shown = first ?? list.at(0);
+        if (shown) pick(shown);
       },
       (err: unknown) => {
         if (live) print(`error: ${err instanceof Error ? err.message : String(err)}`);
@@ -69,12 +75,7 @@ export function Demo() {
   /// Loads the scenario's defaults into the controls, over whatever they held.
   const pick = (s: ScenarioInfo) => {
     scenario.value = s;
-    const d = s.defaults;
-    mode.value = d.mode;
-    cnrDb.value = d.cnrDb;
-    detector.value = d.detector;
-    seed.value = d.seed;
-    fading.value = d.fading;
+    loadDefaults(controls, s.defaults);
   };
 
   const print = (...more: string[]) => {

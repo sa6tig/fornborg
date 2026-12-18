@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Detector, Event, Fading, PairConfig, Session, State, CHANNELS};
+use fornborg_core::{max_doppler_hz, Detector, Event, Fading, PairConfig, Session, State, CHANNELS};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -33,12 +33,13 @@ impl From<&Event> for JsEvent {
 
 /// A scenario's defaults as the page reads them. Mirrored by `ScenarioDefaults` in
 /// `web/src/messages.ts`. `fading` is written as [`JsSession::new`] takes it.
-/// `cnr_db` is never noiseless: the page's CNR control cannot say so.
+/// `cnr_db` is never noiseless: the page's CNR control cannot say so. `seed` fits
+/// the `u32` that [`JsSession::new`] takes.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct JsDefaults {
     mode: String,
-    seed: u64,
+    seed: u32,
     cnr_db: f32,
     fading: Option<String>,
     detector: &'static str,
@@ -54,7 +55,7 @@ struct JsScenario {
 
 /// Every scenario the `scenario` argument of `new Session` accepts, with its
 /// description and defaults, as a JSON array in the order to list them. Refuses
-/// a scenario whose default channel is noiseless.
+/// a scenario whose default channel is noiseless or whose seed does not fit a `u32`.
 #[wasm_bindgen]
 pub fn scenarios() -> Result<String, JsError> {
     list().map_err(|e| JsError::new(&e))
@@ -68,12 +69,14 @@ fn list() -> Result<String, String> {
             let d = s.defaults();
             let cnr_db =
                 d.cnr_db.ok_or_else(|| format!("scenario {:?}: its default channel is noiseless", s.name()))?;
+            let seed = u32::try_from(d.seed)
+                .map_err(|_| format!("scenario {:?}: its default seed {} does not fit a u32", s.name(), d.seed))?;
             Ok(JsScenario {
                 name: s.name(),
                 description: s.description(),
                 defaults: JsDefaults {
                     mode: d.mode,
-                    seed: d.seed,
+                    seed,
                     cnr_db,
                     fading: d.fading.map(|f| f.to_string()),
                     detector: d.detector.name(),
@@ -84,11 +87,6 @@ fn list() -> Result<String, String> {
     // invariant: the list holds only strings, numbers and options, which serde_json always serializes.
     Ok(serde_json::to_string(&list).expect("scenarios serialize"))
 }
-
-/// Half the modem's sample rate, Hz. vardeFM panics on a fading Doppler at or above it.
-/// A stopgap copy of the limit that `vardefm_sim::Fading::gains` asserts; drop it once
-/// vardeFM refuses such a Doppler with an error (notepid/vardeFM#126).
-const NYQUIST_HZ: f32 = 24_000.0;
 
 /// Validated arguments of [`JsSession::new`]; refusals as messages, since a
 /// `JsError` cannot be made outside wasm.
@@ -106,8 +104,9 @@ fn build(
     let fading = match fading {
         Some(spec) => {
             let f: Fading = spec.parse()?;
-            if f.doppler_hz >= NYQUIST_HZ {
-                return Err(format!("fading Doppler {} Hz: must be below {NYQUIST_HZ} Hz", f.doppler_hz));
+            // An unknown mode has no limit here; `Session::new` refuses it below.
+            if let Some(max) = max_doppler_hz(mode).filter(|max| f.doppler_hz >= *max) {
+                return Err(format!("fading Doppler {} Hz: must be below {max} Hz", f.doppler_hz));
             }
             Some(f)
         }
@@ -300,7 +299,7 @@ mod tests {
             assert!(session.is_ok(), "{name}: {:?}", session.err());
         }
         let mobile = list.iter().find(|s| s["name"] == "mobile").unwrap();
-        assert_eq!(mobile["defaults"]["fading"], "rayleigh:10");
+        assert_eq!(mobile["defaults"]["fading"], fornborg_core::Mobile::FADING.to_string());
     }
 
     #[test]
