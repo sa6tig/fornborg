@@ -3,7 +3,7 @@ export type Detector = "sc" | "mf";
 
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
 /// `cnrDb`: carrier-to-noise ratio of the channel, dB.
-/// `sound`: send the channel's audio; the worker makes it only while the speed is 1.
+/// `sound`: send the channel's audio; the worker makes it only while the speed is 1 or 2.
 export type SessionConfig = {
   mode: string;
   seed: number;
@@ -14,8 +14,9 @@ export type SessionConfig = {
 };
 
 /// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
-/// The worker and the page both follow this one rule.
-export const sendsAudio = (speed: number, sound: boolean) => sound && speed === 1;
+/// The worker and the page both follow this one rule. Faster than 2x, the wide
+/// mode's band would pass the output's Nyquist frequency.
+export const sendsAudio = (speed: number, sound: boolean) => sound && (speed === 1 || speed === 2);
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 export type JsEvent =
@@ -39,9 +40,9 @@ export type FromWorker = { id: number } & (
   /// `now`: simulated time after these events, seconds.
   | { kind: "events"; events: JsEvent[]; now: number }
   /// The channel's audio for the steps of the `events` message before it: 48 kHz,
-  /// full scale 1. `t`: simulated time of the first sample, seconds. `samples` is
-  /// transferred, not copied.
-  | { kind: "audio"; t: number; samples: Float32Array }
+  /// full scale 1, frames of `channels` samples (left: what A transmits, right: B).
+  /// `t`: simulated time of the first frame, seconds. `samples` is transferred, not copied.
+  | { kind: "audio"; t: number; channels: number; samples: Float32Array }
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "error"; message: string }

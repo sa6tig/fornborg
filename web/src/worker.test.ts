@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FromWorker, SessionConfig, ToWorker } from "./messages";
 
-/// Samples per 10 ms step at 48 kHz.
+/// Frames per 10 ms step at 48 kHz.
 const STEP = 480;
+/// Samples per frame.
+const CHANNELS = 2;
 
 /// Stands in for the wasm `Demo`: it runs for `wasm.steps` steps, then reports "done".
 class FakeDemo {
@@ -29,9 +31,12 @@ class FakeDemo {
     this.audioCalls.push(on);
   }
   take_audio(): Float32Array {
-    const samples = new Float32Array(this.untaken * STEP);
+    const samples = new Float32Array(this.untaken * STEP * CHANNELS);
     this.untaken = 0;
     return samples;
+  }
+  audio_channels(): number {
+    return CHANNELS;
   }
   now(): number {
     return this.steps * 0.01;
@@ -272,9 +277,9 @@ describe("worker", () => {
     expect(wasm.demos[0].freed).toBe(false);
   });
 
-  it("sends audio after each batch's events at speed 1 with sound on", async () => {
+  it.each([1, 2])("sends audio after each batch's events at speed %d with sound on", async (speed) => {
     wasm.steps = Infinity;
-    await send({ kind: "open", id: 1, config: config(1, true) });
+    await send({ kind: "open", id: 1, config: config(speed, true) });
     await vi.waitFor(() => expect(audio().length).toBeGreaterThan(2));
 
     posted.forEach((m, i) => {
@@ -282,18 +287,19 @@ describe("worker", () => {
       const before = posted[i - 1];
       expect(before.kind).toBe("events");
       if (before.kind !== "events") return;
+      expect(m.channels).toBe(CHANNELS);
       // The audio covers exactly the steps of the events before it.
-      expect(m.t + m.samples.length / 48000).toBeCloseTo(before.now, 9);
+      expect(m.t + m.samples.length / CHANNELS / 48000).toBeCloseTo(before.now, 9);
       expect(transfers[i]).toEqual([m.samples.buffer]);
     });
     const runs = audio();
-    runs.slice(1).forEach((m, i) => expect(m.t).toBeCloseTo(runs[i].t + runs[i].samples.length / 48000, 9));
+    runs.slice(1).forEach((m, i) => expect(m.t).toBeCloseTo(runs[i].t + runs[i].samples.length / CHANNELS / 48000, 9));
     expect(runs[0].t).toBe(0);
   });
 
-  it("sends no audio at speed 2 with sound on", async () => {
+  it("sends no audio at speed 5 with sound on", async () => {
     wasm.steps = Infinity;
-    await send({ kind: "open", id: 1, config: config(2, true) });
+    await send({ kind: "open", id: 1, config: config(5, true) });
     await vi.waitFor(() => expect(posted.some((m) => m.kind === "events")).toBe(true));
 
     await quiet();
@@ -311,15 +317,19 @@ describe("worker", () => {
     expect(wasm.demos[0].audioCalls).toEqual([]);
   });
 
-  it("sends audio only while sound is on and the speed is 1", async () => {
+  it("sends audio only while sound is on and the speed is 1 or 2", async () => {
     wasm.steps = Infinity;
     await send({ kind: "open", id: 1, config: config(1) });
     const demo = wasm.demos[0];
 
     await send({ kind: "sound", id: 1, on: true });
     await vi.waitFor(() => expect(audio().length).toBeGreaterThan(0));
+    // Speed 2 keeps the audio on: the demo is not told twice.
     await send({ kind: "speed", id: 1, speed: 2 });
     let count = posted.length;
+    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(true));
+    await send({ kind: "speed", id: 1, speed: 5 });
+    count = posted.length;
     await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "events")).toBe(true));
     expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(false);
 
