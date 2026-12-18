@@ -76,6 +76,17 @@ impl JsDemo {
     pub fn now(&self) -> f64 {
         self.0.now()
     }
+
+    /// Turns the monitor receiver on or off. Off drops the audio not yet taken.
+    pub fn set_audio(&mut self, on: bool) {
+        self.0.set_audio(on);
+    }
+
+    /// The monitor audio of the steps since the last call, at 48 kHz, as a
+    /// `Float32Array`. Its first sample is at `now()` before those steps ran.
+    pub fn take_audio(&mut self) -> Vec<f32> {
+        self.0.take_audio()
+    }
 }
 
 #[cfg(test)]

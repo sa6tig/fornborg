@@ -50,6 +50,16 @@ impl Demo {
         self.pair.now()
     }
 
+    /// See [`Pair::set_audio`].
+    pub fn set_audio(&mut self, on: bool) {
+        self.pair.set_audio(on);
+    }
+
+    /// See [`Pair::take_audio`].
+    pub fn take_audio(&mut self) -> Vec<f32> {
+        self.pair.take_audio()
+    }
+
     /// Advances one step and reacts to its host events. Does nothing once finished.
     pub fn step(&mut self) -> Vec<Event> {
         if self.state != State::Running {

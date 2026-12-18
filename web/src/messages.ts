@@ -3,7 +3,19 @@ export type Detector = "sc" | "mf";
 
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
 /// `cnrDb`: carrier-to-noise ratio of the channel, dB.
-export type SessionConfig = { mode: string; seed: number; speed: number; cnrDb: number; detector: Detector };
+/// `sound`: send the channel's audio; the worker makes it only while the speed is 1.
+export type SessionConfig = {
+  mode: string;
+  seed: number;
+  speed: number;
+  cnrDb: number;
+  detector: Detector;
+  sound: boolean;
+};
+
+/// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
+/// The worker and the page both follow this one rule.
+export const sendsAudio = (speed: number, sound: boolean) => sound && speed === 1;
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 export type JsEvent =
@@ -13,10 +25,11 @@ export type JsEvent =
 
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
-/// `speed` changes the pace of a running session, as `SessionConfig.speed`.
+/// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
 export type ToWorker =
   | { kind: "open"; id: number; config: SessionConfig }
   | { kind: "speed"; id: number; speed: number }
+  | { kind: "sound"; id: number; on: boolean }
   | { kind: "close"; id: number };
 
 /// Every message names the session it belongs to, so the page can drop the
@@ -25,7 +38,15 @@ export type FromWorker = { id: number } & (
   | { kind: "built"; ms: number }
   /// `now`: simulated time after these events, seconds.
   | { kind: "events"; events: JsEvent[]; now: number }
+  /// The channel's audio for the steps of the `events` message before it: 48 kHz,
+  /// full scale 1. `t`: simulated time of the first sample, seconds. `samples` is
+  /// transferred, not copied.
+  | { kind: "audio"; t: number; samples: Float32Array }
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "error"; message: string }
 );
+
+/// From the page to the audio player's worklet. `audio` is a `FromWorker` audio
+/// message passed on; `flush` drops everything buffered.
+export type ToPlayer = { kind: "audio"; t: number; samples: Float32Array } | { kind: "flush" };

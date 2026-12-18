@@ -24,7 +24,7 @@ class FakeWorker {
 let workers: FakeWorker[];
 let engine: typeof import("./engine");
 
-const config: SessionConfig = { mode: "narrow", seed: 1, speed: 1, cnrDb: 10, detector: "sc" };
+const config: SessionConfig = { mode: "narrow", seed: 1, speed: 1, cnrDb: 10, detector: "sc", sound: false };
 
 beforeEach(async () => {
   workers = [];
@@ -129,6 +129,21 @@ describe("engine", () => {
     engine.setSpeed(id, 10);
 
     expect(workers[0].sent.at(-1)).toEqual({ kind: "speed", id, speed: 10 });
+  });
+
+  it("sends a sound change for the open session", () => {
+    const id = engine.open(config, () => {});
+    engine.setSound(id, true);
+
+    expect(workers[0].sent.at(-1)).toEqual({ kind: "sound", id, on: true });
+  });
+
+  it("sends no sound change for a session that is no longer open", () => {
+    const a = engine.open(config, () => {});
+    engine.open(config, () => {});
+    engine.setSound(a, true);
+
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["open", "open"]);
   });
 
   it("reports a worker load failure and starts a new worker on the next open", () => {
