@@ -1,7 +1,7 @@
-use fornborg_core::{Demo, Event, PairConfig, State, TEXT};
+use fornborg_core::{Demo, Event, PairConfig, State, UnknownMode, TEXT};
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
-    let mut demo = Demo::new(cfg);
+    let mut demo = Demo::new(cfg).unwrap();
     let mut log = Vec::new();
     while demo.state() == State::Running {
         log.extend(demo.step());
@@ -28,4 +28,10 @@ fn one_seed_gives_one_run() {
 fn the_largest_seed_runs() {
     let (demo, _) = run(&PairConfig { seed: u32::MAX.into(), ..PairConfig::default() });
     assert_eq!(demo.state(), State::Done);
+}
+
+#[test]
+fn unknown_mode_is_an_error() {
+    let cfg = PairConfig { mode: "bogus".into(), ..PairConfig::default() };
+    assert_eq!(Demo::new(&cfg).err(), Some(UnknownMode("bogus".into())));
 }

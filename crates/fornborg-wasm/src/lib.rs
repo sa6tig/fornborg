@@ -1,5 +1,7 @@
 //! JavaScript wrapper around [`fornborg_core::Demo`].
 
+#![forbid(unsafe_code)]
+
 use fornborg_core::{Demo, Event, PairConfig, State};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -38,14 +40,11 @@ impl JsDemo {
     /// Builds the modem, which takes a while.
     #[wasm_bindgen(constructor)]
     pub fn new(mode: &str, seed: u32, cnr_db: f32) -> Result<JsDemo, JsError> {
-        if !matches!(mode, "narrow" | "wide") {
-            return Err(JsError::new("mode must be narrow or wide"));
-        }
         if !cnr_db.is_finite() {
             return Err(JsError::new("CNR must be a finite number of dB"));
         }
         let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db) };
-        Ok(JsDemo(Demo::new(&cfg)))
+        Ok(JsDemo(Demo::new(&cfg)?))
     }
 
     /// Runs up to `steps` steps of 10 ms; returns their events as a JSON array.
@@ -57,6 +56,7 @@ impl JsDemo {
             }
             events.extend(self.0.step().iter().map(JsEvent::from));
         }
+        // invariant: JsEvent holds only strings and finite-or-null numbers, which always serialize.
         serde_json::to_string(&events).expect("events serialize")
     }
 
@@ -83,7 +83,7 @@ mod tests {
 
     #[test]
     fn every_burst_is_one_tx_and_one_rx_in_the_json() {
-        let mut demo = JsDemo(Demo::new(&PairConfig::default()));
+        let mut demo = JsDemo(Demo::new(&PairConfig::default()).unwrap());
         let mut events: Vec<Value> = Vec::new();
         while demo.0.state() == State::Running {
             events.extend(serde_json::from_str::<Vec<Value>>(&demo.step(100)).unwrap());

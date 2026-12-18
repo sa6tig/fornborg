@@ -1,6 +1,6 @@
 //! The demo: A calls B, sends a fixed text and disconnects.
 
-use crate::pair::{Event, Pair, PairConfig, A, B};
+use crate::pair::{Event, Pair, PairConfig, UnknownMode, A, B};
 use vardefm_engine::HostOut;
 
 pub const TEXT: &[u8] = b"Fornborg demo. LA1AAA calling LA2BBB over a simulated FM channel. \
@@ -29,13 +29,13 @@ pub struct Demo {
 }
 
 impl Demo {
-    pub fn new(cfg: &PairConfig) -> Self {
-        let mut pair = Pair::new(cfg);
+    pub fn new(cfg: &PairConfig) -> Result<Self, UnknownMode> {
+        let mut pair = Pair::new(cfg)?;
         pair.host_line(A, "MYCALL LA1AAA");
         pair.host_line(B, "MYCALL LA2BBB");
         pair.host_line(B, "LISTEN ON");
         pair.host_line(A, "CONNECT LA1AAA LA2BBB");
-        Self { pair, disconnected: [false; 2], received: Vec::new(), state: State::Running }
+        Ok(Self { pair, disconnected: [false; 2], received: Vec::new(), state: State::Running })
     }
 
     pub fn state(&self) -> State {
