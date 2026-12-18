@@ -8,7 +8,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 
 | Path | Role |
 |---|---|
-| `crates/fornborg-core` | Station pair and script. Pure Rust, no I/O, no serde. Native tests run here. |
+| `crates/fornborg-core` | Station pair and script. Pure Rust, no I/O, no serde. |
 | `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. |
 | `web/` | Vanilla TypeScript and Vite. One Web Worker runs the simulation; the page only draws. |
 
@@ -25,7 +25,7 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 
 - `main` pins vardeFM to a commit on vardeFM's `master`. A branch may pin a vardeFM PR head while that PR is open; it merges only after repinning to `master`.
 - All four `vardefm-*` entries in `Cargo.toml` carry the same rev. Bump them together, never one alone.
-- For local work against `../vardeFM`, use the `[patch]` block in `Cargo.toml` and never commit it. Check which branch the local checkout is on before relying on it.
+- For local work against `../vardeFM`, uncomment the `[patch]` recipe in `Cargo.toml` and never commit it. Check which branch the local checkout is on before relying on it.
 - vardeFM's own tests and CI are not fornborg's concern. A vardeFM bug found here becomes an issue on vardeFM, drafted for the owner.
 
 ## wasm constraints
@@ -48,6 +48,7 @@ cargo test --workspace --locked
 cd web && npm ci && npm run wasm && npm run build
 ```
 
+- `rust-toolchain.toml` pins the Rust version for local builds and CI, so a new release's lints cannot turn CI red on an unrelated PR. Bump it on purpose, in its own PR, and fix what the new clippy finds there.
 - `[profile.dev] opt-level = 2` is deliberate: at opt-level 0 the LDPC decode makes `cargo test` far too slow.
 - Visual changes to the page are checked in the browser (dev server `npm run dev`); say what was looked at.
 
@@ -73,11 +74,11 @@ cd web && npm ci && npm run wasm && npm run build
 - `#![forbid(unsafe_code)]` in every crate.
 - No `unwrap`/`expect` in library code unless an invariant is proven, marked `// invariant: ...`. Bad input from the page is an error (`JsError`), never a panic. Tests may unwrap.
 - Unit tests in `#[cfg(test)] mod tests` in the same file; whole-session tests in `tests/`. Test names state the behaviour.
-- Times cross the wasm boundary in seconds as `f64`; name fields and parameters with their unit when it is not seconds.
+- Timestamps `t` cross the wasm boundary as `f64` seconds. Every other numeric field names its unit (`seconds`, `snr_db`).
 
 ## TypeScript style
 
-- `strict` in `tsconfig.json` stays on. No `any`; `unknown` plus a check at the worker message boundary.
+- `strict` in `tsconfig.json` stays on. No `any`.
 - Messages between worker and page are typed in `web/src/messages.ts`, the single place that defines them.
 - Plain DOM and SVG, no framework.
 
