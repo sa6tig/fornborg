@@ -46,7 +46,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo clippy -p fornborg-wasm --target wasm32-unknown-unknown --locked -- -D warnings
 cargo test --workspace --locked
 uvx zizmor@1.33.1 .
-cd web && npm ci && npm run wasm && npm run build
+cd web && npm ci && npm run wasm && npm run build && npm test
 ```
 
 - `rust-toolchain.toml` pins the Rust version for local builds and CI, so a new release's lints cannot turn CI red on an unrelated PR. Bump it on purpose, in its own PR, and fix what the new clippy finds there.
@@ -92,6 +92,7 @@ cd web && npm ci && npm run wasm && npm run build
 
 - `strict` in `tsconfig.json` stays on. No `any`.
 - Messages between worker and page are typed in `web/src/messages.ts`, the single place that defines them.
+- The worker protocol is tested with vitest in Node, in `web/src/worker.test.ts` and `web/src/engine.test.ts`, with the wasm module and the `Worker` replaced by fakes. A change to `worker.ts` or `engine.ts` keeps them passing and adds a case for a new path.
 - Preact function components with `@preact/signals` for state. No other UI library, no CSS framework.
 - Drawings (SVG, canvas) stay imperative: a component owns the element and redraws it in an effect.
 - One stylesheet, `web/src/style.css`. Colours, type sizes and spacing come from its custom properties (Solarized, dark first, light when the OS asks); only one-off layout sizes, such as a max width or a swatch, stay literal. No colour literals in components or drawings: SVG elements get classes that the stylesheet colours.
