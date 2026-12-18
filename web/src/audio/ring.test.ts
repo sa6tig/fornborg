@@ -78,6 +78,34 @@ describe("Ring", () => {
     expect(pull(ring, 4)).toEqual([0, 0, 11, 12]);
   });
 
+  it("refuses a position that is not a whole number and stays usable", () => {
+    const ring = new Ring(16, 2);
+    for (const at of [NaN, Infinity, -Infinity, 1.5]) expect(() => ring.push(at, ramp(1, 2))).toThrow();
+    expect(ring.position).toBeUndefined();
+    ring.push(0, ramp(1, 2));
+    expect(pull(ring, 2)).toEqual([1, 2]);
+  });
+
+  it("refuses a lead it could never buffer", () => {
+    expect(() => new Ring(4, 5)).toThrow();
+    expect(() => new Ring(4, 0)).toThrow();
+    expect(() => new Ring(4, 4)).not.toThrow();
+  });
+
+  it("plays a long run that wraps many times, sample for sample", () => {
+    const ring = new Ring(100, 30);
+    const played: number[] = [];
+    // Equal pushes and pulls: once started it never underruns or overfills, so
+    // every sample must come out once, in order, across 350 wraps.
+    for (let k = 0; k < 5000; k++) {
+      ring.push(k * 7, ramp(k * 7 + 1, 7));
+      played.push(...pull(ring, 7));
+    }
+    const run = played.slice(played.findIndex((x) => x !== 0));
+    expect(run.length).toBeGreaterThan(34000);
+    expect(run.every((x, i) => i === 0 || x === run[i - 1] + 1)).toBe(true);
+  });
+
   it("starts from the next push after a flush", () => {
     const ring = new Ring(16, 2);
     ring.push(50, ramp(1, 4));

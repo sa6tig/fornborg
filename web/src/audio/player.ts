@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
-// `?worker&url` bundles the worklet with its imports into one module and gives
-// its URL, in `npm run dev` and `npm run build` alike; a plain
-// `new URL(..., import.meta.url)` would serve the TypeScript source unbuilt.
+// `?worker&url` gives the worklet's URL: `npm run dev` serves it as an ES module
+// that imports its dependencies, which `addModule` accepts, and `npm run build`
+// bundles it into one file. A plain `new URL(..., import.meta.url)` would copy
+// the TypeScript source into the build unbuilt.
 import workletUrl from "./player-worklet.ts?worker&url";
 import type { ToPlayer } from "../messages";
 
@@ -13,6 +14,8 @@ export class Player {
   private readonly ctx: AudioContext;
   /// Settles once the worklet is loaded; rejects if it fails to load.
   readonly ready: Promise<AudioWorkletNode>;
+  /// Called if the worklet throws while it plays. It then outputs silence for good.
+  onError: (err: Error) => void = () => {};
 
   /// Create it in a click handler: browsers start an `AudioContext` made
   /// outside a user gesture suspended. Throws if the browser will not run at `FS`.
@@ -26,6 +29,7 @@ export class Player {
     this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(() => {
       const node = new AudioWorkletNode(this.ctx, "fornborg-player", { numberOfInputs: 0, outputChannelCount: [1] });
       node.connect(this.ctx.destination);
+      node.onprocessorerror = () => this.onError(new Error("the audio worklet stopped with an error"));
       return node;
     });
   }

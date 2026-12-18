@@ -13,8 +13,9 @@ use vardefm_sim::{transmit, FmChannelConfig};
 /// Samples per step: 10 ms at 48 kHz.
 pub const STEP: usize = 480;
 
-/// Scales the monitor audio into full scale. Unscaled, the sum peaks at about 5.3 in
-/// both modes at any CNR from 0 dB up: the OFDM crest sets the peak, not the noise.
+/// Scales the monitor audio into full scale. Unscaled, the sum peaked at up to about
+/// 5.3 in runs of 30 s with seeds 1 to 3 at 0, 4, 20 and 60 dB, in both modes, and
+/// hardly changed with the CNR: the OFDM crest sets the peak, not the noise.
 /// A collision of two bursts can still clip.
 pub const MONITOR_GAIN: f32 = 0.15;
 

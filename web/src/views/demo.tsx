@@ -4,7 +4,7 @@ import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
 import * as engine from "../engine";
-import type { Detector, JsEvent } from "../messages";
+import { type Detector, type JsEvent, sendsAudio } from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
 const SPEEDS = [1, 2, 5, 10, 0];
@@ -81,7 +81,7 @@ export function Demo() {
 
   const changeSpeed = (value: number) => {
     if (value === speed.value) return;
-    if (speed.value === 1) player.current?.flush();
+    if (sendsAudio(speed.value, true) && !sendsAudio(value, true)) player.current?.flush();
     speed.value = value;
     if (session.current === undefined) return;
     engine.setSpeed(session.current, value);
@@ -113,6 +113,9 @@ export function Demo() {
     };
     try {
       const p = new Player();
+      p.onError = (err) => {
+        if (player.current === p) fail(err);
+      };
       player.current = p;
       p.ready.catch((err: unknown) => {
         if (player.current === p) fail(err);

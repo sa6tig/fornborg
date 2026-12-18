@@ -15,15 +15,22 @@ export class Ring {
   private end = 0;
   private playing = false;
 
+  /// Throws unless `0 < lead <= capacity`, both whole numbers: a larger lead
+  /// would never be buffered, and playback would never start.
   constructor(
     capacity: number,
     private readonly lead: number,
   ) {
+    if (!Number.isInteger(capacity) || !Number.isInteger(lead) || lead <= 0 || lead > capacity) {
+      throw new Error(`ring of ${capacity} samples with a lead of ${lead}: need 0 < lead <= capacity`);
+    }
     this.buf = new Float32Array(capacity);
   }
 
-  /// `at`: position of `samples[0]`.
+  /// `at`: position of `samples[0]`, a whole number. Throws otherwise: a NaN
+  /// position would leave the ring silent until the next flush.
   push(at: number, samples: Float32Array) {
+    if (!Number.isSafeInteger(at)) throw new Error(`audio position ${at}: must be a whole number`);
     const cap = this.buf.length;
     let from = 0;
     if (this.read === undefined) {

@@ -13,6 +13,10 @@ export type SessionConfig = {
   sound: boolean;
 };
 
+/// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
+/// The worker and the page both follow this one rule.
+export const sendsAudio = (speed: number, sound: boolean) => sound && speed === 1;
+
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }

@@ -1,5 +1,5 @@
 import init, { Demo } from "../pkg/fornborg_wasm.js";
-import type { FromWorker, JsEvent, SessionConfig, ToWorker } from "./messages";
+import { type FromWorker, type JsEvent, type SessionConfig, sendsAudio, type ToWorker } from "./messages";
 
 /// Simulated seconds per step.
 const STEP_S = 0.01;
@@ -63,7 +63,7 @@ const close = () => {
 
 /// Turns the demo's audio on or off to match the session's speed and sound.
 const applyAudio = (s: Session) => {
-  const audio = s.sound && s.speed === 1;
+  const audio = sendsAudio(s.speed, s.sound);
   if (audio !== s.audio) s.demo.set_audio(audio);
   s.audio = audio;
 };

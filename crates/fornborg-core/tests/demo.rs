@@ -1,4 +1,4 @@
-use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, KEYUP_S, STEP, TEXT};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, A, B, KEYUP_S, STEP, TEXT};
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
     let mut demo = Demo::new(cfg).unwrap();
@@ -73,15 +73,23 @@ fn audio_is_silent_until_the_first_carrier_is_up() {
 }
 
 #[test]
-fn audio_is_not_silent_during_a_received_burst() {
-    let steps = run_with_audio(&PairConfig::default(), 2.0);
-    let audio = steps.iter().flat_map(|(_, a)| a.iter().copied());
-    let Some(Event::Tx { t, seconds, .. }) = steps.iter().flat_map(|(e, _)| e).find(|e| matches!(e, Event::Tx { .. }))
-    else {
-        panic!("no burst in the first 2 s")
-    };
-    let (start, len) = ((t * FS) as usize, (*seconds as f64 * FS) as usize);
-    assert!(audio.skip(start).take(len).any(|x| x != 0.0));
+fn each_station_s_bursts_are_heard() {
+    let steps = run_with_audio(&PairConfig::default(), 4.0);
+    let audio: Vec<f32> = steps.iter().flat_map(|(_, a)| a.iter().copied()).collect();
+    let events: Vec<&Event> = steps.iter().flat_map(|(e, _)| e).collect();
+    for station in [A, B] {
+        let Some(Event::Tx { t, seconds, .. }) =
+            events.iter().find(|e| matches!(e, Event::Tx { station: s, .. } if *s == station))
+        else {
+            panic!("station {station} sent nothing in the first 4 s")
+        };
+        // From the squelch opening to the end of the burst.
+        let start = ((t + f64::from(KEYUP_S)) * FS) as usize;
+        let window = &audio[start..((t + f64::from(*seconds)) * FS) as usize];
+        let rms = (window.iter().map(|x| f64::from(x * x)).sum::<f64>() / window.len() as f64).sqrt();
+        // About 0.06 at the default 20 dB; a click or a dropped station would be far below.
+        assert!(rms > 0.02, "station {station}: RMS {rms}");
+    }
 }
 
 #[test]
