@@ -1,4 +1,4 @@
-use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, TEXT};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, STEP, TEXT};
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
     let mut demo = Demo::new(cfg).unwrap();
@@ -37,4 +37,68 @@ fn the_largest_seed_runs() {
 fn unknown_mode_is_an_error() {
     let cfg = PairConfig { mode: "bogus".into(), ..PairConfig::default() };
     assert_eq!(Demo::new(&cfg).err(), Some(UnknownMode("bogus".into())));
+}
+
+/// Runs with audio on until `until_s` or the end; returns each step's events and audio.
+fn run_with_audio(cfg: &PairConfig, until_s: f64) -> Vec<(Vec<Event>, Vec<f32>)> {
+    let mut demo = Demo::new(cfg).unwrap();
+    demo.set_audio(true);
+    let mut steps = Vec::new();
+    while demo.state() == State::Running && demo.now() < until_s {
+        let events = demo.step();
+        steps.push((events, demo.take_audio()));
+    }
+    steps
+}
+
+#[test]
+fn audio_on_gives_one_step_of_samples_per_step() {
+    let steps = run_with_audio(&PairConfig::default(), 2.0);
+    assert!(steps.iter().all(|(_, audio)| audio.len() == STEP));
+}
+
+#[test]
+fn audio_is_silent_until_the_first_carrier_is_up() {
+    // The radio's key-up delay in `pair.rs`: the receiver's squelch stays closed that long.
+    const KEYUP_S: f64 = 0.05;
+    let steps = run_with_audio(&PairConfig::default(), 2.0);
+    let Some(Event::Tx { t, .. }) = steps.iter().flat_map(|(e, _)| e).find(|e| matches!(e, Event::Tx { .. })) else {
+        panic!("no burst in the first 2 s")
+    };
+    let first_sound = steps.iter().flat_map(|(_, a)| a).position(|&x| x != 0.0).unwrap();
+    assert!(first_sound as f64 / 48_000.0 >= t + KEYUP_S, "sound at sample {first_sound}");
+}
+
+#[test]
+fn audio_is_not_silent_during_a_received_burst() {
+    let steps = run_with_audio(&PairConfig::default(), 2.0);
+    let mut audio = steps.iter().flat_map(|(_, a)| a.iter().copied());
+    let Some(Event::Tx { t, seconds, .. }) = steps.iter().flat_map(|(e, _)| e).find(|e| matches!(e, Event::Tx { .. }))
+    else {
+        panic!("no burst in the first 2 s")
+    };
+    let (start, len) = ((t * 48_000.0) as usize, (*seconds * 48_000.0) as usize);
+    assert!(audio.by_ref().skip(start).take(len).any(|x| x != 0.0));
+}
+
+#[test]
+fn audio_off_gives_no_samples() {
+    let mut demo = Demo::new(&PairConfig::default()).unwrap();
+    for _ in 0..100 {
+        demo.step();
+    }
+    assert!(demo.take_audio().is_empty());
+    demo.set_audio(true);
+    demo.step();
+    demo.set_audio(false);
+    assert!(demo.take_audio().is_empty());
+}
+
+#[test]
+fn audio_at_0_db_stays_within_full_scale() {
+    for mode in ["narrow", "wide"] {
+        let steps = run_with_audio(&PairConfig { mode: mode.into(), cnr_db: Some(0.0), ..PairConfig::default() }, 10.0);
+        let peak = steps.iter().flat_map(|(_, a)| a).fold(0f32, |p, x| p.max(x.abs()));
+        assert!(peak > 0.1 && peak < 1.0, "{mode}: peak {peak}");
+    }
 }

@@ -33,7 +33,7 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 - Target `wasm32-unknown-unknown`, one thread. No `std::time::SystemTime`, `std::thread`, `available_parallelism`, files or sockets on any path the wasm build reaches.
 - `getrandom` builds only with its `js` feature (set in `fornborg-wasm`). Seeds are always explicit; never draw entropy at run time.
 - Determinism holds within one build only. Never compare a native run against a wasm run.
-- Keep the wasm boundary narrow: plain numbers, strings and JSON. The core stays free of wasm-bindgen and serde.
+- Keep the wasm boundary narrow: plain numbers, strings and JSON, plus `Float32Array` for audio samples, never JSON. The core stays free of wasm-bindgen and serde.
 - The worker owns the clock and pacing; the core is stepped and never sleeps.
 
 ## Checks

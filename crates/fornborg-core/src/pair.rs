@@ -13,6 +13,11 @@ use vardefm_sim::{transmit, FmChannelConfig};
 /// Samples per step: 10 ms at 48 kHz.
 pub const STEP: usize = 480;
 
+/// Scales the monitor audio into full scale. Unscaled, the sum peaks at about 5.3 in
+/// both modes at any CNR from 0 dB up: the OFDM crest sets the peak, not the noise.
+/// A collision of two bursts can still clip.
+pub const MONITOR_GAIN: f32 = 0.15;
+
 pub const A: usize = 0;
 pub const B: usize = 1;
 
@@ -99,6 +104,8 @@ pub struct Pair {
     t: u64,
     tx_count: u64,
     seed: u64,
+    /// Monitor audio not yet taken; None while audio is off.
+    audio: Option<Vec<f32>>,
 }
 
 impl Pair {
@@ -127,6 +134,7 @@ impl Pair {
             t: 0,
             tx_count: 0,
             seed: cfg.seed,
+            audio: None,
         })
     }
 
@@ -148,6 +156,22 @@ impl Pair {
     /// Data from station `i`'s host.
     pub fn host_data(&mut self, i: usize, data: &[u8]) {
         self.stations[i].host_data(data);
+    }
+
+    /// Turns the monitor receiver on or off. While it is on, each step appends `STEP`
+    /// samples to the audio that [`Pair::take_audio`] returns. Turning it off drops
+    /// what was not taken.
+    pub fn set_audio(&mut self, on: bool) {
+        if on != self.audio.is_some() {
+            self.audio = on.then(Vec::new);
+        }
+    }
+
+    /// Drains the monitor audio made since the last call: the sum of what both
+    /// stations receive, scaled by `MONITOR_GAIN`, at the modem's sample rate.
+    /// Empty while audio is off.
+    pub fn take_audio(&mut self) -> Vec<f32> {
+        self.audio.as_mut().map(std::mem::take).unwrap_or_default()
     }
 
     /// Advances one step of `STEP` samples.
@@ -176,6 +200,7 @@ impl Pair {
         }
 
         let (a, b) = (self.t, self.t + STEP as u64);
+        let mut mix = self.audio.is_some().then(|| vec![0f32; STEP]);
         for i in 0..2 {
             let mut chunk = vec![0f32; STEP];
             for (s, audio) in &self.incoming[i] {
@@ -188,10 +213,16 @@ impl Pair {
                 }
             }
             self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
+            if let Some(mix) = &mut mix {
+                mix.iter_mut().zip(&chunk).for_each(|(m, x)| *m += x * MONITOR_GAIN);
+            }
             for burst in self.stations[i].rx_audio(now, &chunk) {
                 let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
                 events.push(Event::Rx { t: now, station: i, header: burst.header, codewords_ok, snr_db: burst.snr_db });
             }
+        }
+        if let (Some(audio), Some(mix)) = (&mut self.audio, mix) {
+            audio.extend(mix);
         }
 
         for i in 0..2 {
