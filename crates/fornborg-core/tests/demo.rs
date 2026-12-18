@@ -1,4 +1,7 @@
-use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, A, B, CHANNELS, KEYUP_S, STEP, TEXT};
+use fornborg_core::{
+    Demo, Detector, Event, PairConfig, State, UnknownMode, A, B, CAP_S, CHANNELS, KEYUP_S, STEP, TEXT,
+};
+use vardefm_engine::HostOut;
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
     let mut demo = Demo::new(cfg).unwrap();
@@ -18,6 +21,30 @@ fn b_gets_the_text_and_both_disconnect() {
             assert_eq!(demo.received(), TEXT, "{mode} {d}");
             assert_eq!(demo.state(), State::Done, "{mode} {d}: ended at {:.2} s; log: {log:#?}", demo.now());
         }
+    }
+}
+
+#[test]
+fn a_failed_connect_ends_the_run_when_a_gives_up() {
+    for detector in Detector::ALL {
+        // Both detectors fail this far below the noise.
+        let (demo, log) = run(&PairConfig { cnr_db: Some(-10.0), detector, ..PairConfig::default() });
+        let d = detector.name();
+        let b_connected = log
+            .iter()
+            .any(|e| matches!(e, Event::Host { station: B, out: HostOut::Line(l), .. } if l.starts_with("CONNECTED ")));
+        assert!(!b_connected, "{d}: B connected, so this run does not test a failed connect");
+        assert_eq!(demo.state(), State::Failed, "{d}");
+        let a_gave_up = log
+            .iter()
+            .find_map(|e| match e {
+                Event::Host { t, station: A, out: HostOut::Line(l) } if l == "DISCONNECTED" => Some(*t),
+                _ => None,
+            })
+            .expect("A never reported DISCONNECTED");
+        let end = demo.now();
+        assert!(end - a_gave_up < 1.0, "{d}: A gave up at {a_gave_up:.2} s, run ended at {end:.2} s");
+        assert!(end < CAP_S / 4.0, "{d}: run ended at {end:.2} s, not well before the {CAP_S} s cap");
     }
 }
 
