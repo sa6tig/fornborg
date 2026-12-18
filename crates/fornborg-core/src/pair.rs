@@ -222,7 +222,7 @@ impl Pair {
             if let Some(frames) = &mut frames {
                 // Station i hears the other station's transmission, whose channel is 1 - i.
                 let ch = 1 - i;
-                frames.chunks_exact_mut(CHANNELS).zip(&chunk).for_each(|(f, x)| f[ch] = x * MONITOR_GAIN);
+                frames.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(&chunk).for_each(|(f, x)| f[ch] = x * MONITOR_GAIN);
             }
             for burst in self.stations[i].rx_audio(now, &chunk) {
                 let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
