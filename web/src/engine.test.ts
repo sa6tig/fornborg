@@ -24,7 +24,7 @@ class FakeWorker {
 let workers: FakeWorker[];
 let engine: typeof import("./engine");
 
-const config: SessionConfig = { mode: "narrow", seed: 1, speed: 1, cnrDb: 10, detector: "sc", sound: false };
+const config: SessionConfig = { scenario: "clean", mode: "narrow", seed: 1, speed: 1, cnrDb: 10, detector: "sc", sound: false };
 
 beforeEach(async () => {
   workers = [];

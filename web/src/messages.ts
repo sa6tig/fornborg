@@ -4,7 +4,10 @@ export type Detector = "sc" | "mf";
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
 /// `cnrDb`: carrier-to-noise ratio of the channel, dB.
 /// `sound`: send the channel's audio; the worker makes it only while the speed is 1 or 2.
+/// `scenario`: the scenario that drives the stations, such as "clean"; null for none,
+/// and then the session runs until closed.
 export type SessionConfig = {
+  scenario: string | null;
   mode: string;
   seed: number;
   speed: number;
