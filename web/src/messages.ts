@@ -14,8 +14,8 @@ export type SessionConfig = {
 };
 
 /// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
-/// The worker and the page both follow this one rule. Faster than 2x, the wide
-/// mode's band would pass the output's Nyquist frequency.
+/// The worker and the page both follow this one rule. At 5x, the next speed the
+/// page offers, the wide mode's band would pass the output's Nyquist frequency.
 export const sendsAudio = (speed: number, sound: boolean) => sound && (speed === 1 || speed === 2);
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
