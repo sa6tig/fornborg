@@ -3,7 +3,7 @@ import type { FromWorker, Start } from "./messages";
 
 /// Simulated seconds per step.
 const STEP_S = 0.01;
-/// Most steps per call into wasm: 1 simulated second.
+/// Steps per call into wasm when unpaced: 1 simulated second.
 const BATCH = 100;
 /// Real milliseconds between catch-ups when paced.
 const TICK_MS = 20;
@@ -40,7 +40,8 @@ self.onmessage = async (e: MessageEvent<Start>) => {
         const target = ((performance.now() - t1) / 1000) * speed;
         const due = Math.floor((target - demo.now()) / STEP_S);
         if (due > 0) {
-          const lines = demo.step(Math.min(due, BATCH));
+          // Clamped to u32, so ?speed=Infinity runs to the end instead of passing 0.
+          const lines = demo.step(Math.min(due, 0xffffffff));
           if (lines.length > 0) post({ kind: "lines", lines });
         }
         if (demo.state() === "running") setTimeout(tick, TICK_MS);

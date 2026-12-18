@@ -14,7 +14,9 @@ pub const CAP_S: f64 = 120.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Running,
+    /// Both ends disconnected and B received exactly `TEXT`.
     Done,
+    /// Both ends disconnected with B short of `TEXT`, or `CAP_S` passed.
     Failed,
 }
 
@@ -67,7 +69,7 @@ impl Demo {
             }
         }
         if self.disconnected == [true; 2] {
-            self.state = State::Done;
+            self.state = if self.received == TEXT { State::Done } else { State::Failed };
         } else if self.pair.now() >= CAP_S {
             self.state = State::Failed;
         }

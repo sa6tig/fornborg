@@ -4,7 +4,9 @@ const button = document.querySelector<HTMLButtonElement>("#run")!;
 const log = document.querySelector<HTMLPreElement>("#log")!;
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode") ?? "narrow";
-const speed = Number(params.get("speed") ?? "1");
+const asked = Number(params.get("speed") ?? "1");
+// Also catches NaN, which would never step.
+const speed = asked >= 0 ? asked : 1;
 
 const print = (line: string) => {
   log.textContent += line + "\n";
@@ -15,6 +17,12 @@ button.onclick = () => {
   log.textContent = "";
   print(`mode ${mode}, speed ${speed}, building modem...`);
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  // A worker or wasm file that fails to load reports only here.
+  worker.onerror = (e) => {
+    print(`error: ${e.message || "the worker failed to load; has npm run wasm been run?"}`);
+    worker.terminate();
+    button.disabled = false;
+  };
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const m = e.data;
     switch (m.kind) {

@@ -94,11 +94,11 @@ impl Pair {
         let channel = FmChannelConfig::by_name(&cfg.mode).expect("mode must be narrow or wide");
         let modem = Arc::new(Modem::new(params, TXDELAY_S));
         let link = LinkConfig::default();
-        let seed = cfg.seed as u32 * 2;
+        let seed = (cfg.seed as u32).wrapping_mul(2);
         Self {
             stations: [
-                Station::new("A", modem.clone(), link.clone(), seed + 1),
-                Station::new("B", modem, link, seed + 2),
+                Station::new("A", modem.clone(), link.clone(), seed.wrapping_add(1)),
+                Station::new("B", modem, link, seed.wrapping_add(2)),
             ],
             channel: FmChannelConfig {
                 cnr_db: cfg.cnr_db,
@@ -191,7 +191,8 @@ impl Pair {
 
     fn start_tx(&mut self, i: usize, tx: TxStart) {
         let j = 1 - i;
-        let channel = FmChannelConfig { seed: self.seed * 100_000 + self.tx_count, ..self.channel.clone() };
+        let seed = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
+        let channel = FmChannelConfig { seed, ..self.channel.clone() };
         self.incoming[j].push((self.t, transmit(&channel, &tx.audio)));
         self.tx_count += 1;
         self.tx_end[i] = Some(self.t + tx.audio.len() as u64);
