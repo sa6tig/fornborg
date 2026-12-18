@@ -1,10 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FromWorker, SessionConfig, ToWorker } from "./messages";
 
+/// Frames per 10 ms step at 48 kHz.
+const STEP = 480;
+/// Samples per frame.
+const CHANNELS = 2;
+
 /// Stands in for the wasm `Demo`: it runs for `wasm.steps` steps, then reports "done".
 class FakeDemo {
   steps = 0;
   freed = false;
+  /// Every `set_audio` call, in order.
+  audioCalls: boolean[] = [];
+  /// Steps run with audio on, not yet taken.
+  untaken = 0;
   constructor() {
     wasm.demos.push(this);
   }
@@ -13,7 +22,21 @@ class FakeDemo {
     // wasm-bindgen passes `steps: u32` as `n >>> 0`, which turns Infinity into 0.
     const k = Math.min(n >>> 0, wasm.steps - this.steps);
     this.steps += k;
+    if (this.audioCalls.at(-1)) this.untaken += k;
     return "[]";
+  }
+  set_audio(on: boolean) {
+    // As the real one: only a change drops what was not taken.
+    if (on !== (this.audioCalls.at(-1) ?? false)) this.untaken = 0;
+    this.audioCalls.push(on);
+  }
+  take_audio(): Float32Array {
+    const samples = new Float32Array(this.untaken * STEP * CHANNELS);
+    this.untaken = 0;
+    return samples;
+  }
+  audio_channels(): number {
+    return CHANNELS;
   }
   now(): number {
     return this.steps * 0.01;
@@ -43,17 +66,31 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
   Demo: FakeDemo,
 }));
 
-type Scope = { postMessage: (m: FromWorker) => void; onmessage: ((e: { data: ToWorker }) => Promise<void>) | null };
+type Scope = {
+  postMessage: (m: FromWorker, transfer: Transferable[]) => void;
+  onmessage: ((e: { data: ToWorker }) => Promise<void>) | null;
+};
 
 let scope: Scope;
 let posted: FromWorker[];
+/// The transfer list of each posted message, by index into `posted`.
+let transfers: Transferable[][];
 
 /// Three of the worker's 20 ms pacing ticks: long enough that a session left
 /// running after a close would post again.
 const QUIET_MS = 60;
 const quiet = () => new Promise((r) => setTimeout(r, QUIET_MS));
 
-const config = (speed: number): SessionConfig => ({ mode: "narrow", seed: 1, speed, cnrDb: 10, detector: "sc" });
+const config = (speed: number, sound = false): SessionConfig => ({
+  mode: "narrow",
+  seed: 1,
+  speed,
+  cnrDb: 10,
+  detector: "sc",
+  sound,
+});
+
+const audio = () => posted.flatMap((m) => (m.kind === "audio" ? [m] : []));
 
 /// Ids this test opened, closed after it.
 let opened: number[];
@@ -81,8 +118,15 @@ beforeEach(async () => {
   wasm.stepThrows = false;
   wasm.demos = [];
   posted = [];
+  transfers = [];
   opened = [];
-  scope = { postMessage: (m) => posted.push(m), onmessage: null };
+  scope = {
+    postMessage: (m, transfer) => {
+      posted.push(m);
+      transfers.push(transfer);
+    },
+    onmessage: null,
+  };
   vi.stubGlobal("self", scope);
   // Each test gets a fresh worker: no loaded wasm, no session, no closed ids.
   vi.resetModules();
@@ -231,5 +275,85 @@ describe("worker", () => {
     await send({ kind: "open", id: 2, config: config(1) });
     await send({ kind: "close", id: 1 });
     expect(wasm.demos[0].freed).toBe(false);
+  });
+
+  it.each([1, 2])("sends audio after each batch's events at speed %d with sound on", async (speed) => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(speed, true) });
+    await vi.waitFor(() => expect(audio().length).toBeGreaterThan(2));
+
+    posted.forEach((m, i) => {
+      if (m.kind !== "audio") return;
+      const before = posted[i - 1];
+      expect(before.kind).toBe("events");
+      if (before.kind !== "events") return;
+      expect(m.channels).toBe(CHANNELS);
+      // The audio covers exactly the steps of the events before it.
+      expect(m.t + m.samples.length / CHANNELS / 48000).toBeCloseTo(before.now, 9);
+      expect(transfers[i]).toEqual([m.samples.buffer]);
+    });
+    const runs = audio();
+    runs.slice(1).forEach((m, i) => expect(m.t).toBeCloseTo(runs[i].t + runs[i].samples.length / CHANNELS / 48000, 9));
+    expect(runs[0].t).toBe(0);
+  });
+
+  it("sends no audio at speed 5 with sound on", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(5, true) });
+    await vi.waitFor(() => expect(posted.some((m) => m.kind === "events")).toBe(true));
+
+    await quiet();
+    expect(audio()).toEqual([]);
+    expect(wasm.demos[0].audioCalls).toEqual([]);
+  });
+
+  it("sends no audio at speed 1 with sound off", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(1) });
+    await vi.waitFor(() => expect(posted.some((m) => m.kind === "events")).toBe(true));
+
+    await quiet();
+    expect(audio()).toEqual([]);
+    expect(wasm.demos[0].audioCalls).toEqual([]);
+  });
+
+  it("sends audio only while sound is on and the speed is 1 or 2", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(1) });
+    const demo = wasm.demos[0];
+
+    await send({ kind: "sound", id: 1, on: true });
+    await vi.waitFor(() => expect(audio().length).toBeGreaterThan(0));
+    // Speed 2 keeps the audio on: the demo is not told twice.
+    await send({ kind: "speed", id: 1, speed: 2 });
+    let count = posted.length;
+    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(true));
+    await send({ kind: "speed", id: 1, speed: 5 });
+    count = posted.length;
+    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "events")).toBe(true));
+    expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(false);
+
+    await send({ kind: "speed", id: 1, speed: 1 });
+    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(true));
+    await send({ kind: "sound", id: 1, on: false });
+    count = posted.length;
+    await quiet();
+    expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(false);
+
+    expect(demo.audioCalls).toEqual([true, false, true, false]);
+  });
+
+  it("applies a sound change sent while the wasm loads", async () => {
+    wasm.steps = Infinity;
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const opened = send({ kind: "open", id: 1, config: config(0) });
+    await send({ kind: "speed", id: 1, speed: 1 });
+    await send({ kind: "sound", id: 1, on: true });
+    load.resolve();
+    await opened;
+
+    await vi.waitFor(() => expect(audio().length).toBeGreaterThan(0));
+    expect(wasm.demos[0].audioCalls).toEqual([true]);
   });
 });

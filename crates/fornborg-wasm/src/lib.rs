@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Demo, Detector, Event, PairConfig, State};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State, CHANNELS};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -75,6 +75,24 @@ impl JsDemo {
     /// Simulated time, seconds.
     pub fn now(&self) -> f64 {
         self.0.now()
+    }
+
+    /// Turns the monitor receiver on or off. Off drops the audio not yet taken.
+    pub fn set_audio(&mut self, on: bool) {
+        self.0.set_audio(on);
+    }
+
+    /// The monitor audio of the steps since the last call, at 48 kHz, as a
+    /// `Float32Array` of frames of `audio_channels()` samples: left is what A
+    /// transmits, right what B transmits. Its first frame is at `now()` before those
+    /// steps ran.
+    pub fn take_audio(&mut self) -> Vec<f32> {
+        self.0.take_audio()
+    }
+
+    /// Samples per frame of `take_audio`.
+    pub fn audio_channels(&self) -> u32 {
+        CHANNELS as u32
     }
 }
 

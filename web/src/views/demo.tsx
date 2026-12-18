@@ -1,13 +1,19 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
 import * as engine from "../engine";
-import type { Detector, JsEvent } from "../messages";
+import { type End, Hold, type Released, STALL_MS } from "../hold";
+import { type Detector, type JsEvent, sendsAudio } from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
 const SPEEDS = [1, 2, 5, 10, 0];
 const speedText = (speed: number) => (speed > 0 ? `${speed}x` : "max");
+
+/// The sound control's choices. Stereo puts A's transmissions left and B's right.
+type SoundChoice = "off" | "mono" | "stereo";
+const SOUND_CHOICES: SoundChoice[] = ["off", "mono", "stereo"];
 
 /// The fixed script: A calls B, sends a text and disconnects.
 export function Demo() {
@@ -19,17 +25,63 @@ export function Demo() {
   const lines = useSignal<string[]>([]);
   const events = useSignal<JsEvent[]>([]);
   const now = useSignal(0);
+  const sound = useSignal(false);
+  const stereo = useSignal(true);
   const session = useRef<number | undefined>(undefined);
+  /// Made on the first click that turns the sound on, and kept for the life of the view.
+  const player = useRef<Player | undefined>(undefined);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Held events must not wait for sound that never comes: a suspended or
+    // interrupted context, or a run that ended before its audio reached the player.
+    const watchdog = setInterval(() => {
+      if (hold.current.stalled(performance.now())) releaseAll();
+    }, STALL_MS / 4);
+    return () => {
+      clearInterval(watchdog);
       if (session.current !== undefined) engine.close(session.current);
-    },
-    [],
-  );
+      player.current?.close();
+    };
+  }, []);
 
   const print = (...more: string[]) => {
     lines.value = [...lines.value, ...more];
+  };
+
+  /// Events and the end wait here while the sound plays, so they show as they are heard.
+  const hold = useRef(new Hold());
+  /// Simulated time the worker has reached, seconds.
+  const reached = useRef(0);
+  const holding = () => sendsAudio(speed.value, sound.value) && player.current !== undefined;
+
+  const show = (r: Released) => {
+    if (r.events.length > 0) {
+      events.value = [...events.value, ...r.events];
+      print(...r.events.map((ev) => ev.text));
+    }
+    if (r.end) finish(r.end);
+  };
+
+  const finish = (m: End) => {
+    print(
+      `${m.state}: ${m.simS.toFixed(2)} s simulated in ${(m.ms / 1000).toFixed(2)} s, ` +
+        `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
+    );
+    running.value = false;
+    session.current = undefined;
+    player.current?.flush();
+  };
+
+  /// Shows everything held, at once: the sound has stopped following the run.
+  const releaseAll = () => {
+    show(hold.current.releaseAll());
+    now.value = reached.current;
+  };
+
+  const played = (t: number) => {
+    if (!holding()) return;
+    now.value = Math.min(Math.max(now.value, t), reached.current);
+    show(hold.current.release(t, performance.now()));
   };
 
   const run = () => {
@@ -37,51 +89,123 @@ export function Demo() {
     lines.value = [];
     events.value = [];
     now.value = 0;
+    reached.current = 0;
+    hold.current.clear();
+    player.current?.flush();
     print(
       `mode ${mode.value}, CNR ${cnrDb.value} dB, detector ${detector.value}, speed ${speedText(speed.value)}, ` +
         "building modem...",
     );
-    const config = { mode: mode.value, seed: 1, speed: speed.value, cnrDb: cnrDb.value, detector: detector.value };
+    const config = { mode: mode.value, seed: 1, speed: speed.value, cnrDb: cnrDb.value, detector: detector.value, sound: sound.value };
     session.current = engine.open(config, (m) => {
       switch (m.kind) {
         case "built":
           print(`modem built in ${m.ms.toFixed(0)} ms`);
           break;
         case "events":
-          events.value = [...events.value, ...m.events];
-          now.value = m.now;
-          print(...m.events.map((ev) => ev.text));
+          reached.current = m.now;
+          if (holding()) {
+            hold.current.push(m.events, performance.now());
+          } else {
+            show({ events: m.events });
+            now.value = m.now;
+          }
+          break;
+        case "audio":
+          if (sound.value) player.current?.play(m.t, m.channels, m.samples);
           break;
         case "end":
-          print(
-            `${m.state}: ${m.simS.toFixed(2)} s simulated in ${(m.ms / 1000).toFixed(2)} s, ` +
-              `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
-          );
+          if (holding()) {
+            hold.current.finish(m, performance.now());
+            player.current?.drain();
+          } else {
+            finish(m);
+          }
           break;
         case "error":
+          releaseAll();
           print(`error: ${m.message}`);
+          running.value = false;
+          session.current = undefined;
+          player.current?.flush();
           break;
-      }
-      if (m.kind === "end" || m.kind === "error") {
-        running.value = false;
-        session.current = undefined;
       }
     });
   };
 
   const changeSpeed = (value: number) => {
     if (value === speed.value) return;
+    const leaving = sendsAudio(speed.value, true) && !sendsAudio(value, true);
     speed.value = value;
+    if (leaving) {
+      releaseAll();
+      player.current?.flush();
+    } else if (sendsAudio(value, true)) {
+      player.current?.setRate(value);
+    }
     if (session.current === undefined) return;
     engine.setSpeed(session.current, value);
     print(`speed ${speedText(value)}`);
   };
 
+  /// Mono and stereo switch in the player alone: the worker always sends both channels.
+  const changeSound = (choice: SoundChoice) => {
+    const on = choice !== "off";
+    if (on) {
+      stereo.value = choice === "stereo";
+      player.current?.setMono(!stereo.value);
+    }
+    const changed = on !== sound.value;
+    sound.value = on;
+    if (changed && on) {
+      if (!startPlayer()) return;
+      player.current?.resume();
+    } else if (changed) {
+      releaseAll();
+      player.current?.flush();
+    }
+    if (session.current === undefined) return;
+    if (changed) engine.setSound(session.current, on);
+    print(`sound ${choice}`);
+  };
+
+  /// Makes the player if there is none; on failure, says why and turns the sound off.
+  const startPlayer = () => {
+    if (player.current) return true;
+    const fail = (err: unknown) => {
+      print(`sound failed: ${err instanceof Error ? err.message : String(err)}`);
+      sound.value = false;
+      releaseAll();
+      player.current?.close();
+      player.current = undefined;
+      if (session.current !== undefined) engine.setSound(session.current, false);
+    };
+    try {
+      const p = new Player();
+      p.onError = (err) => {
+        if (player.current === p) fail(err);
+      };
+      p.onPlayed = played;
+      p.setMono(!stereo.value);
+      if (sendsAudio(speed.value, true)) p.setRate(speed.value);
+      player.current = p;
+      p.ready.catch((err: unknown) => {
+        if (player.current === p) fail(err);
+      });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  };
+
   return (
     <>
       <p class="intro">
-        Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed can
-        change while it runs.
+        Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed and
+        the sound can change while it runs. The sound is what a receiver on the channel hears, at 1x and 2x only;
+        2x plays at twice the pitch. In stereo, A's transmissions are mostly on the left and B's on the right. While the
+        sound plays, the timeline and the log follow it.
       </p>
       <div class="controls">
         <label>
@@ -131,6 +255,23 @@ export function Demo() {
             <output>{speedText(speed.value)}</output>
           </span>
         </label>
+        <div class="field" role="radiogroup" aria-labelledby="sound-label">
+          <span id="sound-label">Sound at 1x and 2x</span>
+          <span class="check">
+            {SOUND_CHOICES.map((choice) => (
+              <label key={choice}>
+                <input
+                  type="radio"
+                  name="sound"
+                  value={choice}
+                  checked={choice === (!sound.value ? "off" : stereo.value ? "stereo" : "mono")}
+                  onChange={() => changeSound(choice)}
+                />
+                {choice}
+              </label>
+            ))}
+          </span>
+        </div>
         <div class="actions">
           <button class="primary" onClick={run} disabled={running}>
             Run

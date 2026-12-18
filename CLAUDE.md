@@ -33,7 +33,7 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 - Target `wasm32-unknown-unknown`, one thread. No `std::time::SystemTime`, `std::thread`, `available_parallelism`, files or sockets on any path the wasm build reaches.
 - `getrandom` builds only with its `js` feature (set in `fornborg-wasm`). Seeds are always explicit; never draw entropy at run time.
 - Determinism holds within one build only. Never compare a native run against a wasm run.
-- Keep the wasm boundary narrow: plain numbers, strings and JSON. The core stays free of wasm-bindgen and serde.
+- Keep the wasm boundary narrow: plain numbers, strings and JSON, plus `Float32Array` for audio samples, never JSON. The core stays free of wasm-bindgen and serde.
 - The worker owns the clock and pacing; the core is stepped and never sleeps.
 
 ## Checks
@@ -82,7 +82,8 @@ CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass 
 ## TypeScript style
 
 - `strict` in `tsconfig.json` stays on. No `any`.
-- Messages between worker and page are typed in `web/src/messages.ts`, the single place that defines them.
+- Messages between worker, page and audio worklet are typed in `web/src/messages.ts`, the single place that defines them.
+- Audio plays through an `AudioWorklet` in `web/src/audio/`. Its logic lives in plain classes and functions without Web Audio globals (`ring.ts`, `mix.ts`), tested with vitest; the processor stays a thin wrapper. The same goes for the page's hold queue (`web/src/hold.ts`): while sound plays, the timeline and the log read only from what it releases. The core always makes both channels, interleaved; the worklet applies the read rate (2 at 2x), mono and the fixed stereo crossfeed, and the page switches rate and mono with no message to the worker. The worklet is loaded through a `?worker&url` import: the dev server serves it as an ES module with imports, and the build bundles it into one file.
 - The worker protocol is tested with vitest in Node, in `web/src/worker.test.ts` and `web/src/engine.test.ts`, with the wasm module and the `Worker` replaced by fakes. A change to `worker.ts` or `engine.ts` keeps them passing and adds a case for a new path.
 - Preact function components with `@preact/signals` for state. No other UI library, no CSS framework.
 - Drawings (SVG, canvas) stay imperative: a component owns the element and redraws it in an effect.

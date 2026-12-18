@@ -21,9 +21,9 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints. The page opens on `#/demo`. Set the mode, the CNR and the burst detector, and press Run. The speed, from real time to as fast as possible, can also change while the session runs.
+Open the address Vite prints. The page opens on `#/demo`. Set the mode, the CNR and the burst detector, and press Run. The speed, from real time to as fast as possible, can also change while the session runs. With Sound set to mono or stereo, the page plays what a receiver on the channel hears, at 1x and 2x only, and the timeline and the log follow the sound. 2x plays at twice the pitch. Stereo puts A's transmissions on the left and B's on the right, with 20 % of each also on the other side.
 
-`cargo test` runs the script natively. `npm test` in `web/` tests the worker protocol in Node, with the wasm replaced by a fake.
+`cargo test` runs the script natively. `npm test` in `web/` tests the worker protocol in Node, with the wasm replaced by a fake, the audio player's ring buffer and the queue that holds events until their sound has played.
 
 With [just](https://github.com/casey/just) 1.42 or later and [uv](https://github.com/astral-sh/uv) installed, `just ci` runs the checks that CI runs (zizmor's online audits only when `GH_TOKEN` is set), and `just dev` builds the wasm and starts the dev server. `just --list` shows the other recipes.
 

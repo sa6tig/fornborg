@@ -154,7 +154,8 @@ input:disabled {
   opacity: 0.55;
 }
 
-input[type="range"] {
+input[type="range"],
+input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
@@ -265,7 +266,8 @@ input[type="range"] {
   padding: var(--space-4);
 }
 
-.controls label {
+.controls label,
+.controls .field {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -278,6 +280,19 @@ input[type="range"] {
   align-items: center;
   min-width: 220px;
   min-height: var(--control-h);
+}
+
+.controls .check {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: var(--control-h);
+}
+
+.controls .check label {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .controls .range input {
