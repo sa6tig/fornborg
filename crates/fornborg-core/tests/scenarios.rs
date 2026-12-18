@@ -1,0 +1,111 @@
+//! Each scenario at its own defaults reaches the outcome it is meant to show.
+//!
+//! Marginal and Fast car run close to the CNR at which the call fails, and their
+//! default seeds are ones that lose bursts. A vardeFM change can move either edge:
+//! then the scenario needs retuning, which is not a regression of the modem.
+
+mod common;
+
+use fornborg_core::{scenario, Clean, Event, FastCar, PairConfig, Scenario, Session, State, B};
+
+/// The seeds on which Marginal and Fast car must still get through at their CNR.
+const SEEDS: std::ops::RangeInclusive<u64> = 1..=40;
+
+fn named(name: &str) -> Box<dyn Scenario> {
+    scenario(name).unwrap_or_else(|| panic!("no scenario {name:?}"))
+}
+
+/// Runs scenario `name` at its defaults, with `seed` if given.
+fn run(name: &str, seed: Option<u64>) -> (Session, Vec<Event>) {
+    let defaults = named(name).defaults();
+    let cfg = PairConfig { seed: seed.unwrap_or(defaults.seed), ..defaults };
+    common::run(&cfg, named(name))
+}
+
+fn bursts_sent(log: &[Event]) -> usize {
+    log.iter().filter(|e| matches!(e, Event::Tx { .. })).count()
+}
+
+/// Bursts sent that the other station did not report, not even with failed codewords.
+/// A burst counts as reported when the other station reports its header after the
+/// burst starts and before the sender's next burst ends. The header and that bound
+/// keep an earlier burst or a resend from standing in for it.
+fn bursts_missed(log: &[Event]) -> usize {
+    let mut missed = 0;
+    for (i, e) in log.iter().enumerate() {
+        let Event::Tx { t: start, station, header, .. } = e else { continue };
+        let next = log[i + 1..]
+            .iter()
+            .find_map(|n| match n {
+                Event::Tx { t, station: s, seconds, .. } if s == station => Some(t + f64::from(*seconds)),
+                _ => None,
+            })
+            .unwrap_or(f64::INFINITY);
+        let heard = log[i..].iter().any(|r| {
+            matches!(r, Event::Rx { t, station: s, header: h, .. } if s != station && h == header && *t >= *start && *t < next)
+        });
+        missed += usize::from(!heard);
+    }
+    missed
+}
+
+#[test]
+fn clean_loses_nothing() {
+    let (session, log) = run("clean", None);
+    assert_eq!(session.state(), State::Done);
+    assert_eq!(bursts_missed(&log), 0, "{log:#?}");
+}
+
+#[test]
+fn marginal_loses_bursts_and_resends_at_its_defaults() {
+    let (session, log) = run("marginal", None);
+    assert_eq!(session.state(), State::Done, "ended at {:.2} s", session.now());
+    assert!(bursts_missed(&log) > 0, "{log:#?}");
+    let (_, clean) = run("clean", Some(named("marginal").defaults().seed));
+    let (sent, clean_sent) = (bursts_sent(&log), bursts_sent(&clean));
+    assert!(sent > clean_sent, "{sent} bursts against {clean_sent}");
+}
+
+#[test]
+fn fast_car_loses_bursts_to_the_fading_alone() {
+    let (session, log) = run("fast-car", None);
+    assert_eq!(session.state(), State::Done, "ended at {:.2} s", session.now());
+    assert!(bursts_missed(&log) > 0, "{log:#?}");
+
+    let still = PairConfig { fading: None, ..named("fast-car").defaults() };
+    let (session, log) = common::run(&still, named("fast-car"));
+    assert_eq!(session.state(), State::Done);
+    assert_eq!(bursts_missed(&log), 0, "{log:#?}");
+}
+
+/// The seeds in [`SEEDS`] on which scenario `name` did not get through.
+fn failed_seeds(name: &str) -> Vec<u64> {
+    SEEDS.filter(|&seed| run(name, Some(seed)).0.state() != State::Done).collect()
+}
+
+#[test]
+fn marginal_gets_through_on_every_seed() {
+    assert_eq!(failed_seeds("marginal"), Vec::<u64>::new());
+}
+
+#[test]
+fn fast_car_gets_through_on_every_seed() {
+    assert_eq!(failed_seeds("fast-car"), Vec::<u64>::new());
+}
+
+#[test]
+fn fast_car_describes_its_own_doppler() {
+    let doppler = format!("{} Hz Doppler", FastCar::FADING.doppler_hz);
+    assert!(named("fast-car").description().contains(&doppler), "no {doppler:?} in the description");
+}
+
+#[test]
+fn no_answer_fails_soon_after_a_gives_up() {
+    let (session, log) = run("no-answer", None);
+    assert_eq!(session.state(), State::Failed);
+    assert!(!log.iter().any(|e| matches!(e, Event::Tx { station: B, .. })), "B answered: {log:#?}");
+    let a_gave_up = common::a_gave_up_at(&log).expect("A never reported DISCONNECTED");
+    let end = session.now();
+    assert!(end - a_gave_up < 1.0, "A gave up at {a_gave_up:.2} s, run ended at {end:.2} s");
+    assert!(end < Clean::CAP_S / 4.0, "run ended at {end:.2} s, not well before the {} s cap", Clean::CAP_S);
+}

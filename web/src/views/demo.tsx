@@ -3,9 +3,10 @@ import { useEffect, useRef } from "preact/hooks";
 import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
+import { type Controls, loadDefaults, toConfig } from "../controls";
 import * as engine from "../engine";
 import { type End, Hold, type Released, STALL_MS } from "../hold";
-import { type Detector, type JsEvent, sendsAudio } from "../messages";
+import { type Detector, type JsEvent, type ScenarioInfo, sendsAudio } from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
 const SPEEDS = [1, 2, 5, 10, 0];
@@ -15,12 +16,24 @@ const speedText = (speed: number) => (speed > 0 ? `${speed}x` : "max");
 type SoundChoice = "off" | "mono" | "stereo";
 const SOUND_CHOICES: SoundChoice[] = ["off", "mono", "stereo"];
 
-/// The fixed script: A calls B, sends a text and disconnects.
+/// The scenario the page opens on: its first run already shows losses.
+const FIRST_SCENARIO = "marginal";
+
+/// A scenario played by two stations; its defaults load into the controls when picked.
 export function Demo() {
-  const mode = useSignal("narrow");
+  /// Undefined until the worker has listed them.
+  const scenarios = useSignal<ScenarioInfo[] | undefined>(undefined);
+  const scenario = useSignal<ScenarioInfo | undefined>(undefined);
+  /// Seed and fading have no control: they are always the picked scenario's.
+  const controls: Controls = {
+    mode: useSignal("narrow"),
+    seed: useSignal(1),
+    cnrDb: useSignal(4),
+    fading: useSignal<string | null>(null),
+    detector: useSignal<Detector>("sc"),
+  };
+  const { mode, cnrDb, seed, fading, detector } = controls;
   const speed = useSignal(1);
-  const cnrDb = useSignal(4);
-  const detector = useSignal<Detector>("sc");
   const running = useSignal(false);
   const lines = useSignal<string[]>([]);
   const events = useSignal<JsEvent[]>([]);
@@ -28,21 +41,52 @@ export function Demo() {
   const sound = useSignal(false);
   const stereo = useSignal(true);
   const session = useRef<number | undefined>(undefined);
+  /// Why the scenarios could not be listed; undefined while they load or once they have.
+  const listError = useSignal<string | undefined>(undefined);
+  /// False once the view has unmounted, so a late answer is dropped.
+  const live = useRef(true);
   /// Made on the first click that turns the sound on, and kept for the life of the view.
   const player = useRef<Player | undefined>(undefined);
 
+  /// Asks the worker for the scenarios; on failure the picker offers to ask again.
+  const listScenarios = () => {
+    listError.value = undefined;
+    engine.scenarios().then(
+      (list) => {
+        if (!live.current) return;
+        scenarios.value = list;
+        const first = list.find((s) => s.name === FIRST_SCENARIO);
+        if (!first) print(`error: no scenario "${FIRST_SCENARIO}" to open on`);
+        const shown = first ?? list.at(0);
+        if (shown) pick(shown);
+      },
+      (err: unknown) => {
+        if (live.current) listError.value = err instanceof Error ? err.message : String(err);
+      },
+    );
+  };
+
   useEffect(() => {
+    live.current = true;
+    listScenarios();
     // Held events must not wait for sound that never comes: a suspended or
     // interrupted context, or a run that ended before its audio reached the player.
     const watchdog = setInterval(() => {
       if (hold.current.stalled(performance.now())) releaseAll();
     }, STALL_MS / 4);
     return () => {
+      live.current = false;
       clearInterval(watchdog);
       if (session.current !== undefined) engine.close(session.current);
       player.current?.close();
     };
   }, []);
+
+  /// Loads the scenario's defaults into the controls, over whatever they held.
+  const pick = (s: ScenarioInfo) => {
+    scenario.value = s;
+    loadDefaults(controls, s.defaults);
+  };
 
   const print = (...more: string[]) => {
     lines.value = [...lines.value, ...more];
@@ -85,6 +129,7 @@ export function Demo() {
   };
 
   const run = () => {
+    if (!scenario.value) return;
     running.value = true;
     lines.value = [];
     events.value = [];
@@ -93,10 +138,11 @@ export function Demo() {
     hold.current.clear();
     player.current?.flush();
     print(
-      `mode ${mode.value}, CNR ${cnrDb.value} dB, detector ${detector.value}, speed ${speedText(speed.value)}, ` +
-        "building modem...",
+      `scenario ${scenario.value.name}, mode ${mode.value}, CNR ${cnrDb.value} dB, ` +
+        `fading ${fading.value ?? "none"}, detector ${detector.value}, seed ${seed.value}, ` +
+        `speed ${speedText(speed.value)}, building modem...`,
     );
-    const config = { scenario: "clean", mode: mode.value, seed: 1, speed: speed.value, cnrDb: cnrDb.value, detector: detector.value, sound: sound.value };
+    const config = toConfig(controls, scenario.value.name, speed.value, sound.value);
     session.current = engine.open(config, (m) => {
       switch (m.kind) {
         case "built":
@@ -202,12 +248,39 @@ export function Demo() {
   return (
     <>
       <p class="intro">
-        Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed and
-        the sound can change while it runs. The sound is what a receiver on the channel hears, at 1x and 2x only;
-        2x plays at twice the pitch. In stereo, A's transmissions are mostly on the left and B's on the right. While the
-        sound plays, the timeline and the log follow it.
+        Two vardeFM stations over a simulated FM channel play a scenario. Picking one sets the controls to its
+        defaults, which can then be changed. The speed and the sound can change while it runs. The sound is what a
+        receiver on the channel hears, at 1x and 2x only; 2x plays at twice the pitch. In stereo, A's transmissions
+        are mostly on the left and B's on the right. While the sound plays, the timeline and the log follow it.
       </p>
       <div class="controls">
+        <div class="scenario">
+          <label>
+            Scenario
+            <select
+              value={scenario.value?.name ?? ""}
+              disabled={running.value || !scenarios.value}
+              onChange={(e) => {
+                const s = scenarios.value?.find((x) => x.name === e.currentTarget.value);
+                if (s) pick(s);
+              }}
+            >
+              {(scenarios.value ?? []).map((s) => (
+                <option key={s.name} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {listError.value === undefined ? (
+            <p class="description">{scenario.value?.description ?? "Loading the scenarios..."}</p>
+          ) : (
+            <p class="description">
+              The scenarios could not be listed: {listError.value}{" "}
+              <button onClick={listScenarios}>Retry</button>
+            </p>
+          )}
+        </div>
         <label>
           Mode
           <select value={mode} disabled={running} onChange={(e) => (mode.value = e.currentTarget.value)}>
@@ -222,7 +295,7 @@ export function Demo() {
               type="range"
               min="0"
               max="30"
-              step="1"
+              step="0.5"
               value={cnrDb}
               disabled={running}
               onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
@@ -273,7 +346,7 @@ export function Demo() {
           </span>
         </div>
         <div class="actions">
-          <button class="primary" onClick={run} disabled={running}>
+          <button class="primary" onClick={run} disabled={running.value || !scenario.value}>
             Run
           </button>
         </div>

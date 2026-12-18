@@ -4,27 +4,55 @@
 
 mod clean;
 mod pair;
+mod scenarios;
 mod session;
 
 pub use clean::Clean;
-pub use pair::{Event, Pair, PairConfig, UnknownMode, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
+pub use pair::{max_doppler_hz, Event, Pair, PairConfig, UnknownMode, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
+pub use scenarios::{FastCar, Marginal, NoAnswer};
 pub use session::{Scenario, Session, State};
 pub use vardefm_modem::Detector;
+pub use vardefm_sim::Fading;
+
+/// Every scenario, ready to start, in the order the page lists them.
+pub fn scenarios() -> Vec<Box<dyn Scenario>> {
+    vec![
+        Box::new(Clean::default()),
+        Box::new(Marginal::default()),
+        Box::new(FastCar::default()),
+        Box::new(NoAnswer::default()),
+    ]
+}
 
 /// The scenario named `name`, ready to start; None for an unknown name.
 pub fn scenario(name: &str) -> Option<Box<dyn Scenario>> {
-    match name {
-        "clean" => Some(Box::new(Clean::default())),
-        _ => None,
-    }
+    scenarios().into_iter().find(|s| s.name() == name)
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn scenarios_are_found_by_name_only() {
-        assert!(super::scenario("clean").is_some());
-        assert!(super::scenario("Clean").is_none());
-        assert!(super::scenario("bogus").is_none());
+        assert!(scenario("clean").is_some());
+        assert!(scenario("Clean").is_none());
+        assert!(scenario("bogus").is_none());
+    }
+
+    #[test]
+    fn no_scenario_defaults_to_a_noiseless_channel() {
+        for s in scenarios() {
+            assert!(s.defaults().cnr_db.is_some(), "{}", s.name());
+        }
+    }
+
+    #[test]
+    fn every_scenario_is_found_by_its_own_name_and_no_two_share_one() {
+        let names: Vec<&str> = scenarios().iter().map(|s| s.name()).collect();
+        for name in &names {
+            assert_eq!(scenario(name).map(|s| s.name()), Some(*name));
+            assert_eq!(names.iter().filter(|n| *n == name).count(), 1, "{name}");
+        }
     }
 }

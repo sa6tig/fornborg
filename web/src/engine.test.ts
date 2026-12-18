@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FromWorker, SessionConfig, ToWorker } from "./messages";
+import type { FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
 
 /// Stands in for the Web Worker: records what the page sends, and lets a test reply.
 class FakeWorker {
@@ -24,7 +24,20 @@ class FakeWorker {
 let workers: FakeWorker[];
 let engine: typeof import("./engine");
 
-const config: SessionConfig = { scenario: "clean", mode: "narrow", seed: 1, speed: 1, cnrDb: 10, detector: "sc", sound: false };
+const config: SessionConfig = {
+  scenario: "clean",
+  mode: "narrow",
+  seed: 1,
+  speed: 1,
+  cnrDb: 10,
+  fading: null,
+  detector: "sc",
+  sound: false,
+};
+
+const list: ScenarioInfo[] = [
+  { name: "clean", description: "Calls.", defaults: { mode: "narrow", seed: 1, cnrDb: 20, fading: null, detector: "sc" } },
+];
 
 beforeEach(async () => {
   workers = [];
@@ -49,6 +62,58 @@ describe("engine", () => {
       { kind: "open", id: b, config },
     ]);
     expect(b).toBeGreaterThan(a);
+  });
+
+  it("asks the worker for the scenarios once and keeps the answer", async () => {
+    const first = engine.scenarios();
+    expect(workers[0].sent).toEqual([{ kind: "scenarios", id: 1 }]);
+    workers[0].reply({ id: 1, kind: "scenarios", scenarios: list });
+
+    expect(await first).toEqual(list);
+    expect(await engine.scenarios()).toEqual(list);
+    expect(workers[0].sent.length).toBe(1);
+  });
+
+  it("gives sessions ids after that of the scenarios request", () => {
+    void engine.scenarios();
+    expect(engine.open(config, () => {})).toBe(2);
+  });
+
+  it("resolves the scenarios while a session is open", async () => {
+    const listed = engine.scenarios();
+    engine.open(config, () => {});
+    workers[0].reply({ id: 1, kind: "scenarios", scenarios: list });
+
+    expect(await listed).toEqual(list);
+  });
+
+  it("passes session messages to the session after the scenarios are listed", async () => {
+    const listed = engine.scenarios();
+    workers[0].reply({ id: 1, kind: "scenarios", scenarios: list });
+    await listed;
+    const seen: FromWorker[] = [];
+    const id = engine.open(config, (m) => seen.push(m));
+    workers[0].reply({ id, kind: "built", ms: 1 });
+
+    expect(seen).toEqual([{ id, kind: "built", ms: 1 }]);
+  });
+
+  it("rejects the scenarios on an error and asks again on the next call", async () => {
+    const first = engine.scenarios();
+    workers[0].reply({ id: 1, kind: "error", message: "no wasm" });
+    await expect(first).rejects.toThrow("no wasm");
+
+    void engine.scenarios();
+    expect(workers[0].sent).toEqual([
+      { kind: "scenarios", id: 1 },
+      { kind: "scenarios", id: 2 },
+    ]);
+  });
+
+  it("rejects the scenarios when the worker fails to load", async () => {
+    const listed = engine.scenarios();
+    workers[0].onerror?.({ message: "SyntaxError: bad module" });
+    await expect(listed).rejects.toThrow("SyntaxError: bad module");
   });
 
   it("passes a session only its own messages", () => {

@@ -1,10 +1,14 @@
-import type { FromWorker, SessionConfig, ToWorker } from "./messages";
+import type { FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
 
 type Handler = (m: FromWorker) => void;
 
 let worker: Worker | undefined;
 let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
+/// The scenario list, asked for once and kept; forgotten if the asking fails.
+let list:
+  | { id: number; promise: Promise<ScenarioInfo[]>; resolve: (s: ScenarioInfo[]) => void; reject: (err: Error) => void }
+  | undefined;
 
 const send = (m: ToWorker) => worker?.postMessage(m);
 
@@ -13,6 +17,11 @@ const get = () => {
   if (worker) return worker;
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   w.onmessage = (e: MessageEvent<FromWorker>) => {
+    if (list && e.data.id === list.id) {
+      if (e.data.kind === "scenarios") list.resolve(e.data.scenarios);
+      else if (e.data.kind === "error") failList(new Error(e.data.message));
+      return;
+    }
     if (e.data.id !== active?.id) return;
     const { handler } = active;
     if (e.data.kind === "end" || e.data.kind === "error") active = undefined;
@@ -23,12 +32,36 @@ const get = () => {
   w.onerror = (e) => {
     const message = e.message || "the worker failed to load; has npm run wasm been run?";
     if (active) active.handler({ id: active.id, kind: "error", message });
+    failList(new Error(message));
     w.terminate();
     worker = undefined;
   };
   worker = w;
   return w;
 };
+
+/// Rejects the scenario list's promise if it is still pending, and forgets the list, pending or not,
+/// so the next call asks again.
+const failList = (err: Error) => {
+  list?.reject(err);
+  list = undefined;
+};
+
+/// The scenarios the worker offers, in the order to list them. No timeout: the worker
+/// answers or reports an error, and a wasm load that hangs would hang every session too.
+export function scenarios(): Promise<ScenarioInfo[]> {
+  if (list) return list.promise;
+  const id = nextId++;
+  let resolve!: (s: ScenarioInfo[]) => void;
+  let reject!: (err: Error) => void;
+  const promise = new Promise<ScenarioInfo[]>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  list = { id, promise, resolve, reject };
+  get().postMessage({ kind: "scenarios", id } satisfies ToWorker);
+  return promise;
+}
 
 /// Opens a session, closing any before it; the closed session's handler gets a
 /// last `error`. `handler` sees only this session's messages. Returns its id for `close`.

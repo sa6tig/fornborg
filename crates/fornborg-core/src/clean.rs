@@ -1,19 +1,27 @@
-//! The clean scenario: A calls B, sends a fixed text and disconnects.
+//! The clean scenario: A calls B, sends a fixed text and disconnects. The other
+//! scenarios run the same call under other conditions.
 
-use crate::pair::{Event, Pair, A, B};
+use crate::pair::{Event, Pair, PairConfig, A, B};
 use crate::session::{Scenario, State};
 use vardefm_engine::HostOut;
 
 /// Ends [`State::Done`] when both ends disconnected and B received exactly [`Clean::TEXT`];
 /// [`State::Failed`] when both ends disconnected with B short of it, A gave up
 /// before B ever connected, or [`Clean::CAP_S`] passed.
-#[derive(Default)]
 pub struct Clean {
+    /// B turns its listener on, so it answers A's connect.
+    b_listens: bool,
     disconnected: [bool; 2],
     /// B has reported CONNECTED. Until then B has nothing to disconnect from.
     b_connected: bool,
     /// What B's host received.
     received: Vec<u8>,
+}
+
+impl Default for Clean {
+    fn default() -> Self {
+        Self { b_listens: true, disconnected: [false; 2], b_connected: false, received: Vec::new() }
+    }
 }
 
 impl Clean {
@@ -23,17 +31,22 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
 
     /// A run that has not finished by then has failed.
     pub const CAP_S: f64 = 120.0;
-}
 
-impl Scenario for Clean {
-    fn start(&mut self, pair: &mut Pair) {
+    /// The same call, with B never turning its listener on.
+    pub(crate) fn b_not_listening() -> Self {
+        Self { b_listens: false, ..Self::default() }
+    }
+
+    pub(crate) fn call(&mut self, pair: &mut Pair) {
         pair.host_line(A, "MYCALL LA1AAA");
         pair.host_line(B, "MYCALL LA2BBB");
-        pair.host_line(B, "LISTEN ON");
+        if self.b_listens {
+            pair.host_line(B, "LISTEN ON");
+        }
         pair.host_line(A, "CONNECT LA1AAA LA2BBB");
     }
 
-    fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
+    pub(crate) fn follow(&mut self, pair: &mut Pair, events: &[Event]) -> State {
         for e in events {
             let Event::Host { station, out, .. } = e else { continue };
             match out {
@@ -61,10 +74,31 @@ impl Scenario for Clean {
     }
 }
 
+impl Scenario for Clean {
+    fn name(&self) -> &'static str {
+        "clean"
+    }
+
+    fn description(&self) -> &'static str {
+        "A calls B over a good channel, sends a text and disconnects."
+    }
+
+    fn defaults(&self) -> PairConfig {
+        PairConfig::default()
+    }
+
+    fn start(&mut self, pair: &mut Pair) {
+        self.call(pair);
+    }
+
+    fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
+        self.follow(pair, events)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pair::PairConfig;
 
     // A real run cannot be made to lose the link after B connected, so these feed
     // made-up host events.
