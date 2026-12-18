@@ -179,6 +179,19 @@ mod tests {
     }
 
     #[test]
+    fn host_input_reaches_only_the_station_it_names() {
+        for (station, call, other) in [(0, "LA1AAA", "LA2BBB"), (1, "LA2BBB", "LA1AAA")] {
+            let mut session = JsSession(build("narrow", 1, 20.0, "sc", None).unwrap());
+            assert!(session.host_line(station, &format!("MYCALL {call}")).is_ok());
+            assert!(session.host_line(station, &format!("CONNECT {call} {other}")).is_ok());
+            let events: Vec<Value> = serde_json::from_str(&session.step(200)).unwrap();
+            let keyed: Vec<&Value> = events.iter().filter(|e| e["kind"] == "tx").map(|e| &e["station"]).collect();
+            assert!(!keyed.is_empty(), "station {station} never keyed up");
+            assert!(keyed.iter().all(|&s| *s == station), "station {station}: {keyed:?}");
+        }
+    }
+
+    #[test]
     fn only_stations_0_and_1_exist() {
         assert_eq!(station_index(0), Ok(0));
         assert_eq!(station_index(1), Ok(1));
