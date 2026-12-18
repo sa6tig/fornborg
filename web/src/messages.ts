@@ -1,6 +1,9 @@
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
-/// `cnrDb`: carrier-to-noise ratio of the channel, dB. `detector`: "sc" or "mf".
-export type Start = { mode: string; seed: number; speed: number; cnrDb: number; detector: string };
+/// `cnrDb`: carrier-to-noise ratio of the channel, dB.
+export type Start = { mode: string; seed: number; speed: number; cnrDb: number; detector: Detector };
+
+/// The names of vardeFM's `Detector` values: Schmidl-Cox and matched filter.
+export type Detector = "sc" | "mf";
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 export type JsEvent =

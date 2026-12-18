@@ -1,4 +1,4 @@
-import type { FromWorker, JsEvent, Start } from "./messages";
+import type { Detector, FromWorker, JsEvent, Start } from "./messages";
 import { draw } from "./timeline";
 
 const button = document.querySelector<HTMLButtonElement>("#run")!;
@@ -66,5 +66,5 @@ button.onclick = () => {
       busy(false);
     }
   };
-  worker.postMessage({ mode, seed: 1, speed, cnrDb, detector: detector.value } satisfies Start);
+  worker.postMessage({ mode, seed: 1, speed, cnrDb, detector: detector.value as Detector } satisfies Start);
 };
