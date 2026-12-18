@@ -1,0 +1,37 @@
+# A release must be a week old before a version update proposes it, so a
+# compromised version that is yanked within days is never proposed.
+# Security updates skip this wait.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # vardeFM is pinned to a reviewed commit and repinned by hand.
+    ignore:
+      - dependency-name: "vardefm-*"
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
