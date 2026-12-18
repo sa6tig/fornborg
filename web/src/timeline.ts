@@ -7,6 +7,8 @@ type Rx = Extract<JsEvent, { kind: "rx" }>;
 const DECODE_WINDOW_S = 0.5;
 /// Rx `t` is the start of the step the decode finished in, so it can be one step early.
 const STEP_S = 0.01;
+/// The axis shows at least this much, and grows once the session is longer.
+const MIN_SPAN_S = 5;
 
 const NAMES = ["A", "B"];
 const LANE_Y = [16, 70];
@@ -41,7 +43,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 /// Draws the whole session so far into `svg`, scaled to fit its width.
 export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
   const width = svg.clientWidth || 800;
-  const span = Math.max(now, 1);
+  const span = Math.max(now, MIN_SPAN_S);
   const x = (t: number) => LEFT + (t / span) * (width - LEFT - RIGHT);
   const txs = events.filter((e): e is Tx => e.kind === "tx");
   const rxs = events.filter((e): e is Rx => e.kind === "rx");
