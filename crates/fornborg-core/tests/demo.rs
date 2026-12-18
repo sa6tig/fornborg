@@ -1,4 +1,4 @@
-use fornborg_core::{Demo, Event, PairConfig, State, UnknownMode, TEXT};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, TEXT};
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
     let mut demo = Demo::new(cfg).unwrap();
@@ -12,9 +12,12 @@ fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
 #[test]
 fn b_gets_the_text_and_both_disconnect() {
     for mode in ["narrow", "wide"] {
-        let (demo, log) = run(&PairConfig { mode: mode.into(), ..PairConfig::default() });
-        assert_eq!(demo.received(), TEXT, "{mode}");
-        assert_eq!(demo.state(), State::Done, "{mode}: ended at {:.2} s; log: {log:#?}", demo.now());
+        for detector in Detector::ALL {
+            let (demo, log) = run(&PairConfig { mode: mode.into(), detector, ..PairConfig::default() });
+            let d = detector.name();
+            assert_eq!(demo.received(), TEXT, "{mode} {d}");
+            assert_eq!(demo.state(), State::Done, "{mode} {d}: ended at {:.2} s; log: {log:#?}", demo.now());
+        }
     }
 }
 

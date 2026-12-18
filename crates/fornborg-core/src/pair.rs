@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};
 use vardefm_link::LinkConfig;
-use vardefm_modem::{Header, Modem, OfdmParams};
+use vardefm_modem::{Detector, Header, Modem, OfdmParams};
 use vardefm_sim::{transmit, FmChannelConfig};
 
 /// Samples per step: 10 ms at 48 kHz.
@@ -23,11 +23,13 @@ pub struct PairConfig {
     /// Carrier-to-noise ratio in dB; None = noiseless.
     pub cnr_db: Option<f32>,
     pub seed: u64,
+    /// How both receivers find bursts.
+    pub detector: Detector,
 }
 
 impl Default for PairConfig {
     fn default() -> Self {
-        Self { mode: "narrow".into(), cnr_db: Some(20.0), seed: 1 }
+        Self { mode: "narrow".into(), cnr_db: Some(20.0), seed: 1, detector: Detector::default() }
     }
 }
 
@@ -105,7 +107,7 @@ impl Pair {
         let unknown = || UnknownMode(cfg.mode.clone());
         let params = OfdmParams::by_name(&cfg.mode).ok_or_else(unknown)?;
         let channel = FmChannelConfig::by_name(&cfg.mode).ok_or_else(unknown)?;
-        let modem = Arc::new(Modem::new(params, TXDELAY_S));
+        let modem = Arc::new(Modem::new(params, TXDELAY_S).with_detector(cfg.detector));
         let link = LinkConfig::default();
         let seed = (cfg.seed as u32).wrapping_mul(2);
         Ok(Self {
