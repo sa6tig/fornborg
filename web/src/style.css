@@ -154,7 +154,8 @@ input:disabled {
   opacity: 0.55;
 }
 
-input[type="range"] {
+input[type="range"],
+input[type="checkbox"] {
   accent-color: var(--accent);
 }
 
@@ -277,6 +278,13 @@ input[type="range"] {
   gap: var(--space-2);
   align-items: center;
   min-width: 220px;
+  min-height: var(--control-h);
+}
+
+.controls .check {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
   min-height: var(--control-h);
 }
 

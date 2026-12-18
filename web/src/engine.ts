@@ -53,6 +53,12 @@ export function setSpeed(id: number, speed: number) {
   send({ kind: "speed", id, speed });
 }
 
+/// Turns the sound of session `id` on or off while it runs, if it is still the open one.
+export function setSound(id: number, on: boolean) {
+  if (active?.id !== id) return;
+  send({ kind: "sound", id, on });
+}
+
 /// Closes session `id` if it is still the open one.
 export function close(id: number) {
   if (active?.id !== id) return;

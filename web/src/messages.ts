@@ -42,3 +42,7 @@ export type FromWorker = { id: number } & (
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "error"; message: string }
 );
+
+/// From the page to the audio player's worklet. `audio` is a `FromWorker` audio
+/// message passed on; `flush` drops everything buffered.
+export type ToPlayer = { kind: "audio"; t: number; samples: Float32Array } | { kind: "flush" };

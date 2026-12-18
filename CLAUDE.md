@@ -82,7 +82,8 @@ CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass 
 ## TypeScript style
 
 - `strict` in `tsconfig.json` stays on. No `any`.
-- Messages between worker and page are typed in `web/src/messages.ts`, the single place that defines them.
+- Messages between worker, page and audio worklet are typed in `web/src/messages.ts`, the single place that defines them.
+- Audio plays through an `AudioWorklet` in `web/src/audio/`. Its logic lives in plain classes without Web Audio globals (`ring.ts`), tested with vitest; the processor stays a thin wrapper. The worklet is loaded through a `?worker&url` import, which bundles it in dev and build alike.
 - The worker protocol is tested with vitest in Node, in `web/src/worker.test.ts` and `web/src/engine.test.ts`, with the wasm module and the `Worker` replaced by fakes. A change to `worker.ts` or `engine.ts` keeps them passing and adds a case for a new path.
 - Preact function components with `@preact/signals` for state. No other UI library, no CSS framework.
 - Drawings (SVG, canvas) stay imperative: a component owns the element and redraws it in an effect.
