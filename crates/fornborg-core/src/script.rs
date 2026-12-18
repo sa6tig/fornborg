@@ -58,7 +58,12 @@ impl Demo {
             return Vec::new();
         }
         let events = self.pair.step();
-        for e in &events {
+        self.react(&events);
+        events
+    }
+
+    fn react(&mut self, events: &[Event]) {
+        for e in events {
             let Event::Host { station, out, .. } = e else { continue };
             match out {
                 HostOut::Line(l) if *station == A && l.starts_with("CONNECTED ") => {
@@ -76,6 +81,59 @@ impl Demo {
         } else if (self.disconnected[A] && !self.b_connected) || self.pair.now() >= CAP_S {
             self.state = State::Failed;
         }
-        events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A real run cannot be made to lose the link after B connected, so these feed
+    // made-up host events.
+    fn line(station: usize, l: &str) -> Event {
+        Event::Host { t: 0.0, station, out: HostOut::Line(l.into()) }
+    }
+
+    fn demo() -> Demo {
+        Demo::new(&PairConfig::default()).unwrap()
+    }
+
+    const B_CONNECTED: &str = "CONNECTED LA1AAA LA2BBB NARROW";
+
+    #[test]
+    fn a_giving_up_after_b_connected_keeps_the_run_going_until_b_disconnects() {
+        let mut d = demo();
+        d.react(&[line(B, B_CONNECTED)]);
+        d.react(&[line(A, "DISCONNECTED")]);
+        assert_eq!(d.state(), State::Running);
+        d.react(&[line(B, "DISCONNECTED")]);
+        assert_eq!(d.state(), State::Failed);
+    }
+
+    #[test]
+    fn a_giving_up_before_b_connected_fails_the_run() {
+        let mut d = demo();
+        d.react(&[line(A, "DISCONNECTED")]);
+        assert_eq!(d.state(), State::Failed);
+    }
+
+    #[test]
+    fn b_connecting_in_the_step_a_gives_up_keeps_the_run_going() {
+        let mut d = demo();
+        d.react(&[line(B, B_CONNECTED), line(A, "DISCONNECTED")]);
+        assert_eq!(d.state(), State::Running);
+    }
+
+    #[test]
+    fn both_disconnected_is_done_only_with_the_whole_text() {
+        let mut d = demo();
+        d.react(&[line(B, B_CONNECTED), Event::Host { t: 0.0, station: B, out: HostOut::Data(TEXT.to_vec()) }]);
+        d.react(&[line(B, "DISCONNECTED"), line(A, "DISCONNECTED")]);
+        assert_eq!(d.state(), State::Done);
+
+        let mut d = demo();
+        d.react(&[line(B, B_CONNECTED), Event::Host { t: 0.0, station: B, out: HostOut::Data(TEXT[..10].to_vec()) }]);
+        d.react(&[line(B, "DISCONNECTED"), line(A, "DISCONNECTED")]);
+        assert_eq!(d.state(), State::Failed);
     }
 }

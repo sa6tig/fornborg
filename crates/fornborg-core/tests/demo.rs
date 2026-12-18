@@ -25,7 +25,7 @@ fn b_gets_the_text_and_both_disconnect() {
 #[test]
 fn a_failed_connect_ends_the_run_when_a_gives_up() {
     for detector in Detector::ALL {
-        // No receiver can find a burst this far below the noise.
+        // Both detectors fail this far below the noise.
         let (demo, log) = run(&PairConfig { cnr_db: Some(-10.0), detector, ..PairConfig::default() });
         let d = detector.name();
         let b_connected = log
