@@ -1,0 +1,44 @@
+import type { FromWorker, SessionConfig, ToWorker } from "./messages";
+
+type Handler = (m: FromWorker) => void;
+
+let worker: Worker | undefined;
+let nextId = 1;
+let active: { id: number; handler: Handler } | undefined;
+
+const send = (m: ToWorker) => worker?.postMessage(m);
+
+/// The worker, started on first use and kept for the life of the page.
+const get = () => {
+  if (worker) return worker;
+  const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+  w.onmessage = (e: MessageEvent<FromWorker>) => {
+    if (e.data.id === active?.id) active.handler(e.data);
+  };
+  // A worker or wasm file that fails to load reports only here. The worker is
+  // dropped so the next open tries again.
+  w.onerror = (e) => {
+    const message = e.message || "the worker failed to load; has npm run wasm been run?";
+    if (active) active.handler({ id: active.id, kind: "error", message });
+    w.terminate();
+    worker = undefined;
+  };
+  worker = w;
+  return w;
+};
+
+/// Opens a session, closing any before it. `handler` sees only this session's messages.
+/// Returns its id for `close`.
+export function open(config: SessionConfig, handler: Handler): number {
+  const id = nextId++;
+  active = { id, handler };
+  get().postMessage({ kind: "open", id, config } satisfies ToWorker);
+  return id;
+}
+
+/// Closes session `id` if it is still the open one.
+export function close(id: number) {
+  if (active?.id !== id) return;
+  active = undefined;
+  send({ kind: "close", id });
+}

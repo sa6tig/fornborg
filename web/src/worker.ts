@@ -1,5 +1,5 @@
 import init, { Demo } from "../pkg/fornborg_wasm.js";
-import type { FromWorker, JsEvent, Start } from "./messages";
+import type { FromWorker, JsEvent, SessionConfig, ToWorker } from "./messages";
 
 /// Simulated seconds per step.
 const STEP_S = 0.01;
@@ -7,53 +7,78 @@ const STEP_S = 0.01;
 const BATCH = 100;
 /// Real milliseconds between catch-ups when paced.
 const TICK_MS = 20;
+/// Real milliseconds an unpaced run computes before it yields, so a close can get in.
+const SLICE_MS = 50;
+
+type Session = { id: number; demo: Demo; timer?: ReturnType<typeof setTimeout> };
+
+let current: Session | undefined;
+const ready = init();
 
 const post = (m: FromWorker) => self.postMessage(m);
 
+const close = () => {
+  if (!current) return;
+  clearTimeout(current.timer);
+  current.demo.free();
+  current = undefined;
+};
+
 /// Runs up to `steps` steps and posts their events with the new simulated time.
-const run = (demo: Demo, steps: number) =>
-  post({ kind: "events", events: JSON.parse(demo.step(steps)) as JsEvent[], now: demo.now() });
+const run = (s: Session, steps: number) =>
+  post({ id: s.id, kind: "events", events: JSON.parse(s.demo.step(steps)) as JsEvent[], now: s.demo.now() });
 
-self.onmessage = async (e: MessageEvent<Start>) => {
-  try {
-    await init();
-    const t0 = performance.now();
-    const demo = new Demo(e.data.mode, e.data.seed, e.data.cnrDb, e.data.detector);
-    const t1 = performance.now();
-    post({ kind: "built", ms: t1 - t0 });
-    const speed = e.data.speed;
+const open = async (id: number, config: SessionConfig) => {
+  await ready;
+  // After the await: two opens can wait on `ready` together, and the later must close the earlier.
+  close();
+  const t0 = performance.now();
+  const demo = new Demo(config.mode, config.seed, config.cnrDb, config.detector);
+  const t1 = performance.now();
+  const s: Session = { id, demo };
+  current = s;
+  post({ id, kind: "built", ms: t1 - t0 });
 
-    const finish = () => {
-      post({ kind: "end", state: demo.state(), simS: demo.now(), ms: performance.now() - t1 });
-      demo.free();
-    };
-
-    if (speed <= 0) {
-      while (demo.state() === "running") {
-        run(demo, BATCH);
-      }
-      finish();
-      return;
-    }
-
-    // Catch the simulation up with the wall clock times the speed. A step that
-    // falls behind is caught up on the next tick, so slow decodes only delay output.
-    const tick = () => {
-      try {
-        const target = ((performance.now() - t1) / 1000) * speed;
+  // Catch the simulation up with the wall clock times the speed. A step that
+  // falls behind is caught up on the next tick, so slow decodes only delay output.
+  const tick = () => {
+    if (current !== s) return;
+    try {
+      if (config.speed <= 0) {
+        const until = performance.now() + SLICE_MS;
+        while (demo.state() === "running" && performance.now() < until) run(s, BATCH);
+      } else {
+        const target = ((performance.now() - t1) / 1000) * config.speed;
         const due = Math.floor((target - demo.now()) / STEP_S);
-        if (due > 0) {
-          // Clamped to u32, so ?speed=Infinity runs to the end instead of passing 0.
-          run(demo, Math.min(due, 0xffffffff));
-        }
-        if (demo.state() === "running") setTimeout(tick, TICK_MS);
-        else finish();
-      } catch (err) {
-        post({ kind: "error", message: String(err) });
+        // Clamped to u32, so ?speed=Infinity runs to the end instead of passing 0.
+        if (due > 0) run(s, Math.min(due, 0xffffffff));
       }
-    };
-    tick();
+      if (demo.state() === "running") {
+        s.timer = setTimeout(tick, config.speed <= 0 ? 0 : TICK_MS);
+      } else {
+        post({ id, kind: "end", state: demo.state(), simS: demo.now(), ms: performance.now() - t1 });
+        close();
+      }
+    } catch (err) {
+      post({ id, kind: "error", message: String(err) });
+      close();
+    }
+  };
+  tick();
+};
+
+self.onmessage = async (e: MessageEvent<ToWorker>) => {
+  const m = e.data;
+  try {
+    switch (m.kind) {
+      case "open":
+        await open(m.id, m.config);
+        break;
+      case "close":
+        if (current?.id === m.id) close();
+        break;
+    }
   } catch (err) {
-    post({ kind: "error", message: String(err) });
+    post({ id: m.id, kind: "error", message: String(err) });
   }
 };
