@@ -30,12 +30,16 @@ const get = () => {
   return w;
 };
 
-/// Opens a session, closing any before it. `handler` sees only this session's messages.
-/// Returns its id for `close`.
+/// Opens a session, closing any before it; the closed session's handler gets a
+/// last `error`. `handler` sees only this session's messages. Returns its id for `close`.
 export function open(config: SessionConfig, handler: Handler): number {
   const id = nextId++;
+  // The new session is active before the old handler runs, so a `close` or
+  // `setSpeed` it makes for its own id is ignored.
+  const replaced = active;
   active = { id, handler };
   get().postMessage({ kind: "open", id, config } satisfies ToWorker);
+  replaced?.handler({ id: replaced.id, kind: "error", message: "closed by a newer session" });
   return id;
 }
 
