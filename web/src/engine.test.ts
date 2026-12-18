@@ -60,13 +60,36 @@ describe("engine", () => {
     expect(seen).toEqual([{ id, kind: "built", ms: 2 }]);
   });
 
-  it("drops the stragglers of a replaced session", () => {
+  it("tells a replaced session it was closed, then drops its stragglers", () => {
     const old: FromWorker[] = [];
     const a = engine.open(config, (m) => old.push(m));
     engine.open(config, () => {});
     workers[0].reply({ id: a, kind: "events", events: [], now: 1 });
 
-    expect(old).toEqual([]);
+    expect(old).toEqual([{ id: a, kind: "error", message: "closed by a newer session" }]);
+  });
+
+  it("ignores a close or speed change the replaced session makes from its last message", () => {
+    const old: FromWorker[] = [];
+    const a = engine.open(config, (m) => {
+      old.push(m);
+      engine.close(m.id);
+      engine.setSpeed(m.id, 0);
+    });
+    const b = engine.open(config, () => {});
+    engine.setSpeed(b, 10);
+
+    expect(old).toEqual([{ id: a, kind: "error", message: "closed by a newer session" }]);
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["open", "open", "speed"]);
+  });
+
+  it("sends nothing more to a session that already ended when the next opens", () => {
+    const old: FromWorker[] = [];
+    const a = engine.open(config, (m) => old.push(m));
+    workers[0].reply({ id: a, kind: "end", state: "done", simS: 1, ms: 1 });
+    engine.open(config, () => {});
+
+    expect(old.map((m) => m.kind)).toEqual(["end"]);
   });
 
   it("drops the stragglers of a closed session", () => {
