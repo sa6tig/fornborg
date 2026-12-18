@@ -32,6 +32,10 @@ const get = () => {
 
 /// Opens a session, closing any before it; the closed session's handler gets a
 /// last `error`. `handler` sees only this session's messages. Returns its id for `close`.
+///
+/// The closed session's handler runs inside `open`, before it returns, so a handler
+/// shared by both sessions must check `m.id`. It must not call `open` itself: that
+/// would close the session this call is opening.
 export function open(config: SessionConfig, handler: Handler): number {
   const id = nextId++;
   // The new session is active before the old handler runs, so a `close` or
