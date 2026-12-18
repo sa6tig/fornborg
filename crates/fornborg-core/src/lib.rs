@@ -5,6 +5,6 @@
 mod pair;
 mod script;
 
-pub use pair::{Event, Pair, PairConfig, UnknownMode, A, B, MONITOR_GAIN, STEP};
+pub use pair::{Event, Pair, PairConfig, UnknownMode, A, B, KEYUP_S, MONITOR_GAIN, STEP};
 pub use script::{Demo, State, CAP_S, TEXT};
 pub use vardefm_modem::Detector;

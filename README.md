@@ -21,7 +21,7 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints. The page opens on `#/demo`. Set the mode, the CNR and the burst detector, and press Run. The speed, from real time to as fast as possible, can also change while the session runs. With Sound on, the page plays what a receiver on the channel hears, at 1x only; the browser must run audio at 48 kHz.
+Open the address Vite prints. The page opens on `#/demo`. Set the mode, the CNR and the burst detector, and press Run. The speed, from real time to as fast as possible, can also change while the session runs. With Sound on, the page plays what a receiver on the channel hears, at 1x only.
 
 `cargo test` runs the script natively. `npm test` in `web/` tests the worker protocol in Node, with the wasm replaced by a fake, and the audio player's ring buffer.
 

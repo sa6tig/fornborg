@@ -24,8 +24,9 @@ class FakeDemo {
     return "[]";
   }
   set_audio(on: boolean) {
+    // As the real one: only a change drops what was not taken.
+    if (on !== (this.audioCalls.at(-1) ?? false)) this.untaken = 0;
     this.audioCalls.push(on);
-    this.untaken = 0;
   }
   take_audio(): Float32Array {
     const samples = new Float32Array(this.untaken * STEP);
@@ -270,6 +271,7 @@ describe("worker", () => {
     await send({ kind: "close", id: 1 });
     expect(wasm.demos[0].freed).toBe(false);
   });
+
   it("sends audio after each batch's events at speed 1 with sound on", async () => {
     wasm.steps = Infinity;
     await send({ kind: "open", id: 1, config: config(1, true) });

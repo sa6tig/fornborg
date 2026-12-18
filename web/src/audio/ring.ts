@@ -5,7 +5,8 @@
 /// read position are dropped, and a push that would overfill the ring drops the
 /// oldest samples. Reading starts only once `lead` samples are buffered, and
 /// waits for that lead again after an underrun, so a late batch costs one gap
-/// rather than a click at every output block.
+/// rather than a click at every output block. Playing starts `lead` behind the
+/// newest sample and drops anything older.
 export class Ring {
   private readonly buf: Float32Array;
   /// Next sample to play; undefined while empty since the start or a flush.
@@ -48,12 +49,14 @@ export class Ring {
   pull(out: Float32Array) {
     out.fill(0);
     if (this.read === undefined) return;
-    const avail = this.end - this.read;
     if (!this.playing) {
-      if (avail < this.lead) return;
+      if (this.end - this.read < this.lead) return;
       this.playing = true;
+      // Start `lead` behind the newest sample: audio that piled up during a
+      // stall would otherwise stay as added delay for the rest of the run.
+      this.read = this.end - this.lead;
     }
-    const n = Math.min(out.length, avail);
+    const n = Math.min(out.length, this.end - this.read);
     const cap = this.buf.length;
     for (let i = 0; i < n; i++) out[i] = this.buf[(this.read + i) % cap];
     this.read += n;

@@ -50,8 +50,9 @@ impl std::fmt::Display for UnknownMode {
 
 impl std::error::Error for UnknownMode {}
 
-/// Radio key-up delay, seconds (sim-pair's default).
-const KEYUP_S: f32 = 0.05;
+/// Radio key-up delay, seconds (sim-pair's default). The receiving squelch stays
+/// closed this long after a carrier starts.
+pub const KEYUP_S: f32 = 0.05;
 /// Leader before each burst, seconds; must exceed `KEYUP_S` (sim-pair's default).
 const TXDELAY_S: f32 = 0.1;
 

@@ -1,4 +1,4 @@
-use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, STEP, TEXT};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, KEYUP_S, STEP, TEXT};
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
     let mut demo = Demo::new(cfg).unwrap();
@@ -62,14 +62,14 @@ fn audio_on_gives_one_step_of_samples_per_step() {
 
 #[test]
 fn audio_is_silent_until_the_first_carrier_is_up() {
-    // The radio's key-up delay in `pair.rs`: the receiver's squelch stays closed that long.
-    const KEYUP_S: f64 = 0.05;
     let steps = run_with_audio(&PairConfig::default(), 2.0);
     let Some(Event::Tx { t, .. }) = steps.iter().flat_map(|(e, _)| e).find(|e| matches!(e, Event::Tx { .. })) else {
         panic!("no burst in the first 2 s")
     };
     let first_sound = steps.iter().flat_map(|(_, a)| a).position(|&x| x != 0.0).unwrap();
-    assert!(first_sound as f64 / FS >= t + KEYUP_S, "sound at sample {first_sound}");
+    // In whole samples: `KEYUP_S` is an f32, a little above 0.05 once widened.
+    let open = ((t + f64::from(KEYUP_S)) * FS).round() as usize;
+    assert!(first_sound >= open, "sound at sample {first_sound}, squelch opens at {open}");
 }
 
 #[test]
