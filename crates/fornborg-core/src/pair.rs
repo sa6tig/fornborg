@@ -165,8 +165,8 @@ impl Pair {
     }
 
     /// Turns the monitor receiver on or off. While it is on, each step appends `STEP`
-    /// frames of `CHANNELS` samples to the audio that [`Pair::take_audio`] returns. Turning it off drops
-    /// what was not taken.
+    /// frames of `CHANNELS` samples to the audio that [`Pair::take_audio`] returns.
+    /// Turning it off drops what was not taken.
     pub fn set_audio(&mut self, on: bool) {
         if on != self.audio.is_some() {
             self.audio = on.then(Vec::new);
