@@ -1,4 +1,5 @@
-use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, TEXT};
+use fornborg_core::{Demo, Detector, Event, PairConfig, State, UnknownMode, A, CAP_S, TEXT};
+use vardefm_engine::HostOut;
 
 fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
     let mut demo = Demo::new(cfg).unwrap();
@@ -19,6 +20,24 @@ fn b_gets_the_text_and_both_disconnect() {
             assert_eq!(demo.state(), State::Done, "{mode} {d}: ended at {:.2} s; log: {log:#?}", demo.now());
         }
     }
+}
+
+#[test]
+fn a_failed_connect_ends_the_run_when_a_gives_up() {
+    let cfg =
+        PairConfig { mode: "wide".into(), cnr_db: Some(4.0), detector: Detector::SchmidlCox, ..PairConfig::default() };
+    let (demo, log) = run(&cfg);
+    assert!(demo.received().is_empty(), "connect was expected to fail");
+    assert_eq!(demo.state(), State::Failed);
+    let a_gave_up = log
+        .iter()
+        .find_map(|e| match e {
+            Event::Host { t, station: A, out: HostOut::Line(l) } if l == "DISCONNECTED" => Some(*t),
+            _ => None,
+        })
+        .unwrap();
+    assert!(demo.now() - a_gave_up < 1.0, "A gave up at {a_gave_up:.2} s, run ended at {:.2} s", demo.now());
+    assert!(demo.now() < CAP_S / 2.0);
 }
 
 #[test]

@@ -7,8 +7,7 @@ pub const TEXT: &[u8] = b"Fornborg demo. LA1AAA calling LA2BBB over a simulated 
 This text travels as OFDM bursts, LDPC coded, with the link layer acknowledging every codeword \
 and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
 
-/// A run that has not finished by then has failed, for example when the connect
-/// failed: A then reports DISCONNECTED, but B was never connected and reports nothing.
+/// A run that has not finished by then has failed.
 pub const CAP_S: f64 = 120.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,13 +15,17 @@ pub enum State {
     Running,
     /// Both ends disconnected and B received exactly `TEXT`.
     Done,
-    /// Both ends disconnected with B short of `TEXT`, or `CAP_S` passed.
+    /// Both ends disconnected with B short of `TEXT`, A gave up before B ever
+    /// connected, or `CAP_S` passed.
     Failed,
 }
 
 pub struct Demo {
     pair: Pair,
     disconnected: [bool; 2],
+    /// B has reported CONNECTED. Without it, A's DISCONNECTED ends the run: B was
+    /// never connected and will report nothing.
+    b_connected: bool,
     /// What B's host received.
     received: Vec<u8>,
     state: State,
@@ -35,7 +38,7 @@ impl Demo {
         pair.host_line(B, "MYCALL LA2BBB");
         pair.host_line(B, "LISTEN ON");
         pair.host_line(A, "CONNECT LA1AAA LA2BBB");
-        Ok(Self { pair, disconnected: [false; 2], received: Vec::new(), state: State::Running })
+        Ok(Self { pair, disconnected: [false; 2], b_connected: false, received: Vec::new(), state: State::Running })
     }
 
     pub fn state(&self) -> State {
@@ -63,6 +66,7 @@ impl Demo {
                     self.pair.host_data(A, TEXT);
                     self.pair.host_line(A, "DISCONNECT");
                 }
+                HostOut::Line(l) if *station == B && l.starts_with("CONNECTED ") => self.b_connected = true,
                 HostOut::Line(l) if l == "DISCONNECTED" => self.disconnected[*station] = true,
                 HostOut::Data(d) if *station == B => self.received.extend_from_slice(d),
                 _ => {}
@@ -70,7 +74,7 @@ impl Demo {
         }
         if self.disconnected == [true; 2] {
             self.state = if self.received == TEXT { State::Done } else { State::Failed };
-        } else if self.pair.now() >= CAP_S {
+        } else if (self.disconnected[A] && !self.b_connected) || self.pair.now() >= CAP_S {
             self.state = State::Failed;
         }
         events
