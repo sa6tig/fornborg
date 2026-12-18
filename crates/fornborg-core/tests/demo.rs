@@ -1,10 +1,26 @@
 use fornborg_core::{
-    Demo, Detector, Event, PairConfig, State, UnknownMode, A, B, CAP_S, CHANNELS, KEYUP_S, STEP, TEXT,
+    Clean, Detector, Event, PairConfig, Session, State, UnknownMode, A, B, CAP_S, CHANNELS, KEYUP_S, STEP, TEXT,
 };
 use vardefm_engine::HostOut;
 
-fn run(cfg: &PairConfig) -> (Demo, Vec<Event>) {
-    let mut demo = Demo::new(cfg).unwrap();
+fn clean(cfg: &PairConfig) -> Session {
+    Session::new(cfg, Some(Box::new(Clean::default()))).unwrap()
+}
+
+/// What B's host received in `log`.
+fn received(log: &[Event]) -> Vec<u8> {
+    log.iter()
+        .filter_map(|e| match e {
+            Event::Host { station: B, out: HostOut::Data(d), .. } => Some(d.as_slice()),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .collect()
+}
+
+fn run(cfg: &PairConfig) -> (Session, Vec<Event>) {
+    let mut demo = clean(cfg);
     let mut log = Vec::new();
     while demo.state() == State::Running {
         log.extend(demo.step());
@@ -18,7 +34,7 @@ fn b_gets_the_text_and_both_disconnect() {
         for detector in Detector::ALL {
             let (demo, log) = run(&PairConfig { mode: mode.into(), detector, ..PairConfig::default() });
             let d = detector.name();
-            assert_eq!(demo.received(), TEXT, "{mode} {d}");
+            assert_eq!(received(&log), TEXT, "{mode} {d}");
             assert_eq!(demo.state(), State::Done, "{mode} {d}: ended at {:.2} s; log: {log:#?}", demo.now());
         }
     }
@@ -49,6 +65,30 @@ fn a_failed_connect_ends_the_run_when_a_gives_up() {
 }
 
 #[test]
+fn a_session_without_a_scenario_runs_on_and_keeps_off_the_air() {
+    let mut session = Session::new(&PairConfig::default(), None).unwrap();
+    let mut log = Vec::new();
+    while session.now() < CAP_S + 1.0 {
+        log.extend(session.step());
+    }
+    assert_eq!(session.state(), State::Running);
+    // The hosts still get vardeFM's periodic IAMALIVE lines.
+    assert!(log.iter().all(|e| matches!(e, Event::Host { .. })), "{log:#?}");
+}
+
+#[test]
+fn a_session_without_a_scenario_runs_on_host_input() {
+    let mut session = Session::new(&PairConfig::default(), None).unwrap();
+    session.host_line(A, "MYCALL LA1AAA");
+    session.host_line(A, "CONNECT LA1AAA LA2BBB");
+    let mut log = Vec::new();
+    while session.now() < 2.0 {
+        log.extend(session.step());
+    }
+    assert!(log.iter().any(|e| matches!(e, Event::Tx { station: A, .. })), "A never keyed up: {log:#?}");
+}
+
+#[test]
 fn one_seed_gives_one_run() {
     let cfg = PairConfig::default();
     assert_eq!(run(&cfg).1, run(&cfg).1);
@@ -63,7 +103,7 @@ fn the_largest_seed_runs() {
 #[test]
 fn unknown_mode_is_an_error() {
     let cfg = PairConfig { mode: "bogus".into(), ..PairConfig::default() };
-    assert_eq!(Demo::new(&cfg).err(), Some(UnknownMode("bogus".into())));
+    assert_eq!(Session::new(&cfg, None).err(), Some(UnknownMode("bogus".into())));
 }
 
 /// The modem's sample rate, Hz.
@@ -71,7 +111,7 @@ const FS: f64 = 48_000.0;
 
 /// Runs with audio on until `until_s` or the end; returns each step's events and audio.
 fn run_with_audio(cfg: &PairConfig, until_s: f64) -> Vec<(Vec<Event>, Vec<f32>)> {
-    let mut demo = Demo::new(cfg).unwrap();
+    let mut demo = clean(cfg);
     demo.set_audio(true);
     let mut steps = Vec::new();
     while demo.state() == State::Running && demo.now() < until_s {
@@ -130,7 +170,7 @@ fn each_station_s_first_burst_is_heard_on_its_own_channel_only() {
 
 #[test]
 fn audio_off_gives_no_samples() {
-    let mut demo = Demo::new(&PairConfig::default()).unwrap();
+    let mut demo = clean(&PairConfig::default());
     for _ in 0..100 {
         demo.step();
     }

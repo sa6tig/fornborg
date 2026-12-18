@@ -5,7 +5,7 @@
 //! passes the average folds back into the audible band.
 //! `cargo test --test fold -- --nocapture` prints the measured levels.
 
-use fornborg_core::{Demo, PairConfig, State, CHANNELS};
+use fornborg_core::{Clean, PairConfig, Session, State, CHANNELS};
 use std::f64::consts::PI;
 
 /// The modem's sample rate, Hz.
@@ -17,7 +17,7 @@ const N: usize = 512;
 /// above 12 kHz as it passes the average, summed over the windows that are not
 /// silent, from Hann-windowed DFTs.
 fn kept_and_folded(cfg: &PairConfig, until_s: f64) -> [(f64, f64); CHANNELS] {
-    let mut demo = Demo::new(cfg).unwrap();
+    let mut demo = Session::new(cfg, Some(Box::new(Clean::default()))).unwrap();
     demo.set_audio(true);
     let mut audio = Vec::new();
     while demo.state() == State::Running && demo.now() < until_s {
