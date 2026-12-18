@@ -87,7 +87,7 @@ fn list() -> Result<String, String> {
 
 /// Half the modem's sample rate, Hz. vardeFM panics on a fading Doppler at or above it.
 /// A stopgap copy of the limit that `vardefm_sim::Fading::gains` asserts; drop it once
-/// vardeFM refuses such a Doppler with an error.
+/// vardeFM refuses such a Doppler with an error (notepid/vardeFM#126).
 const NYQUIST_HZ: f32 = 24_000.0;
 
 /// Validated arguments of [`JsSession::new`]; refusals as messages, since a
