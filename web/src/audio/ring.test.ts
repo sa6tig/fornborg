@@ -219,6 +219,26 @@ describe("Ring", () => {
     expect(() => ring.pull([new Float32Array(2)])).toThrow();
   });
 
+  it("waits for the lead again once a drain has run out", () => {
+    const ring = new Ring(16, 4);
+    ring.push(0, ramp(1, 2));
+    ring.drain();
+    expect(pull(ring, 4)).toEqual([1, 2, 0, 0]);
+    ring.push(2, ramp(3, 2));
+    expect(pull(ring, 2)).toEqual([0, 0]);
+    ring.push(4, ramp(5, 2));
+    expect(pull(ring, 4)).toEqual([3, 4, 5, 6]);
+  });
+
+  it("keeps a NaN sample to the output frame it falls in", () => {
+    const ring = new Ring(16, 2);
+    ring.rate = 2;
+    ring.push(0, Float32Array.of(1, NaN, 3, 4));
+    expect(pull(ring, 2)).toEqual([NaN, 3.5]);
+    ring.push(4, ramp(5, 4));
+    expect(pull(ring, 2)).toEqual([5.5, 7.5]);
+  });
+
   it("starts from the next push after a flush", () => {
     const ring = new Ring(16, 2);
     ring.push(50, ramp(1, 4));

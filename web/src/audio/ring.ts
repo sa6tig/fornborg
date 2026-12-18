@@ -11,13 +11,16 @@ export const LEAD_S = 0.15;
 ///
 /// Each output frame takes `rate` simulated frames, averaged: at rate 2 the
 /// audio plays at twice the speed and twice the pitch. The average is a weak
-/// low-pass filter, but little is left to fold back: in 30 s runs at 0, 4 and
-/// 20 dB CNR, what lies above 12 kHz and passes the average was at least 40 dB
-/// (wide) and 55 dB (narrow) below the audio kept, measured with 512-point FFTs. The lead counts output
-/// frames, so it holds `lead * rate` simulated frames. Reading starts only once
-/// that lead is buffered, and waits for it again after an underrun or a change of
-/// rate, so a late batch costs one gap rather than a click at every output
-/// block. Playing starts one lead behind the newest frame and drops anything older.
+/// low-pass filter, but little is left to fold back: the test
+/// `pair_average_folds_back_little` in `crates/fornborg-core/tests/fold.rs`
+/// measures it and keeps it at least 35 dB below the audio kept.
+///
+/// The lead counts output frames, so it holds `lead * rate` simulated frames.
+/// Reading starts only once that lead is buffered, and waits for it again after
+/// an underrun or a change of rate, so a late batch costs one gap rather than a
+/// click at every output block. Playing starts one lead behind the newest frame
+/// and drops anything older. A drain plays what is buffered without either rule,
+/// until it runs out; after that the rules hold again.
 export class Ring {
   private readonly buf: Float32Array;
   /// Next frame to play; undefined while empty since the start or a flush.
@@ -119,7 +122,10 @@ export class Ring {
       }
       this.read += k;
     }
-    if (i < len) this.playing = false;
+    if (i < len) {
+      this.playing = false;
+      this.draining = false;
+    }
   }
 
   /// Position of the next frame to play; undefined while empty.

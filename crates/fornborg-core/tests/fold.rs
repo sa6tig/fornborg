@@ -1,0 +1,67 @@
+//! How much of the monitor audio folds back when the page plays it at 2x.
+//!
+//! At 2x the audio worklet (`web/src/audio/ring.ts`) averages each pair of
+//! frames and plays the result at 48 kHz, so whatever lies above 12 kHz and
+//! passes the average folds back into the audible band.
+//! `cargo test --test fold -- --nocapture` prints the measured levels.
+
+use fornborg_core::{Demo, PairConfig, State, CHANNELS};
+use std::f64::consts::PI;
+
+/// The modem's sample rate, Hz.
+const FS: f64 = 48_000.0;
+/// DFT length: 94 Hz bins.
+const N: usize = 512;
+
+/// Power of each channel's audio below 12 kHz as the pair average keeps it, and
+/// above 12 kHz as it passes the average, summed over the windows that are not
+/// silent, from Hann-windowed DFTs.
+fn kept_and_folded(cfg: &PairConfig, until_s: f64) -> [(f64, f64); CHANNELS] {
+    let mut demo = Demo::new(cfg).unwrap();
+    demo.set_audio(true);
+    let mut audio = Vec::new();
+    while demo.state() == State::Running && demo.now() < until_s {
+        demo.step();
+        audio.extend(demo.take_audio());
+    }
+    let hann: Vec<f64> = (0..N).map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / N as f64).cos()).collect();
+    let twiddle: Vec<(f64, f64)> = (0..N).map(|i| (2.0 * PI * i as f64 / N as f64).sin_cos()).collect();
+    let mut out = [(0.0, 0.0); CHANNELS];
+    for (ch, (kept, folded)) in out.iter_mut().enumerate() {
+        let x: Vec<f64> = audio.iter().skip(ch).step_by(CHANNELS).map(|&s| f64::from(s)).collect();
+        for w in x.as_chunks::<N>().0.iter().filter(|w| w.iter().any(|&s| s != 0.0)) {
+            for k in 1..N / 2 {
+                let (mut re, mut im) = (0.0, 0.0);
+                for (i, s) in w.iter().enumerate() {
+                    let (sin, cos) = twiddle[(k * i) % N];
+                    re += s * hann[i] * cos;
+                    im -= s * hann[i] * sin;
+                }
+                let f = k as f64 * FS / N as f64;
+                // Power gain of the mean of two samples at `f`.
+                let p = (re * re + im * im) * (PI * f / FS).cos().powi(2);
+                if f < FS / 4.0 {
+                    *kept += p;
+                } else {
+                    *folded += p;
+                }
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn pair_average_folds_back_little() {
+    // Low enough for noise, high enough that B hears A's call and the right channel is not silent.
+    for (mode, cnr_db) in [("narrow", 4.0), ("narrow", 20.0), ("wide", 10.0), ("wide", 20.0)] {
+        let cfg = PairConfig { mode: mode.into(), cnr_db: Some(cnr_db), ..PairConfig::default() };
+        for (ch, (kept, folded)) in kept_and_folded(&cfg, 30.0).into_iter().enumerate() {
+            assert!(kept > 0.0, "{mode}, {cnr_db} dB: channel {ch} is silent");
+            let db = 10.0 * (folded / kept).log10();
+            println!("{mode}, {cnr_db} dB CNR, channel {ch}: folded power {db:.1} dB relative to kept");
+            // Measured with seed 1: about -41 dB wide and -56 dB narrow or lower.
+            assert!(db < -35.0, "{mode}, {cnr_db} dB, channel {ch}: {db:.1} dB");
+        }
+    }
+}
