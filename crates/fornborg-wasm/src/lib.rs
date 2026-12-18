@@ -1,8 +1,8 @@
-//! JavaScript wrapper around a [`fornborg_core::Session`] that plays [`fornborg_core::Clean`].
+//! JavaScript wrapper around [`fornborg_core::Session`].
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Clean, Detector, Event, PairConfig, Session, State, CHANNELS};
+use fornborg_core::{Detector, Event, PairConfig, Session, State, CHANNELS};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -31,22 +31,62 @@ impl From<&Event> for JsEvent {
     }
 }
 
-#[wasm_bindgen(js_name = Demo)]
-pub struct JsDemo(Session);
+/// Validated arguments of [`JsSession::new`]; refusals as messages, since a
+/// `JsError` cannot be made outside wasm.
+fn build(mode: &str, seed: u32, cnr_db: f32, detector: &str, scenario: Option<&str>) -> Result<Session, String> {
+    if !cnr_db.is_finite() {
+        return Err("CNR must be a finite number of dB".into());
+    }
+    let detector: Detector = detector.parse()?;
+    let scenario = match scenario {
+        Some(name) => Some(fornborg_core::scenario(name).ok_or_else(|| format!("unknown scenario {name:?}"))?),
+        None => None,
+    };
+    let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), detector };
+    Session::new(&cfg, scenario).map_err(|e| e.to_string())
+}
 
-#[wasm_bindgen(js_class = Demo)]
-impl JsDemo {
+/// Station index of `station` as the page numbers it: 0 is A, 1 is B.
+fn station_index(station: u32) -> Result<usize, String> {
+    match station {
+        0 | 1 => Ok(station as usize),
+        _ => Err(format!("no station {station}: must be 0 (A) or 1 (B)")),
+    }
+}
+
+#[wasm_bindgen(js_name = Session)]
+pub struct JsSession(Session);
+
+#[wasm_bindgen(js_class = Session)]
+impl JsSession {
     /// `mode`: "narrow" or "wide". `cnr_db`: carrier-to-noise ratio of the channel.
     /// `detector`: "sc" (Schmidl-Cox) or "mf" (matched filter), for both receivers.
+    /// `scenario`: the scenario that drives the stations, such as "clean"; without
+    /// one the session runs until freed and takes host input only from the page.
     /// Builds the modem, which takes a while.
     #[wasm_bindgen(constructor)]
-    pub fn new(mode: &str, seed: u32, cnr_db: f32, detector: &str) -> Result<JsDemo, JsError> {
-        if !cnr_db.is_finite() {
-            return Err(JsError::new("CNR must be a finite number of dB"));
-        }
-        let detector: Detector = detector.parse().map_err(|e: String| JsError::new(&e))?;
-        let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), detector };
-        Ok(JsDemo(Session::new(&cfg, Some(Box::new(Clean::default())))?))
+    pub fn new(
+        mode: &str,
+        seed: u32,
+        cnr_db: f32,
+        detector: &str,
+        scenario: Option<String>,
+    ) -> Result<JsSession, JsError> {
+        build(mode, seed, cnr_db, detector, scenario.as_deref()).map(JsSession).map_err(|e| JsError::new(&e))
+    }
+
+    /// A command line from the host of `station` (0 is A, 1 is B).
+    pub fn host_line(&mut self, station: u32, line: &str) -> Result<(), JsError> {
+        let i = station_index(station).map_err(|e| JsError::new(&e))?;
+        self.0.host_line(i, line);
+        Ok(())
+    }
+
+    /// Data from the host of `station` (0 is A, 1 is B).
+    pub fn host_data(&mut self, station: u32, data: &[u8]) -> Result<(), JsError> {
+        let i = station_index(station).map_err(|e| JsError::new(&e))?;
+        self.0.host_data(i, data);
+        Ok(())
     }
 
     /// Runs up to `steps` steps of 10 ms; returns their events as a JSON array.
@@ -62,7 +102,7 @@ impl JsDemo {
         serde_json::to_string(&events).expect("events serialize")
     }
 
-    /// "running", "done" or "failed".
+    /// "running", "done" or "failed". Always "running" without a scenario.
     pub fn state(&self) -> String {
         match self.0.state() {
             State::Running => "running",
@@ -103,7 +143,7 @@ mod tests {
 
     #[test]
     fn every_burst_is_one_tx_and_one_rx_in_the_json() {
-        let mut demo = JsDemo(Session::new(&PairConfig::default(), Some(Box::new(Clean::default()))).unwrap());
+        let mut demo = JsSession(build("narrow", 1, 20.0, "sc", Some("clean")).unwrap());
         let mut events: Vec<Value> = Vec::new();
         while demo.0.state() == State::Running {
             events.extend(serde_json::from_str::<Vec<Value>>(&demo.step(100)).unwrap());
@@ -121,5 +161,27 @@ mod tests {
             assert!(r["t"].as_f64() >= Some(t["t"].as_f64().unwrap() + t["seconds"].as_f64().unwrap()));
         }
         assert!(events.iter().all(|e| e["text"].as_str().is_some_and(|s| !s.is_empty())));
+    }
+
+    #[test]
+    fn a_session_is_built_with_or_without_a_scenario() {
+        assert_eq!(build("narrow", 1, 4.0, "mf", Some("clean")).unwrap().state(), State::Running);
+        assert_eq!(build("wide", 1, 4.0, "sc", None).unwrap().state(), State::Running);
+    }
+
+    #[test]
+    fn bad_arguments_are_refused_with_a_message() {
+        let err = |r: Result<Session, String>| r.err().unwrap();
+        assert_eq!(err(build("narrow", 1, 4.0, "sc", Some("bogus"))), "unknown scenario \"bogus\"");
+        assert!(err(build("bogus", 1, 4.0, "sc", None)).contains("unknown mode"));
+        assert!(err(build("narrow", 1, f32::NAN, "sc", None)).contains("CNR"));
+        assert!(!err(build("narrow", 1, 4.0, "bogus", None)).is_empty());
+    }
+
+    #[test]
+    fn only_stations_0_and_1_exist() {
+        assert_eq!(station_index(0), Ok(0));
+        assert_eq!(station_index(1), Ok(1));
+        assert!(station_index(2).is_err());
     }
 }

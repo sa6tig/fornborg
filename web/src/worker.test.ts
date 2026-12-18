@@ -6,21 +6,25 @@ const STEP = 480;
 /// Samples per frame.
 const CHANNELS = 2;
 
-/// Stands in for the wasm `Demo`: it runs for `wasm.steps` steps, then reports "done".
-class FakeDemo {
+/// Stands in for the wasm `Session`: with a scenario it runs for `wasm.steps` steps,
+/// then reports "done"; without one it runs on.
+class FakeSession {
   steps = 0;
   freed = false;
   /// Every `set_audio` call, in order.
   audioCalls: boolean[] = [];
   /// Steps run with audio on, not yet taken.
   untaken = 0;
-  constructor() {
-    wasm.demos.push(this);
+  scenario: string | undefined;
+  constructor(_mode: string, _seed: number, _cnrDb: number, _detector: string, scenario?: string) {
+    if (scenario === "bogus") throw new Error('unknown scenario "bogus"');
+    this.scenario = scenario;
+    wasm.sessions.push(this);
   }
   step(n: number): string {
     if (wasm.stepThrows) throw new Error("decode failed");
     // wasm-bindgen passes `steps: u32` as `n >>> 0`, which turns Infinity into 0.
-    const k = Math.min(n >>> 0, wasm.steps - this.steps);
+    const k = this.scenario === undefined ? n >>> 0 : Math.min(n >>> 0, wasm.steps - this.steps);
     this.steps += k;
     if (this.audioCalls.at(-1)) this.untaken += k;
     return "[]";
@@ -42,7 +46,7 @@ class FakeDemo {
     return this.steps * 0.01;
   }
   state(): string {
-    return this.steps < wasm.steps ? "running" : "done";
+    return this.scenario === undefined || this.steps < wasm.steps ? "running" : "done";
   }
   free() {
     this.freed = true;
@@ -55,7 +59,7 @@ const wasm = vi.hoisted(() => ({
   loads: 0,
   steps: 0,
   stepThrows: false,
-  demos: [] as FakeDemo[],
+  sessions: [] as FakeSession[],
 }));
 
 vi.mock("../pkg/fornborg_wasm.js", () => ({
@@ -63,7 +67,7 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
     wasm.loads++;
     return wasm.load();
   },
-  Demo: FakeDemo,
+  Session: FakeSession,
 }));
 
 type Scope = {
@@ -81,7 +85,8 @@ let transfers: Transferable[][];
 const QUIET_MS = 60;
 const quiet = () => new Promise((r) => setTimeout(r, QUIET_MS));
 
-const config = (speed: number, sound = false): SessionConfig => ({
+const config = (speed: number, sound = false, scenario: string | null = "clean"): SessionConfig => ({
+  scenario,
   mode: "narrow",
   seed: 1,
   speed,
@@ -116,7 +121,7 @@ beforeEach(async () => {
   wasm.loads = 0;
   wasm.steps = 300;
   wasm.stepThrows = false;
-  wasm.demos = [];
+  wasm.sessions = [];
   posted = [];
   transfers = [];
   opened = [];
@@ -141,14 +146,34 @@ afterEach(async () => {
 });
 
 describe("worker", () => {
-  it("runs an opened session to its end and frees the demo", async () => {
+  it("builds the session with the scenario it names", async () => {
+    await send({ kind: "open", id: 1, config: config(0) });
+    expect(wasm.sessions[0].scenario).toBe("clean");
+  });
+
+  it("runs a session without a scenario until it is closed", async () => {
+    await send({ kind: "open", id: 1, config: config(0, false, null) });
+    const s = wasm.sessions[0];
+    expect(s.scenario).toBeUndefined();
+    await vi.waitFor(() => expect(s.steps).toBeGreaterThan(wasm.steps));
+    expect(posted.some((m) => m.kind === "end")).toBe(false);
+    await send({ kind: "close", id: 1 });
+    expect(s.freed).toBe(true);
+  });
+
+  it("reports a scenario the wasm refuses", async () => {
+    await send({ kind: "open", id: 1, config: config(0, false, "bogus") });
+    expect(posted).toEqual([{ id: 1, kind: "error", message: 'Error: unknown scenario "bogus"' }]);
+  });
+
+  it("runs an opened session to its end and frees the session", async () => {
     await send({ kind: "open", id: 1, config: config(0) });
     await vi.waitFor(() => expect(posted.at(-1)?.kind).toBe("end"));
 
     expect(posted[0]).toMatchObject({ id: 1, kind: "built" });
     expect(posted.every((m) => m.id === 1)).toBe(true);
     expect(posted.at(-1)).toMatchObject({ id: 1, kind: "end", state: "done", simS: 3 });
-    expect(wasm.demos[0].freed).toBe(true);
+    expect(wasm.sessions[0].freed).toBe(true);
   });
 
   it("runs a paced session at unbounded speed to its end", async () => {
@@ -156,16 +181,16 @@ describe("worker", () => {
     await vi.waitFor(() => expect(posted.at(-1)?.kind).toBe("end"));
 
     expect(posted.at(-1)).toMatchObject({ id: 1, kind: "end", state: "done", simS: 3 });
-    expect(wasm.demos[0].freed).toBe(true);
+    expect(wasm.sessions[0].freed).toBe(true);
   });
 
-  it("reports an error from a step and frees the demo", async () => {
+  it("reports an error from a step and frees the session", async () => {
     wasm.stepThrows = true;
     await send({ kind: "open", id: 1, config: config(0) });
 
     expect(posted.map((m) => m.kind)).toEqual(["built", "error"]);
     expect(posted[1]).toEqual({ id: 1, kind: "error", message: "Error: decode failed" });
-    expect(wasm.demos[0].freed).toBe(true);
+    expect(wasm.sessions[0].freed).toBe(true);
   });
 
   it("stops posting once a running session is closed", async () => {
@@ -177,7 +202,7 @@ describe("worker", () => {
 
     await quiet();
     expect(posted.length).toBe(count);
-    expect(wasm.demos[0].freed).toBe(true);
+    expect(wasm.sessions[0].freed).toBe(true);
   });
 
   it("builds nothing and posts nothing for a session closed during the wasm load", async () => {
@@ -189,7 +214,7 @@ describe("worker", () => {
     await opened;
 
     expect(posted).toEqual([]);
-    expect(wasm.demos).toEqual([]);
+    expect(wasm.sessions).toEqual([]);
   });
 
   it("reports a failed wasm load and loads again on the next open", async () => {
@@ -223,7 +248,7 @@ describe("worker", () => {
 
     await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "events")).toBe(true));
     await quiet();
-    expect(wasm.demos.map((d) => d.freed)).toEqual([true, false]);
+    expect(wasm.sessions.map((d) => d.freed)).toEqual([true, false]);
     expect(posted.slice(count).every((m) => m.id === 2)).toBe(true);
   });
 
@@ -252,13 +277,13 @@ describe("worker", () => {
   it("paces an unpaced session from where it is once its speed is set", async () => {
     wasm.steps = Infinity;
     await send({ kind: "open", id: 1, config: config(0) });
-    await vi.waitFor(() => expect(wasm.demos[0].steps).toBeGreaterThan(1000));
+    await vi.waitFor(() => expect(wasm.sessions[0].steps).toBeGreaterThan(1000));
     await send({ kind: "speed", id: 1, speed: 1 });
-    const at = wasm.demos[0].steps;
+    const at = wasm.sessions[0].steps;
 
     await quiet();
     // At real time, 60 ms is 6 steps; allow for timer slack, not a catch-up to the wall clock.
-    expect(wasm.demos[0].steps - at).toBeLessThan(30);
+    expect(wasm.sessions[0].steps - at).toBeLessThan(30);
   });
 
   it("ignores a speed change for a session that is no longer open", async () => {
@@ -267,14 +292,14 @@ describe("worker", () => {
     await send({ kind: "speed", id: 1, speed: 0 });
 
     await quiet();
-    expect(wasm.demos[0].steps).toBeLessThan(30);
+    expect(wasm.sessions[0].steps).toBeLessThan(30);
   });
 
   it("ignores a close for a session that is no longer open", async () => {
     wasm.steps = Infinity;
     await send({ kind: "open", id: 2, config: config(1) });
     await send({ kind: "close", id: 1 });
-    expect(wasm.demos[0].freed).toBe(false);
+    expect(wasm.sessions[0].freed).toBe(false);
   });
 
   it.each([1, 2])("sends audio after each batch's events at speed %d with sound on", async (speed) => {
@@ -304,7 +329,7 @@ describe("worker", () => {
 
     await quiet();
     expect(audio()).toEqual([]);
-    expect(wasm.demos[0].audioCalls).toEqual([]);
+    expect(wasm.sessions[0].audioCalls).toEqual([]);
   });
 
   it("sends no audio at speed 1 with sound off", async () => {
@@ -314,13 +339,13 @@ describe("worker", () => {
 
     await quiet();
     expect(audio()).toEqual([]);
-    expect(wasm.demos[0].audioCalls).toEqual([]);
+    expect(wasm.sessions[0].audioCalls).toEqual([]);
   });
 
   it("sends audio only while sound is on and the speed is 1 or 2", async () => {
     wasm.steps = Infinity;
     await send({ kind: "open", id: 1, config: config(1) });
-    const demo = wasm.demos[0];
+    const demo = wasm.sessions[0];
 
     await send({ kind: "sound", id: 1, on: true });
     await vi.waitFor(() => expect(audio().length).toBeGreaterThan(0));
@@ -354,6 +379,6 @@ describe("worker", () => {
     await opened;
 
     await vi.waitFor(() => expect(audio().length).toBeGreaterThan(0));
-    expect(wasm.demos[0].audioCalls).toEqual([true]);
+    expect(wasm.sessions[0].audioCalls).toEqual([true]);
   });
 });

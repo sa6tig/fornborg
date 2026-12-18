@@ -1,4 +1,4 @@
-import init, { Demo } from "../pkg/fornborg_wasm.js";
+import init, { Session as WasmSession } from "../pkg/fornborg_wasm.js";
 import { type FromWorker, type JsEvent, type SessionConfig, sendsAudio, type ToWorker } from "./messages";
 
 /// Simulated seconds per step.
@@ -14,10 +14,10 @@ const SLICE_MS = 50;
 /// change moves the anchor to the present, so the new pace starts from where the run is.
 type Session = {
   id: number;
-  demo: Demo;
+  sim: WasmSession;
   speed: number;
   sound: boolean;
-  /// Whether the demo makes audio: see `sendsAudio`.
+  /// Whether the simulation makes audio: see `sendsAudio`.
   audio: boolean;
   /// Real milliseconds, `performance.now()`.
   wall0: number;
@@ -57,25 +57,25 @@ const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(
 const close = () => {
   if (!current) return;
   clearTimeout(current.timer);
-  current.demo.free();
+  current.sim.free();
   current = undefined;
 };
 
-/// Turns the demo's audio on or off to match the session's speed and sound.
+/// Turns the simulation's audio on or off to match the session's speed and sound.
 const applyAudio = (s: Session) => {
   const audio = sendsAudio(s.speed, s.sound);
-  if (audio !== s.audio) s.demo.set_audio(audio);
+  if (audio !== s.audio) s.sim.set_audio(audio);
   s.audio = audio;
 };
 
 /// Runs up to `steps` steps and posts their events with the new simulated time,
-/// then their audio if the demo makes any.
+/// then their audio if the simulation makes any.
 const run = (s: Session, steps: number) => {
-  const t = s.demo.now();
-  post({ id: s.id, kind: "events", events: JSON.parse(s.demo.step(steps)) as JsEvent[], now: s.demo.now() });
+  const t = s.sim.now();
+  post({ id: s.id, kind: "events", events: JSON.parse(s.sim.step(steps)) as JsEvent[], now: s.sim.now() });
   if (!s.audio) return;
-  const samples = s.demo.take_audio();
-  const channels = s.demo.audio_channels();
+  const samples = s.sim.take_audio();
+  const channels = s.sim.audio_channels();
   if (samples.length > 0) post({ id: s.id, kind: "audio", t, channels, samples }, [samples.buffer]);
 };
 
@@ -85,13 +85,13 @@ const open = async (id: number, config: SessionConfig) => {
   // After the await: two opens can wait on the load together, and the later must close the earlier.
   close();
   const t0 = performance.now();
-  const demo = new Demo(config.mode, config.seed, config.cnrDb, config.detector);
+  const sim = new WasmSession(config.mode, config.seed, config.cnrDb, config.detector, config.scenario ?? undefined);
   const t1 = performance.now();
   const early = pending?.id === id ? pending : undefined;
   pending = undefined;
   const speed = early?.speed ?? config.speed;
   const sound = early?.sound ?? config.sound;
-  const s: Session = { id, demo, speed, sound, audio: false, wall0: t1, sim0: 0 };
+  const s: Session = { id, sim, speed, sound, audio: false, wall0: t1, sim0: 0 };
   applyAudio(s);
   current = s;
   post({ id, kind: "built", ms: t1 - t0 });
@@ -105,15 +105,15 @@ const open = async (id: number, config: SessionConfig) => {
     try {
       if (s.speed <= 0) {
         const until = performance.now() + SLICE_MS;
-        while (demo.state() === "running" && performance.now() < until) run(s, BATCH);
+        while (sim.state() === "running" && performance.now() < until) run(s, BATCH);
       } else {
         const target = s.sim0 + ((performance.now() - s.wall0) / 1000) * s.speed;
-        const due = Math.floor((target - demo.now()) / STEP_S);
+        const due = Math.floor((target - sim.now()) / STEP_S);
         // Clamped to u32 in case the page sends an infinite speed, which would otherwise pass 0.
         if (due > 0) run(s, Math.min(due, 0xffffffff));
       }
-      if (demo.state() !== "running") {
-        post({ id, kind: "end", state: demo.state(), simS: demo.now(), ms: performance.now() - t1 });
+      if (sim.state() !== "running") {
+        post({ id, kind: "end", state: sim.state(), simS: sim.now(), ms: performance.now() - t1 });
         close();
       } else if (s.speed <= 0) {
         yieldThen(tick);
@@ -142,7 +142,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         if (current?.id === m.id) {
           current.speed = m.speed;
           current.wall0 = performance.now();
-          current.sim0 = current.demo.now();
+          current.sim0 = current.sim.now();
           applyAudio(current);
         } else if (isPending(m.id)) {
           pending = { ...(pending?.id === m.id ? pending : { id: m.id }), speed: m.speed };
