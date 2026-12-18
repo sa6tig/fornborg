@@ -69,11 +69,17 @@ describe("engine", () => {
     expect(old).toEqual([{ id: a, kind: "error", message: "closed by a newer session" }]);
   });
 
-  it("ignores a close the replaced session makes from its last message", () => {
-    engine.open(config, (m) => engine.close(m.id));
+  it("ignores a close or speed change the replaced session makes from its last message", () => {
+    const old: FromWorker[] = [];
+    const a = engine.open(config, (m) => {
+      old.push(m);
+      engine.close(m.id);
+      engine.setSpeed(m.id, 0);
+    });
     const b = engine.open(config, () => {});
     engine.setSpeed(b, 10);
 
+    expect(old).toEqual([{ id: a, kind: "error", message: "closed by a newer session" }]);
     expect(workers[0].sent.map((m) => m.kind)).toEqual(["open", "open", "speed"]);
   });
 
