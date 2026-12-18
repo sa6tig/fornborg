@@ -14,7 +14,8 @@ export class Player {
   private readonly ctx: AudioContext;
   /// Settles once the worklet is loaded; rejects if it fails to load.
   readonly ready: Promise<AudioWorkletNode>;
-  /// Called if the worklet throws while it plays. It then outputs silence for good.
+  /// Called if the worklet throws while it plays, after which it outputs silence
+  /// for good, or refuses a message.
   onError: (err: Error) => void = () => {};
   /// Called with the simulated time, seconds, that has been heard so far.
   onPlayed: (t: number) => void = () => {};
@@ -36,7 +37,12 @@ export class Player {
       node.port.onmessage = (e: MessageEvent<FromPlayer>) => {
         // Delayed rather than shifted back by the latency, so the last report of
         // a drained run still reaches the run's end time.
-        const { t, epoch } = e.data;
+        const m = e.data;
+        if (m.kind === "error") {
+          this.onError(new Error(`the audio worklet refused a message: ${m.message}`));
+          return;
+        }
+        const { t, epoch } = m;
         setTimeout(() => {
           if (epoch === this.epoch) this.onPlayed(t);
         }, this.latency() * 1000);

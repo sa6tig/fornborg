@@ -60,7 +60,8 @@ export type ToPlayer =
   | { kind: "rate"; rate: number }
   | { kind: "mono"; on: boolean };
 
-/// From the worklet to the page. `t`: simulated time of the next sample to play,
-/// seconds, as the worklet hands samples to the output; sent when it changes.
-/// `epoch`: that of the last flush, so the page can drop reports sent before it.
-export type FromPlayer = { kind: "played"; t: number; epoch: number };
+/// From the worklet to the page. `played`: `t` is the simulated time of the next
+/// sample to play, seconds, as the worklet hands samples to the output; sent when
+/// it changes. `epoch` is that of the last flush, so the page can drop reports
+/// sent before it. `error`: a message from the page was refused.
+export type FromPlayer = { kind: "played"; t: number; epoch: number } | { kind: "error"; message: string };

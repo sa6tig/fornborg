@@ -29,29 +29,39 @@ class Player extends AudioWorkletProcessor {
 
   constructor() {
     super();
+    // An error thrown here would only reach the worklet's console: unlike one
+    // from `process`, it fires no `processorerror` on the page.
     this.port.onmessage = (e: MessageEvent<ToPlayer>) => {
-      const m = e.data;
-      switch (m.kind) {
-        case "audio":
-          if (m.channels !== CHANNELS) throw new Error(`audio of ${m.channels} channels; the player has ${CHANNELS}`);
-          this.ring.push(Math.round(m.t * sampleRate), m.samples);
-          break;
-        case "drain":
-          this.ring.drain();
-          break;
-        case "flush":
-          this.ring.flush();
-          this.epoch = m.epoch;
-          this.reported = undefined;
-          break;
-        case "rate":
-          this.ring.rate = m.rate;
-          break;
-        case "mono":
-          this.mono = m.on;
-          break;
+      try {
+        this.handle(e.data);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        this.port.postMessage({ kind: "error", message } satisfies FromPlayer);
       }
     };
+  }
+
+  private handle(m: ToPlayer) {
+    switch (m.kind) {
+      case "audio":
+        if (m.channels !== CHANNELS) throw new Error(`audio of ${m.channels} channels; the player has ${CHANNELS}`);
+        this.ring.push(Math.round(m.t * sampleRate), m.samples);
+        break;
+      case "drain":
+        this.ring.drain();
+        break;
+      case "flush":
+        this.ring.flush();
+        this.epoch = m.epoch;
+        this.reported = undefined;
+        break;
+      case "rate":
+        this.ring.rate = m.rate;
+        break;
+      case "mono":
+        this.mono = m.on;
+        break;
+    }
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
