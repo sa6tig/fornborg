@@ -1,0 +1,14 @@
+[package]
+name = "fornborg-wasm"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+fornborg-core = { path = "../fornborg-core" }
+wasm-bindgen = "0.2"
+# rand 0.8 pulls in getrandom 0.2, which does not build for wasm32-unknown-unknown
+# without this. Nothing calls it at run time: the channel seeds its own generator.
+getrandom = { version = "0.2", features = ["js"] }

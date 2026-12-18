@@ -46,6 +46,34 @@ pub enum Event {
     Rx { t: f64, station: usize, header: Header, codewords_ok: usize, snr_db: f32 },
 }
 
+/// One log line, in the style of sim-pair's log.
+impl std::fmt::Display for Event {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = |i: usize| ["A", "B"][i];
+        match self {
+            Event::Host { t, station, out: HostOut::Line(l) } => write!(f, "{t:8.2} s {} host  {l}", name(*station)),
+            Event::Host { t, station, out: HostOut::Data(d) } => {
+                write!(f, "{t:8.2} s {} data  {:?}", name(*station), String::from_utf8_lossy(d))
+            }
+            Event::Tx { t, station, header: h, seconds } => write!(
+                f,
+                "{t:8.2} s {} tx    {:<10} level {} cw {:>2} air {seconds:.2} s",
+                name(*station),
+                format!("{:?}", h.kind),
+                h.level,
+                h.ncw
+            ),
+            Event::Rx { t, station, header: h, codewords_ok, snr_db } => write!(
+                f,
+                "{t:8.2} s {} rx    {:<10} cw {codewords_ok:>2}/{:<2} SNR {snr_db:5.1} dB",
+                name(*station),
+                format!("{:?}", h.kind),
+                h.ncw
+            ),
+        }
+    }
+}
+
 pub struct Pair {
     stations: [Station; 2],
     channel: FmChannelConfig,

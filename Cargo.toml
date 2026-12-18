@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fornborg-core"]
+members = ["crates/fornborg-core", "crates/fornborg-wasm"]
 
 [workspace.package]
 version = "0.1.0"
