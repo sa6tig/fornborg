@@ -5,14 +5,14 @@ import { Timeline } from "../components/timeline";
 import * as engine from "../engine";
 import type { Detector, JsEvent } from "../messages";
 
-const params = new URLSearchParams(location.search);
-const MODE = params.get("mode") ?? "narrow";
-const asked = Number(params.get("speed") ?? "1");
-// Also catches NaN, which would never step.
-const SPEED = asked >= 0 ? asked : 1;
+/// Simulated seconds per real second; 0 = as fast as possible.
+const SPEEDS = [1, 2, 5, 10, 0];
+const speedText = (speed: number) => (speed > 0 ? `${speed}x` : "max");
 
 /// The fixed script: A calls B, sends a text and disconnects.
 export function Demo() {
+  const mode = useSignal("narrow");
+  const speed = useSignal(1);
   const cnrDb = useSignal(4);
   const detector = useSignal<Detector>("sc");
   const running = useSignal(false);
@@ -37,8 +37,11 @@ export function Demo() {
     lines.value = [];
     events.value = [];
     now.value = 0;
-    print(`mode ${MODE}, CNR ${cnrDb.value} dB, detector ${detector.value}, speed ${SPEED}, building modem...`);
-    const config = { mode: MODE, seed: 1, speed: SPEED, cnrDb: cnrDb.value, detector: detector.value };
+    print(
+      `mode ${mode.value}, CNR ${cnrDb.value} dB, detector ${detector.value}, speed ${speedText(speed.value)}, ` +
+        "building modem...",
+    );
+    const config = { mode: mode.value, seed: 1, speed: speed.value, cnrDb: cnrDb.value, detector: detector.value };
     session.current = engine.open(config, (m) => {
       switch (m.kind) {
         case "built":
@@ -66,14 +69,27 @@ export function Demo() {
     });
   };
 
+  const changeSpeed = (value: number) => {
+    speed.value = value;
+    if (session.current === undefined) return;
+    engine.setSpeed(session.current, value);
+    print(`speed ${speedText(value)}`);
+  };
+
   return (
     <>
       <p class="intro">
-        Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. It runs in real
-        time. Add <code>?mode=wide</code> to the address for wide mode, and <code>?speed=10</code> for ten times real
-        time (<code>0</code>: as fast as possible).
+        Two vardeFM stations over a simulated FM channel. A calls B, sends a text and disconnects. The speed can
+        change while it runs.
       </p>
       <div class="controls">
+        <label>
+          Mode
+          <select value={mode} disabled={running} onChange={(e) => (mode.value = e.currentTarget.value)}>
+            <option value="narrow">narrow</option>
+            <option value="wide">wide</option>
+          </select>
+        </label>
         <label>
           CNR
           <span class="range">
@@ -98,6 +114,16 @@ export function Demo() {
           >
             <option value="sc">Schmidl-Cox</option>
             <option value="mf">matched filter</option>
+          </select>
+        </label>
+        <label>
+          Speed
+          <select value={String(speed.value)} onChange={(e) => changeSpeed(Number(e.currentTarget.value))}>
+            {SPEEDS.map((v) => (
+              <option key={v} value={String(v)}>
+                {speedText(v)}
+              </option>
+            ))}
           </select>
         </label>
         <div class="actions">

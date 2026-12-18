@@ -10,7 +10,18 @@ const TICK_MS = 20;
 /// Real milliseconds an unpaced run computes before it yields, so a close can get in.
 const SLICE_MS = 50;
 
-type Session = { id: number; demo: Demo; timer?: ReturnType<typeof setTimeout> };
+/// Paced runs aim for `sim0 + (now - wall0) * speed` simulated seconds. A speed
+/// change moves the anchor to the present, so the new pace starts from where the run is.
+type Session = {
+  id: number;
+  demo: Demo;
+  speed: number;
+  /// Real milliseconds, `performance.now()`.
+  wall0: number;
+  /// Simulated seconds.
+  sim0: number;
+  timer?: ReturnType<typeof setTimeout>;
+};
 
 let current: Session | undefined;
 /// The highest session id the page has closed. Ids only grow, so an open that
@@ -56,28 +67,30 @@ const open = async (id: number, config: SessionConfig) => {
   const t0 = performance.now();
   const demo = new Demo(config.mode, config.seed, config.cnrDb, config.detector);
   const t1 = performance.now();
-  const s: Session = { id, demo };
+  const s: Session = { id, demo, speed: config.speed, wall0: t1, sim0: 0 };
   current = s;
   post({ id, kind: "built", ms: t1 - t0 });
 
   // Catch the simulation up with the wall clock times the speed. A step that
   // falls behind is caught up on the next tick, so slow decodes only delay output.
+  // Each tick schedules the next by the speed it reads, so a speed change between
+  // paced and unpaced takes effect at the tick already scheduled.
   const tick = () => {
     if (current !== s) return;
     try {
-      if (config.speed <= 0) {
+      if (s.speed <= 0) {
         const until = performance.now() + SLICE_MS;
         while (demo.state() === "running" && performance.now() < until) run(s, BATCH);
       } else {
-        const target = ((performance.now() - t1) / 1000) * config.speed;
+        const target = s.sim0 + ((performance.now() - s.wall0) / 1000) * s.speed;
         const due = Math.floor((target - demo.now()) / STEP_S);
-        // Clamped to u32, so ?speed=Infinity runs to the end instead of passing 0.
+        // Clamped to u32, so an infinite speed runs to the end instead of passing 0.
         if (due > 0) run(s, Math.min(due, 0xffffffff));
       }
       if (demo.state() !== "running") {
         post({ id, kind: "end", state: demo.state(), simS: demo.now(), ms: performance.now() - t1 });
         close();
-      } else if (config.speed <= 0) {
+      } else if (s.speed <= 0) {
         yieldThen(tick);
       } else {
         s.timer = setTimeout(tick, TICK_MS);
@@ -96,6 +109,13 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
     switch (m.kind) {
       case "open":
         await open(m.id, m.config);
+        break;
+      case "speed":
+        if (current?.id === m.id) {
+          current.speed = m.speed;
+          current.wall0 = performance.now();
+          current.sim0 = current.demo.now();
+        }
         break;
       case "close":
         closedUpTo = Math.max(closedUpTo, m.id);

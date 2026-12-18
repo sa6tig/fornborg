@@ -32,7 +32,7 @@ const wasm = vi.hoisted(() => ({
   loads: 0,
   steps: 0,
   stepThrows: false,
-  demos: [] as { freed: boolean }[],
+  demos: [] as FakeDemo[],
 }));
 
 vi.mock("../pkg/fornborg_wasm.js", () => ({
@@ -181,6 +181,36 @@ describe("worker", () => {
     await quiet();
     expect(wasm.demos.map((d) => d.freed)).toEqual([true, false]);
     expect(posted.slice(count).every((m) => m.id === 2)).toBe(true);
+  });
+
+  it("runs a paced session to its end once its speed is set to unpaced", async () => {
+    // 3 simulated seconds: at speed 1 the run would outlast the wait below.
+    await send({ kind: "open", id: 1, config: config(1) });
+    await send({ kind: "speed", id: 1, speed: 0 });
+    await vi.waitFor(() => expect(posted.at(-1)?.kind).toBe("end"), { timeout: 1000 });
+
+    expect(posted.at(-1)).toMatchObject({ id: 1, kind: "end", state: "done", simS: 3 });
+  });
+
+  it("paces an unpaced session from where it is once its speed is set", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(0) });
+    await vi.waitFor(() => expect(wasm.demos[0].steps).toBeGreaterThan(1000));
+    await send({ kind: "speed", id: 1, speed: 1 });
+    const at = wasm.demos[0].steps;
+
+    await quiet();
+    // At real time, 60 ms is 6 steps; allow for timer slack, not a catch-up to the wall clock.
+    expect(wasm.demos[0].steps - at).toBeLessThan(30);
+  });
+
+  it("ignores a speed change for a session that is no longer open", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 2, config: config(1) });
+    await send({ kind: "speed", id: 1, speed: 0 });
+
+    await quiet();
+    expect(wasm.demos[0].steps).toBeLessThan(30);
   });
 
   it("ignores a close for a session that is no longer open", async () => {
