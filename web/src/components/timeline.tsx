@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { JsEvent } from "../messages";
-import { draw } from "./timeline-draw";
+import { draw, HEIGHT } from "./timeline-draw";
 
 /// The burst timeline of a session. `now`: simulated time, seconds.
 export function Timeline({ events, now }: { events: JsEvent[]; now: number }) {
@@ -8,5 +8,5 @@ export function Timeline({ events, now }: { events: JsEvent[]; now: number }) {
   useEffect(() => {
     if (svg.current) draw(svg.current, events, now);
   }, [events, now]);
-  return <svg ref={svg} class="timeline" width="100%" height="140" font-size="12" />;
+  return <svg ref={svg} class="timeline" width="100%" height={HEIGHT} font-size="12" />;
 }

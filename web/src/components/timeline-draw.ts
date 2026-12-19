@@ -10,15 +10,15 @@ const STEP_S = 0.01;
 /// The axis shows at least this much, and grows once the session is longer.
 const MIN_SPAN_S = 5;
 
-const LANE_Y = [16, 70];
+const LANE_Y = [16, 82];
 const LANE_H = 26;
 /// The busy strip sits this far above its lane.
 const BUSY_GAP = 2;
 const BUSY_H = 4;
 const LEFT = 24;
 const RIGHT = 10;
-const AXIS_Y = 122;
-const HEIGHT = 140;
+const AXIS_Y = 134;
+export const HEIGHT = 152;
 
 /// The CSS class of a burst's bar; `style.css` colours it.
 const kind = (tx: Tx) => {
