@@ -1,7 +1,7 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { canvasHeight, cellAt, DB_RANGE, draw, drawOverlay, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
-import { drawConstellation } from "../components/constellation-draw";
+import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, drawTrace, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import { drawConstellation, drawConstellationHover, extent } from "../components/constellation-draw";
 import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, textBytes, type Trace, tracedBits } from "../components/trace";
 import * as engine from "../engine";
 import type { BurstData, BurstMeta, LevelInfo, Role } from "../messages";
@@ -108,8 +108,6 @@ export function Ofdm() {
   const max = maxNcw(mode.value, level.value) ?? ncw.value;
   const b = data.value;
   const traced = useMemo(() => (b && trace.value ? cellsOf(b, tracedBits(b.meta, trace.value)) : []), [b, trace.value]);
-  const h = hover.value;
-  const hoverCell = b && h ? h.symbol * b.meta.numCarriers + h.carrier : undefined;
 
   return (
     <>
@@ -185,7 +183,7 @@ export function Ofdm() {
         </div>
       </div>
       <figure class="card burst">
-        <Inspect data={b} at={hover.value} layer={layer.value} showLeader={showLeader.value} />
+        <Inspect data={b} at={hover} layer={layer.value} showLeader={showLeader.value} />
         {b ? (
           <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} traced={traced} />
         ) : (
@@ -205,7 +203,7 @@ export function Ofdm() {
       {b ? (
         <div class="burst-detail">
           <TracePicker data={b} trace={trace} />
-          <Constellation data={b} traced={traced} hover={hoverCell} />
+          <Constellation data={b} traced={traced} hover={hover} />
         </div>
       ) : null}
       <Explainer />
@@ -230,9 +228,9 @@ function traceFits(trace: Trace | undefined, m: BurstMeta): boolean {
   return trace.codeword < m.payload.codewords && (trace.kind === "codeword" || trace.byte < m.payload.infoBits / 8);
 }
 
-/// A count that goes up on a resize of `el` and on a change of colour scheme, for a
-/// drawing that reads its size and its colours to redraw on.
-function useRedraw(el: { current: Element | null }): number {
+/// The canvas palette, read again on a resize of `el` and on a change of colour
+/// scheme, so a drawing that depends on it redraws on both.
+function usePalette(el: { current: Element | null }) {
   const scheme = useSignal(0);
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: light)");
@@ -245,12 +243,13 @@ function useRedraw(el: { current: Element | null }): number {
       resize.disconnect();
     };
   }, []);
-  return scheme.value;
+  return useMemo(readPalette, [scheme.value]);
 }
 
-/// The canvas grid and its overlay of the hovered and traced cells. Redraws on a new
-/// burst, a new layer, a resize and a change of colour scheme, whose colours it reads
-/// from `style.css`.
+/// The canvas grid, with the traced cells and the hovered cell each on a canvas of
+/// their own above it, so a move of the pointer redraws only its outline. Redraws on
+/// a new burst, a new layer, a resize and a change of colour scheme, whose colours it
+/// reads from `style.css`.
 function Grid({
   data,
   layer,
@@ -265,19 +264,21 @@ function Grid({
   traced: number[];
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const traceLayer = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
-  const redraw = useRedraw(canvas);
+  const pal = usePalette(canvas);
 
   useEffect(() => {
-    if (!canvas.current) return;
-    draw(canvas.current, data, layer, showLeader, readPalette(canvas.current, data.meta.roles));
-  }, [data, layer, showLeader, redraw]);
+    if (canvas.current) draw(canvas.current, data, layer, showLeader, pal);
+  }, [data, layer, showLeader, pal]);
 
   useEffect(() => {
-    if (!overlay.current) return;
-    const pal = readPalette(overlay.current, data.meta.roles);
-    drawOverlay(overlay.current, data.meta, showLeader, pal, hover.value, traced);
-  }, [data, showLeader, hover.value, traced, redraw]);
+    if (traceLayer.current) drawTrace(traceLayer.current, data.meta, showLeader, pal, traced);
+  }, [data, showLeader, traced, pal]);
+
+  useEffect(() => {
+    if (overlay.current) drawHover(overlay.current, data.meta, showLeader, pal, hover.value);
+  }, [data, showLeader, hover.value, pal]);
 
   const move = (e: MouseEvent) => {
     const el = e.currentTarget as HTMLCanvasElement;
@@ -294,6 +295,7 @@ function Grid({
   return (
     <div class="burst-grid" style={{ height: `${canvasHeight(data.meta, showLeader)}px` }}>
       <canvas ref={canvas} aria-label="Burst grid: subcarriers across, OFDM symbols down" />
+      <canvas ref={traceLayer} class="burst-layer" />
       <canvas ref={overlay} class="burst-overlay" onMouseMove={move} onMouseLeave={() => (hover.value = undefined)} />
     </div>
   );
@@ -302,8 +304,9 @@ function Grid({
 /// The measured values of the cell under the pointer; in the spectrogram, also the
 /// level of the pixel there. A header or payload cell also shows the point it sends,
 /// the point read back, and where each of its bits comes from.
-function Inspect({ data, at, layer, showLeader }: { data: BurstData | undefined; at: Cell | undefined; layer: Layer; showLeader: boolean }) {
+function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | undefined; at: Signal<Cell | undefined>; layer: Layer; showLeader: boolean }) {
   const byCell = useMemo(() => data && bitsByCell(data), [data]);
+  const at = hover.value;
   if (!data || !at || !byCell) return <div class="inspect">Point at a cell to inspect it.</div>;
   const m = data.meta;
   const i = at.symbol * m.numCarriers + at.carrier;
@@ -333,7 +336,10 @@ function Inspect({ data, at, layer, showLeader }: { data: BurstData | undefined;
 }
 
 /// `v` to 3 decimals with its sign; a value that rounds to zero reads +0.000.
-const signed = (v: number) => `${v <= -0.0005 ? "−" : "+"}${Math.abs(v).toFixed(3)}`;
+const signed = (v: number) => {
+  const s = Math.abs(v).toFixed(3);
+  return `${v < 0 && Number(s) !== 0 ? "−" : "+"}${s}`;
+};
 const point = (xy: Float32Array, cell: number) => `I ${signed(xy[2 * cell])}, Q ${signed(xy[2 * cell + 1])}`;
 
 /// The point a header or payload cell sends and each of its bits: which codeword's
@@ -385,6 +391,7 @@ function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | u
     pick(el.dataset.byte === undefined ? { kind: "codeword", codeword } : { kind: "byte", codeword, byte: Number(el.dataset.byte) });
   };
   const text = textBytes(m);
+  const all = useMemo(() => Array.from({ length: m.payload.codewords }, (_, j) => codewordBytes(data, j)), [data]);
   return (
     <section class="card trace">
       <h2>Trace</h2>
@@ -398,8 +405,7 @@ function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | u
         </button>
       </p>
       <div class="codewords" onClick={click}>
-        {Array.from({ length: m.payload.codewords }, (_, j) => {
-          const bytes = codewordBytes(data, j);
+        {all.map((bytes, j) => {
           const on = (b?: number) => t?.kind !== "header" && t?.codeword === j && (b === undefined ? t.kind === "codeword" : t.kind === "byte" && t.byte === b);
           return (
             <p key={j}>
@@ -490,25 +496,35 @@ function PointBits({ bits, bps, mark }: { bits: number; bps: number; mark: numbe
 }
 
 /// Every payload cell's point read back from the clean audio, over the points the level
-/// sends. Redraws on a new burst, trace or hovered cell, a resize and a change of colour scheme.
-function Constellation({ data, traced, hover }: { data: BurstData; traced: number[]; hover: number | undefined }) {
+/// sends, with the hovered cell's ring on a canvas of its own. Redraws on a new burst
+/// or trace, a resize and a change of colour scheme.
+function Constellation({ data, traced, hover }: { data: BurstData; traced: number[]; hover: Signal<Cell | undefined> }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const redraw = useRedraw(canvas);
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const pal = usePalette(canvas);
   const payloadRole = data.meta.roles.indexOf("payload");
   const cells = useMemo(() => {
     const out: number[] = [];
     data.roles.forEach((r, i) => r === payloadRole && out.push(i));
     return out;
   }, [data]);
+  const e = useMemo(() => extent([data.ideal, data.equalised], cells), [data, cells]);
   const marked = useMemo(() => traced.filter((c) => data.roles[c] === payloadRole), [data, traced]);
-  const shown = hover !== undefined && data.roles[hover] === payloadRole ? hover : undefined;
+  const h = hover.value;
+  const cell = h && h.symbol * data.meta.numCarriers + h.carrier;
+  const shown = cell !== undefined && data.roles[cell] === payloadRole ? cell : undefined;
   useEffect(() => {
-    if (!canvas.current) return;
-    drawConstellation(canvas.current, data, cells, marked, shown, readPalette(canvas.current, data.meta.roles));
-  }, [data, cells, marked, shown, redraw]);
+    if (canvas.current) drawConstellation(canvas.current, data, cells, marked, e, pal);
+  }, [data, cells, marked, e, pal]);
+  useEffect(() => {
+    if (overlay.current) drawConstellationHover(overlay.current, data, shown, e, pal);
+  }, [data, shown, e, pal]);
   return (
     <figure class="card constellation">
-      <canvas ref={canvas} aria-label="Constellation: received payload points over the ideal grid" />
+      <div class="constellation-plot">
+        <canvas ref={canvas} aria-label="Constellation: received payload points over the ideal grid" />
+        <canvas ref={overlay} class="burst-layer" />
+      </div>
       <figcaption>
         {data.meta.levelName}: each payload cell's point as a receiver reads it back from this clean burst (dots), over
         the points the level sends (crosses). I across, Q up. Traced cells are drawn larger and outlined; the cell

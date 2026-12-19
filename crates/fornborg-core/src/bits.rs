@@ -9,6 +9,8 @@
 //! `the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample` in
 //! `anatomy.rs` fails as soon as the copy drifts from vardeFM.
 
+use std::sync::OnceLock;
+
 use vardefm_fec::{bytes_to_bits, crc, permutation, scramble_bits, Ldpc};
 use vardefm_modem::{CW_BITS, HDR_CODE_BITS, HDR_INFO_BITS, LEVELS};
 
@@ -19,23 +21,26 @@ const SEED_HDR_SCRAMBLE: u32 = 0x5c4a_ffff;
 const SEED_INTERLEAVE: u32 = 0x17e4_0001;
 const SEED_HDR_INTERLEAVE: u32 = 0x17e4_0002;
 
-/// The LDPC codes of the header and of every level. They depend on no mode. Building
-/// them takes about as long as building a `Modem`.
-#[derive(Clone)]
-pub struct Codes {
+/// The LDPC codes of the header and of every level. They depend on no mode.
+struct Codes {
     header: Ldpc,
     /// By level; levels of the same `k` share one code.
     levels: Vec<Ldpc>,
 }
 
-impl Default for Codes {
-    fn default() -> Self {
-        Self::new()
-    }
+/// Builds the codes unless they are built already, which takes about as long as
+/// building a `Modem`. They are built once and kept for the life of the program.
+pub fn prepare() {
+    built();
+}
+
+fn built() -> &'static Codes {
+    static CODES: OnceLock<Codes> = OnceLock::new();
+    CODES.get_or_init(Codes::new)
 }
 
 impl Codes {
-    pub fn new() -> Self {
+    fn new() -> Self {
         let mut levels: Vec<Ldpc> = Vec::with_capacity(LEVELS.len());
         for l in &LEVELS {
             let code = match levels.iter().find(|c| c.k == l.k) {
@@ -85,7 +90,8 @@ pub struct Coded {
 }
 
 /// The header's coded bits, from its 12 packed bytes.
-pub fn header(codes: &Codes, packed: &[u8; 12]) -> Coded {
+pub fn header(packed: &[u8; 12]) -> Coded {
+    let codes = built();
     let data = bytes_to_bits(packed);
     let scramble = scramble_bits(SEED_HDR_SCRAMBLE, HDR_INFO_BITS);
     let info: Vec<u8> = data.iter().zip(&scramble).map(|(d, s)| d ^ s).collect();
@@ -102,8 +108,8 @@ pub fn header(codes: &Codes, packed: &[u8; 12]) -> Coded {
 /// The payload's coded bits at `level` (below `LEVELS.len()`), from its codewords' data
 /// bytes, `Modem::payload_bytes(level)` each. Each codeword's CRC-32 follows its data.
 /// The interleaver spans every codeword of the burst.
-pub fn payload(codes: &Codes, level: u8, payload: &[Vec<u8>]) -> Coded {
-    let code = &codes.levels[usize::from(level)];
+pub fn payload(level: u8, payload: &[Vec<u8>]) -> Coded {
+    let code = &built().levels[usize::from(level)];
     let mut out = Coded {
         n: CW_BITS,
         k: code.k,
@@ -145,12 +151,11 @@ mod tests {
 
     #[test]
     fn every_codeword_is_its_scrambled_data_then_parity_and_lands_on_its_own_slots() {
-        let codes = Codes::new();
         for level in 0..LEVELS.len() as u8 {
             let size = LEVELS[usize::from(level)].k / 8 - 4;
             let cws: Vec<Vec<u8>> =
                 (0..3u8).map(|j| (0..size).map(|i| (i as u8).wrapping_mul(7) ^ j).collect()).collect();
-            let c = payload(&codes, level, &cws);
+            let c = payload(level, &cws);
             assert_eq!((c.n, c.k), (CW_BITS, LEVELS[usize::from(level)].k));
             assert_eq!((c.data.len(), c.scramble.len(), c.coded.len()), (3 * c.k, 3 * c.k, 3 * c.n));
             for (j, cw) in cws.iter().enumerate() {
@@ -170,7 +175,7 @@ mod tests {
     #[test]
     fn the_header_is_96_information_bits_coded_to_400() {
         let packed: [u8; 12] = std::array::from_fn(|i| i as u8 * 17);
-        let c = header(&Codes::new(), &packed);
+        let c = header(&packed);
         assert_eq!((c.n, c.k, c.coded.len(), c.slot.len()), (400, 96, 400, 400));
         assert_eq!(c.data, bytes_to_bits(&packed));
         assert!((0..96).all(|i| c.coded[i] == c.data[i] ^ c.scramble[i]));

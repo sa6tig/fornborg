@@ -14,9 +14,7 @@ use rustfft::{Fft, FftPlanner};
 use vardefm_dsp::{Modulation, Ofdm};
 use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, LEVELS};
 
-use std::rc::Rc;
-
-use crate::bits::{self, place, Coded, Codes, Place};
+use crate::bits::{self, place, Coded, Place};
 use crate::pair::TXDELAY_S;
 
 /// What a cell carries. The discriminants are what the page reads.
@@ -176,41 +174,33 @@ pub struct BurstAnatomy {
 #[derive(Clone, Debug)]
 pub struct Part {
     pub coded: Coded,
-    /// Bits per point: 1 in the header, the level's in the payload.
-    pub bits_per_point: usize,
+    /// BPSK in the header, the level's modulation in the payload.
+    pub modulation: Modulation,
     /// The place of each coded bit, in the order of `coded.coded`.
     pub places: Vec<Place>,
 }
 
+impl Part {
+    pub fn bits_per_point(&self) -> usize {
+        self.modulation.bits_per_symbol()
+    }
+}
+
 /// The modem of one mode, ready to build bursts. Building it constructs the modem's
-/// LDPC codes, and unless given them the copy's in [`bits`], which takes a while;
-/// keep it for every burst of the mode.
+/// LDPC codes, and for the first mode built also the copy's in [`bits`], which
+/// takes a while; keep it for every burst of the mode.
 pub struct Anatomy {
     modem: Modem,
-    /// The copy's codes depend on no mode, so the modes can share one set.
-    codes: Rc<Codes>,
     fft: std::sync::Arc<dyn Fft<f32>>,
 }
 
 impl Anatomy {
     pub fn new(mode: &str) -> Result<Self, AnatomyError> {
-        Self::build(mode, || Rc::new(Codes::new()))
-    }
-
-    /// As [`Anatomy::new`], with the copy's codes taken from `codes` rather than built.
-    pub fn with_codes(mode: &str, codes: Rc<Codes>) -> Result<Self, AnatomyError> {
-        Self::build(mode, || codes)
-    }
-
-    fn build(mode: &str, codes: impl FnOnce() -> Rc<Codes>) -> Result<Self, AnatomyError> {
         let params = OfdmParams::by_name(mode).ok_or_else(|| AnatomyError::UnknownMode(mode.into()))?;
         let fft = FftPlanner::new().plan_fft_forward(params.nfft);
-        Ok(Self { modem: Modem::new(params, TXDELAY_S), codes: codes(), fft })
-    }
-
-    /// The copy's codes, to share with another mode's anatomy.
-    pub fn codes(&self) -> Rc<Codes> {
-        Rc::clone(&self.codes)
+        // Now rather than in the first burst, so the cost counts as building the modem.
+        bits::prepare();
+        Ok(Self { modem: Modem::new(params, TXDELAY_S), fft })
     }
 
     pub fn params(&self) -> &OfdmParams {
@@ -251,16 +241,15 @@ impl Anatomy {
         }
         let ofdm = &self.modem.ofdm;
         let first = layout.leader + 2;
-        let part = |coded: Coded, first_symbol: usize, bps: usize| Part {
-            places: coded.slot.iter().map(|&s| place(first_symbol, &ofdm.data_idx, bps, s)).collect(),
-            coded,
-            bits_per_point: bps,
+        let part = |coded: Coded, first_symbol: usize, modulation: Modulation| {
+            let bps = modulation.bits_per_symbol();
+            let places = coded.slot.iter().map(|&s| place(first_symbol, &ofdm.data_idx, bps, s)).collect();
+            Part { coded, modulation, places }
         };
-        let header = part(bits::header(&self.codes, &burst.header.pack()), first, 1);
-        let m = LEVELS[usize::from(level)].modulation;
-        let payload =
-            part(bits::payload(&self.codes, level, &burst.payload), first + layout.header, m.bits_per_symbol());
-        let (cell_bits, ideal) = points(ofdm, &layout, &[(&header, Modulation::Bpsk), (&payload, m)]);
+        let header = part(bits::header(&burst.header.pack()), first, Modulation::Bpsk);
+        let modulation = LEVELS[usize::from(level)].modulation;
+        let payload = part(bits::payload(level, &burst.payload), first + layout.header, modulation);
+        let (cell_bits, ideal) = points(ofdm, &layout, &[&header, &payload]);
         let equalised = self.equalised(&audio, &layout).ok_or(AnatomyError::Unreadable)?;
         Ok(BurstAnatomy {
             level,
@@ -355,13 +344,13 @@ fn payload_burst(level: u8, ncw: u8) -> Burst {
 
 /// Every cell's sent bits and ideal point, from the places of `parts`' coded bits,
 /// each part mapped with its modulation. Cells of no part send 0 and NaN.
-fn points(ofdm: &Ofdm, layout: &Layout, parts: &[(&Part, Modulation)]) -> (Vec<u8>, Vec<Complex32>) {
+fn points(ofdm: &Ofdm, layout: &Layout, parts: &[&Part]) -> (Vec<u8>, Vec<Complex32>) {
     let nc = ofdm.p.num_carriers;
     let cells = layout.symbols() * nc;
     let mut cell_bits = vec![0u8; cells];
     let mut ideal = vec![Complex32::new(f32::NAN, f32::NAN); cells];
-    for (part, m) in parts {
-        let bps = part.bits_per_point;
+    for part in parts {
+        let bps = part.bits_per_point();
         for (&b, at) in part.coded.coded.iter().zip(&part.places) {
             cell_bits[at.symbol * nc + at.carrier] |= b << (bps - 1 - at.bit);
         }
@@ -369,7 +358,7 @@ fn points(ofdm: &Ofdm, layout: &Layout, parts: &[(&Part, Modulation)]) -> (Vec<u
         for at in part.places.iter().filter(|at| at.bit == 0) {
             let cell = at.symbol * nc + at.carrier;
             bits.iter_mut().enumerate().for_each(|(i, b)| *b = (cell_bits[cell] >> (bps - 1 - i)) & 1);
-            ideal[cell] = m.map(&bits);
+            ideal[cell] = part.modulation.map(&bits);
         }
     }
     (cell_bits, ideal)
@@ -599,7 +588,7 @@ mod tests {
         for level in [0u8, 3, 6] {
             let b = anatomy.burst(level, 2).unwrap();
             let p = &b.payload;
-            let (k, n, bps) = (p.coded.k, p.coded.n, p.bits_per_point);
+            let (k, n, bps) = (p.coded.k, p.coded.n, p.bits_per_point());
             let size = Modem::payload_bytes(level);
             assert_eq!(k, 8 * (size + 4));
             // Byte 5 of codeword 1 is the text's byte `size + 5`.
@@ -626,7 +615,7 @@ mod tests {
             let nc = anatomy.params().num_carriers;
             let b = anatomy.burst(5, 3).unwrap();
             for (part, role) in [(&b.header, Role::Header), (&b.payload, Role::Payload)] {
-                let bps = part.bits_per_point;
+                let bps = part.bits_per_point();
                 let mut seen = vec![0u8; b.roles.len()];
                 for at in &part.places {
                     let cell = at.symbol * nc + at.carrier;
