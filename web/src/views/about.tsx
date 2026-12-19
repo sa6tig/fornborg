@@ -5,6 +5,9 @@ export function About() {
   return (
     <div class="about">
       <p>
+        <strong>FORNBORG:</strong> a hill with steep sides and limited access, used as a refuge
+      </p>
+      <p>
         fornborg runs vardeFM in the browser. Two stations, A and B, run in a Web Worker over
         vardeFM's simulated FM channel, compiled to WebAssembly. The page draws each burst and plays
         the channel as sound.
