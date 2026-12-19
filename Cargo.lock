@@ -339,7 +339,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 [[package]]
 name = "vardefm-dsp"
 version = "0.3.3"
-source = "git+https://github.com/notepid/vardeFM?rev=747c3191bab653b43bbe33da90ffc4441c74560f#747c3191bab653b43bbe33da90ffc4441c74560f"
+source = "git+https://github.com/notepid/vardeFM?rev=8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb#8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -348,7 +348,7 @@ dependencies = [
 [[package]]
 name = "vardefm-engine"
 version = "0.3.3"
-source = "git+https://github.com/notepid/vardeFM?rev=747c3191bab653b43bbe33da90ffc4441c74560f#747c3191bab653b43bbe33da90ffc4441c74560f"
+source = "git+https://github.com/notepid/vardeFM?rev=8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb#8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb"
 dependencies = [
  "vardefm-dsp",
  "vardefm-link",
@@ -358,7 +358,7 @@ dependencies = [
 [[package]]
 name = "vardefm-fec"
 version = "0.3.3"
-source = "git+https://github.com/notepid/vardeFM?rev=747c3191bab653b43bbe33da90ffc4441c74560f#747c3191bab653b43bbe33da90ffc4441c74560f"
+source = "git+https://github.com/notepid/vardeFM?rev=8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb#8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb"
 dependencies = [
  "vardefm-dsp",
 ]
@@ -366,7 +366,7 @@ dependencies = [
 [[package]]
 name = "vardefm-link"
 version = "0.3.3"
-source = "git+https://github.com/notepid/vardeFM?rev=747c3191bab653b43bbe33da90ffc4441c74560f#747c3191bab653b43bbe33da90ffc4441c74560f"
+source = "git+https://github.com/notepid/vardeFM?rev=8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb#8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb"
 dependencies = [
  "vardefm-dsp",
  "vardefm-modem",
@@ -375,7 +375,7 @@ dependencies = [
 [[package]]
 name = "vardefm-modem"
 version = "0.3.3"
-source = "git+https://github.com/notepid/vardeFM?rev=747c3191bab653b43bbe33da90ffc4441c74560f#747c3191bab653b43bbe33da90ffc4441c74560f"
+source = "git+https://github.com/notepid/vardeFM?rev=8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb#8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb"
 dependencies = [
  "vardefm-dsp",
  "vardefm-fec",
@@ -384,7 +384,7 @@ dependencies = [
 [[package]]
 name = "vardefm-sim"
 version = "0.3.3"
-source = "git+https://github.com/notepid/vardeFM?rev=747c3191bab653b43bbe33da90ffc4441c74560f#747c3191bab653b43bbe33da90ffc4441c74560f"
+source = "git+https://github.com/notepid/vardeFM?rev=8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb#8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb"
 dependencies = [
  "num-complex",
  "rand",

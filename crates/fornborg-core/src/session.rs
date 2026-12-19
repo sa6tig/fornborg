@@ -1,6 +1,6 @@
 //! A pair of stations that takes host input from outside, optionally driven by a scenario.
 
-use crate::pair::{Event, Pair, PairConfig, UnknownMode};
+use crate::pair::{ConfigError, Event, Pair, PairConfig};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -40,7 +40,7 @@ pub struct Session {
 impl Session {
     /// Builds the modem, which takes a while. Without a scenario the session runs until
     /// dropped, driven only by [`Session::host_line`] and [`Session::host_data`].
-    pub fn new(cfg: &PairConfig, mut scenario: Option<Box<dyn Scenario>>) -> Result<Self, UnknownMode> {
+    pub fn new(cfg: &PairConfig, mut scenario: Option<Box<dyn Scenario>>) -> Result<Self, ConfigError> {
         let mut pair = Pair::new(cfg)?;
         if let Some(s) = &mut scenario {
             s.start(&mut pair);

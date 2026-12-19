@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{max_doppler_hz, Detector, Event, Fading, PairConfig, Session, State, CHANNELS};
+use fornborg_core::{Detector, Event, Fading, PairConfig, Session, State, CHANNELS};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -98,20 +98,7 @@ fn build(
     detector: &str,
     scenario: Option<&str>,
 ) -> Result<Session, String> {
-    if !cnr_db.is_finite() {
-        return Err("CNR must be a finite number of dB".into());
-    }
-    let fading = match fading {
-        Some(spec) => {
-            let f: Fading = spec.parse()?;
-            // An unknown mode has no limit here; `Session::new` refuses it below.
-            if let Some(max) = max_doppler_hz(mode).filter(|max| f.doppler_hz >= *max) {
-                return Err(format!("fading Doppler {} Hz: must be below {max} Hz", f.doppler_hz));
-            }
-            Some(f)
-        }
-        None => None,
-    };
+    let fading = fading.map(str::parse::<Fading>).transpose()?;
     let detector: Detector = detector.parse()?;
     let scenario = match scenario {
         Some(name) => Some(fornborg_core::scenario(name).ok_or_else(|| format!("unknown scenario {name:?}"))?),
@@ -233,12 +220,16 @@ mod tests {
         assert!(!tx.is_empty());
         // At the default 20 dB every burst decodes, so each one is received once, by the other station.
         assert_eq!(tx.len(), rx.len());
+        // The receiver returns a burst up to ncp/2 (64 samples in narrow) before its last
+        // sample, and an rx is stamped at the start of the step that found it.
+        let early_s = (fornborg_core::STEP + 64) as f64 / 48_000.0;
         for (t, r) in tx.iter().zip(&rx) {
             assert_eq!(t["burst"], r["burst"]);
             assert_eq!(t["ncw"], r["ncw"]);
             assert_ne!(t["station"], r["station"]);
             assert_eq!(r["ok"], r["ncw"]);
-            assert!(r["t"].as_f64() >= Some(t["t"].as_f64().unwrap() + t["seconds"].as_f64().unwrap()));
+            let tx_end = t["t"].as_f64().unwrap() + t["seconds"].as_f64().unwrap();
+            assert!(r["t"].as_f64().unwrap() >= tx_end - early_s);
         }
         assert!(events.iter().all(|e| e["text"].as_str().is_some_and(|s| !s.is_empty())));
     }

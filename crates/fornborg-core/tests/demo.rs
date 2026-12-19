@@ -1,6 +1,8 @@
 mod common;
 
-use fornborg_core::{Clean, Detector, Event, PairConfig, Session, State, UnknownMode, A, B, CHANNELS, KEYUP_S, STEP};
+use fornborg_core::{
+    Clean, ConfigError, Detector, Event, Fading, PairConfig, Session, State, A, B, CHANNELS, KEYUP_S, STEP,
+};
 use vardefm_engine::HostOut;
 
 fn clean(cfg: &PairConfig) -> Session {
@@ -93,7 +95,14 @@ fn the_largest_seed_runs() {
 #[test]
 fn unknown_mode_is_an_error() {
     let cfg = PairConfig { mode: "bogus".into(), ..PairConfig::default() };
-    assert_eq!(Session::new(&cfg, None).err(), Some(UnknownMode("bogus".into())));
+    assert_eq!(Session::new(&cfg, None).err(), Some(ConfigError::UnknownMode("bogus".into())));
+}
+
+#[test]
+fn a_doppler_at_half_the_sample_rate_is_an_error_not_a_panic() {
+    let fading = Some(Fading { doppler_hz: 24000.0, k_factor: 0.0 });
+    let cfg = PairConfig { fading, ..PairConfig::default() };
+    assert!(matches!(Session::new(&cfg, None).err(), Some(ConfigError::Channel(_))));
 }
 
 /// The modem's sample rate, Hz.
