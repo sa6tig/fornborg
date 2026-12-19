@@ -8,7 +8,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 
 | Path | Role |
 |---|---|
-| `crates/fornborg-core` | Station pair, `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
+| `crates/fornborg-core` | Station pair, `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it; `bits.rs` is a stopgap copy of vardeFM's private burst bit layout, guarded by the sample-exact test `the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample` in `anatomy.rs`, which must pass at every repin. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
 | `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. |
 | `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. |
 
@@ -24,7 +24,7 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 ## vardeFM dependency
 
 - `main` pins vardeFM to a commit on vardeFM's `master`. A branch may pin a vardeFM PR head while that PR is open; it merges only after repinning to `master`.
-- All five `vardefm-*` entries in `Cargo.toml` carry the same rev. Bump them together, never one alone.
+- All six `vardefm-*` entries in `Cargo.toml` carry the same rev. Bump them together, never one alone.
 - For local work against `../vardeFM`, uncomment the `[patch]` recipe in `Cargo.toml` and never commit it. Check which branch the local checkout is on before relying on it.
 - vardeFM's own tests and CI are not fornborg's concern. A vardeFM bug found here becomes an issue on vardeFM, drafted for the owner.
 
@@ -87,7 +87,7 @@ CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass 
 - The worker protocol is tested with vitest in Node, in `web/src/worker.test.ts` and `web/src/engine.test.ts`, with the wasm module and the `Worker` replaced by fakes. A change to `worker.ts` or `engine.ts` keeps them passing and adds a case for a new path.
 - Preact function components with `@preact/signals` for state. No other UI library, no CSS framework.
 - Drawings (SVG, canvas) stay imperative: a component owns the element and redraws it in an effect.
-- One stylesheet, `web/src/style.css`. Colours, type sizes and spacing come from its custom properties (Solarized, dark first, light when the OS asks); only one-off layout sizes, such as a max width or a swatch, stay literal. No colour literals in components or drawings: SVG elements get classes that the stylesheet colours. A canvas cannot use classes, so a canvas drawing reads its colours, colour-map stops included, from custom properties with `getComputedStyle`, and redraws when the colour scheme changes (`web/src/components/burst-draw.ts`).
+- One stylesheet, `web/src/style.css`. Colours, type sizes and spacing come from its custom properties (Solarized, dark first, light when the OS asks); only one-off layout sizes, such as a max width or a swatch, stay literal. No colour literals in components or drawings: SVG elements get classes that the stylesheet colours. A canvas cannot use classes, so a canvas drawing reads its colours, colour-map stops included, from custom properties with `getComputedStyle`, and redraws when the colour scheme changes (`readPalette` in `web/src/components/burst-draw.ts`). A missing or unreadable property is logged once and the canvas draws nothing, rather than drawing in a stale colour.
 - Failure marks never rely on hue alone: a lost burst is also hatched and outlined, solid or dashed.
 - One view per hash route, registered in `web/src/app.tsx`. Views open sessions and ask for bursts only through `web/src/engine.ts`, and close sessions on unmount.
 

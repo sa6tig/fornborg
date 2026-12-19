@@ -103,6 +103,24 @@ class FakeBurst {
   stft_db(): Float32Array {
     return new Float32Array(3);
   }
+  cell_bits(): Uint8Array {
+    return new Uint8Array(this.ncw * 2).fill(1);
+  }
+  ideal(): Float32Array {
+    return new Float32Array(this.ncw * 4).fill(-1);
+  }
+  equalised(): Float32Array {
+    return new Float32Array(this.ncw * 4).fill(-0.9);
+  }
+  data_bits(): Uint8Array {
+    return new Uint8Array(5);
+  }
+  scramble_bits(): Uint8Array {
+    return new Uint8Array(5).fill(1);
+  }
+  bit_cells(): Uint32Array {
+    return new Uint32Array(7).map((_, i) => i * 8);
+  }
   free() {
     this.freed = true;
   }
@@ -509,8 +527,15 @@ describe("worker", () => {
     expect(reply.burst.roles).toEqual(new Uint8Array(4).fill(6));
     expect(reply.burst.magnitudeDb.length).toBe(4);
     expect(reply.burst.stftDb.length).toBe(3);
-    const { roles, magnitudeDb, stftDb } = reply.burst;
-    expect(transfers[0]).toEqual([roles.buffer, magnitudeDb.buffer, stftDb.buffer]);
+    expect(reply.burst.cellBits).toEqual(new Uint8Array(4).fill(1));
+    expect(reply.burst.ideal).toEqual(new Float32Array(8).fill(-1));
+    expect(reply.burst.equalised).toEqual(new Float32Array(8).fill(-0.9));
+    expect(reply.burst.dataBits).toEqual(new Uint8Array(5));
+    expect(reply.burst.scrambleBits).toEqual(new Uint8Array(5).fill(1));
+    expect(reply.burst.bitCells).toEqual(new Uint32Array([0, 8, 16, 24, 32, 40, 48]));
+    const b = reply.burst;
+    const arrays = [b.roles, b.magnitudeDb, b.stftDb, b.cellBits, b.ideal, b.equalised, b.dataBits, b.scrambleBits, b.bitCells];
+    expect(transfers[0]).toEqual(arrays.map((a) => a.buffer));
     expect(wasm.bursts[0].freed).toBe(true);
     expect(wasm.sessions).toEqual([]);
   });

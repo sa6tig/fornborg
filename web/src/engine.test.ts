@@ -242,6 +242,17 @@ describe("engine", () => {
     expect(await asked).toEqual(data(3));
   });
 
+  it("passes a burst's typed arrays on as they came", async () => {
+    const asked = engine.burst(request);
+    const bitCells = new Uint32Array([8, 17]);
+    const ideal = new Float32Array([1, 0, NaN, NaN]);
+    workers[0].reply({ id: 1, kind: "burst", burst: { ...data(3), bitCells, ideal } });
+
+    const got = await asked;
+    expect(got.bitCells).toBe(bitCells);
+    expect(got.ideal).toBe(ideal);
+  });
+
   it("resolves each of two burst requests with its own reply, in any order", async () => {
     const first = engine.burst(request);
     const second = engine.burst({ ...request, ncw: 1 });

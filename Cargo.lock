@@ -27,6 +27,7 @@ dependencies = [
  "rustfft",
  "vardefm-dsp",
  "vardefm-engine",
+ "vardefm-fec",
  "vardefm-link",
  "vardefm-modem",
  "vardefm-sim",
