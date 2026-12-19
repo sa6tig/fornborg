@@ -1,14 +1,18 @@
 //! The clean scenario: A calls B, sends a fixed text and disconnects. The other
-//! scenarios run the same call under other conditions.
+//! scenarios run the same call under other conditions, or with another text.
 
 use crate::pair::{Event, Pair, PairConfig, A, B};
 use crate::session::{Scenario, State};
 use vardefm_engine::HostOut;
 
-/// Ends [`State::Done`] when both ends disconnected and B received exactly [`Clean::TEXT`];
-/// [`State::Failed`] when both ends disconnected with B short of it, A gave up
-/// before B ever connected, or [`Clean::CAP_S`] passed.
+/// Sends the text and has the cap it was made with ([`Clean::TEXT`] and [`Clean::CAP_S`]
+/// by default). Ends [`State::Done`] when both ends disconnected and B received exactly
+/// the text; [`State::Failed`] when both ends disconnected with B short of it, A gave up
+/// before B ever connected, or the cap passed.
 pub struct Clean {
+    text: Vec<u8>,
+    /// Simulated seconds.
+    cap_s: f64,
     /// B turns its listener on, so it answers A's connect.
     b_listens: bool,
     disconnected: [bool; 2],
@@ -20,16 +24,21 @@ pub struct Clean {
 
 impl Default for Clean {
     fn default() -> Self {
-        Self { b_listens: true, disconnected: [false; 2], b_connected: false, received: Vec::new() }
+        Self::with_text(Self::TEXT.to_vec(), Self::CAP_S)
     }
 }
 
 impl Clean {
+    /// The call with `text` to send and `cap_s` simulated seconds to finish in.
+    pub(crate) fn with_text(text: Vec<u8>, cap_s: f64) -> Self {
+        Self { text, cap_s, b_listens: true, disconnected: [false; 2], b_connected: false, received: Vec::new() }
+    }
+
     pub const TEXT: &[u8] = b"Fornborg demo. LA1AAA calling LA2BBB over a simulated FM channel. \
 This text travels as OFDM bursts, LDPC coded, with the link layer acknowledging every codeword \
 and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
 
-    /// A run that has not finished by then has failed.
+    /// A run of [`Clean::TEXT`] that has not finished by then, simulated seconds, has failed.
     pub const CAP_S: f64 = 120.0;
 
     /// The same call, with B never turning its listener on.
@@ -51,7 +60,7 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
             let Event::Host { station, out, .. } = e else { continue };
             match out {
                 HostOut::Line(l) if *station == A && l.starts_with("CONNECTED ") => {
-                    pair.host_data(A, Self::TEXT);
+                    pair.host_data(A, &self.text);
                     pair.host_line(A, "DISCONNECT");
                 }
                 HostOut::Line(l) if *station == B && l.starts_with("CONNECTED ") => self.b_connected = true,
@@ -61,12 +70,12 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
             }
         }
         if self.disconnected == [true; 2] {
-            if self.received == Self::TEXT {
+            if self.received == self.text {
                 State::Done
             } else {
                 State::Failed
             }
-        } else if (self.disconnected[A] && !self.b_connected) || pair.now() >= Self::CAP_S {
+        } else if (self.disconnected[A] && !self.b_connected) || pair.now() >= self.cap_s {
             State::Failed
         } else {
             State::Running

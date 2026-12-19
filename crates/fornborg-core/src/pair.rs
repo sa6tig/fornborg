@@ -76,6 +76,10 @@ pub const KEYUP_S: f32 = 0.05;
 /// Leader before each burst, seconds; must exceed `KEYUP_S` (sim-pair's default).
 const TXDELAY_S: f32 = 0.1;
 
+/// Characters of a host's data that its log line shows; a delivery can be a whole
+/// burst, several kilobytes.
+const DATA_CHARS: usize = 60;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// A station's host got a line or data.
@@ -93,7 +97,10 @@ impl std::fmt::Display for Event {
         match self {
             Event::Host { t, station, out: HostOut::Line(l) } => write!(f, "{t:8.2} s {} host  {l}", name(*station)),
             Event::Host { t, station, out: HostOut::Data(d) } => {
-                write!(f, "{t:8.2} s {} data  {:?}", name(*station), String::from_utf8_lossy(d))
+                let text = String::from_utf8_lossy(d);
+                let shown: String = text.chars().take(DATA_CHARS).collect();
+                let more = if shown.len() < text.len() { "…" } else { "" };
+                write!(f, "{t:8.2} s {} data  {} bytes {shown:?}{more}", name(*station), d.len())
             }
             Event::Tx { t, station, header: h, seconds } => write!(
                 f,
@@ -270,5 +277,26 @@ impl Pair {
         self.incoming[j].push((self.t, transmit(&channel, &tx.audio)));
         self.tx_count += 1;
         self.tx_end[i] = Some(self.t + tx.audio.len() as u64);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn data_line(d: &[u8]) -> String {
+        Event::Host { t: 1.0, station: B, out: HostOut::Data(d.to_vec()) }.to_string()
+    }
+
+    #[test]
+    fn a_data_line_shows_short_data_whole() {
+        assert_eq!(data_line(b"hi\n"), "    1.00 s B data  3 bytes \"hi\\n\"");
+    }
+
+    #[test]
+    fn a_data_line_cuts_long_data_and_marks_the_cut() {
+        let line = data_line(&[b'x'; 1000]);
+        assert!(line.starts_with("    1.00 s B data  1000 bytes \""), "{line}");
+        assert!(line.ends_with(&format!("{}\"…", "x".repeat(DATA_CHARS))), "{line}");
     }
 }

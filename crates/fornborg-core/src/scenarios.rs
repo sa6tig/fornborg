@@ -1,4 +1,4 @@
-//! The call of [`Clean`] under harder conditions.
+//! The call of [`Clean`] under harder conditions, or with more data.
 
 use crate::clean::Clean;
 use crate::pair::{Event, Pair, PairConfig};
@@ -116,6 +116,61 @@ impl Scenario for Faded {
 
     fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
         self.clean.follow(pair, events)
+    }
+}
+
+/// The clean call with [`Bulk::BYTES`] of text instead of a short one.
+pub struct Bulk(Clean);
+
+impl Bulk {
+    /// 2.6 bursts at the top level in the narrow mode (16 codewords of 242 bytes),
+    /// 1.8 at the top level in the wide mode, and 36 at level 0 in the narrow mode.
+    pub const BYTES: usize = 10 * 1024;
+    /// Narrow at 4 dB, all at level 0, took 474 s with seed 1.
+    pub const CAP_S: f64 = 1200.0;
+
+    /// Numbered lines, so the log shows how far B has got.
+    pub fn text() -> Vec<u8> {
+        let mut text = Vec::with_capacity(Self::BYTES + 64);
+        let mut line = 1;
+        while text.len() < Self::BYTES {
+            text.extend_from_slice(
+                format!("{line:04} LA1AAA to LA2BBB, bulk data over a simulated FM channel.\n").as_bytes(),
+            );
+            line += 1;
+        }
+        text.truncate(Self::BYTES);
+        text
+    }
+}
+
+impl Default for Bulk {
+    fn default() -> Self {
+        Self(Clean::with_text(Self::text(), Self::CAP_S))
+    }
+}
+
+impl Scenario for Bulk {
+    fn name(&self) -> &'static str {
+        "bulk"
+    }
+
+    fn description(&self) -> &'static str {
+        "A calls B over a good channel, sends 10 KiB and disconnects. At the top level that takes three \
+bursts in the narrow mode; at a lower CNR the link layer drops to slower levels and the same data takes \
+many more bursts."
+    }
+
+    fn defaults(&self) -> PairConfig {
+        PairConfig::default()
+    }
+
+    fn start(&mut self, pair: &mut Pair) {
+        self.0.call(pair);
+    }
+
+    fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
+        self.0.follow(pair, events)
     }
 }
 

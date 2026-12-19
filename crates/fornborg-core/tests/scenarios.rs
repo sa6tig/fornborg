@@ -7,7 +7,8 @@
 
 mod common;
 
-use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, B};
+use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B};
+use vardefm_modem::{Kind, LEVELS};
 
 /// The seeds on which Marginal and the fading scenarios must still get through at their CNR.
 const SEEDS: std::ops::RangeInclusive<u64> = 1..=40;
@@ -129,6 +130,20 @@ fn fading_scenarios_describe_their_own_doppler() {
         checked += 1;
     }
     assert_eq!(checked, 3, "fading scenarios checked");
+}
+
+#[test]
+fn bulk_takes_three_data_bursts_at_the_top_level_at_its_defaults() {
+    let (session, log) = run("bulk", None);
+    assert_eq!(session.state(), State::Done, "ended at {:.2} s", session.now());
+    let levels: Vec<u8> = log
+        .iter()
+        .filter_map(|e| match e {
+            Event::Tx { station: A, header, .. } if header.kind == Kind::Data && header.ncw > 0 => Some(header.level),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(levels, vec![LEVELS.len() as u8 - 1; 3]);
 }
 
 #[test]

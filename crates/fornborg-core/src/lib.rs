@@ -9,7 +9,7 @@ mod session;
 
 pub use clean::Clean;
 pub use pair::{ConfigError, Event, Pair, PairConfig, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
-pub use scenarios::{Faded, Marginal, NoAnswer};
+pub use scenarios::{Bulk, Faded, Marginal, NoAnswer};
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;
 pub use vardefm_modem::Detector;
@@ -23,6 +23,7 @@ pub fn scenarios() -> Vec<Box<dyn Scenario>> {
         Box::new(Faded::walking()),
         Box::new(Faded::town_car()),
         Box::new(Faded::fast_car()),
+        Box::new(Bulk::default()),
         Box::new(NoAnswer::default()),
     ]
 }
