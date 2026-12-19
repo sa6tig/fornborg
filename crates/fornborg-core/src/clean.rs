@@ -5,10 +5,10 @@ use crate::pair::{Event, Pair, PairConfig, A, B};
 use crate::session::{Scenario, State};
 use vardefm_engine::HostOut;
 
-/// Ends [`State::Done`] when both ends disconnected and B received exactly the text,
-/// [`Clean::TEXT`] unless made with another; [`State::Failed`] when both ends
-/// disconnected with B short of it, A gave up before B ever connected, or the cap,
-/// [`Clean::CAP_S`] unless made with another, passed.
+/// Sends the text and has the cap it was made with ([`Clean::TEXT`] and [`Clean::CAP_S`]
+/// by default). Ends [`State::Done`] when both ends disconnected and B received exactly
+/// the text; [`State::Failed`] when both ends disconnected with B short of it, A gave up
+/// before B ever connected, or the cap passed.
 pub struct Clean {
     text: Vec<u8>,
     /// Simulated seconds.

@@ -124,7 +124,7 @@ pub struct Bulk(Clean);
 
 impl Bulk {
     /// 2.6 bursts at the top level in the narrow mode (16 codewords of 242 bytes),
-    /// 1.8 in the wide mode, and 36 at level 0 in the narrow mode.
+    /// 1.8 at the top level in the wide mode, and 36 at level 0 in the narrow mode.
     pub const BYTES: usize = 10 * 1024;
     /// Narrow at 4 dB, all at level 0, took 474 s with seed 1.
     pub const CAP_S: f64 = 1200.0;
