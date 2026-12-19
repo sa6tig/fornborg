@@ -49,23 +49,80 @@ export type JsEvent =
   | { kind: "tx"; t: number; station: number; burst: string; level: number; ncw: number; seconds: number; text: string }
   | { kind: "rx"; t: number; station: number; burst: string; ncw: number; ok: number; snr_db: number; text: string };
 
+/// What a burst request names: one burst of `ncw` codewords at `level` (0 to 6) in `mode`.
+export type BurstRequest = { mode: string; level: number; ncw: number };
+
+/// Mirrors `JsLevel` in `crates/fornborg-wasm/src/lib.rs`.
+export type LevelInfo = { name: string; maxNcw: number };
+
+/// Mirrors `JsStft` in `crates/fornborg-wasm/src/lib.rs`. Frame `f` covers samples
+/// `f * hop` to `f * hop + window`; bin `b` is at `b * binHz`.
+export type StftInfo = { hop: number; window: number; frames: number; bins: number };
+
+/// Mirrors `JsBurstMeta` in `crates/fornborg-wasm/src/lib.rs`. Frequencies in Hz,
+/// lengths in samples at `fs`, symbol counts per part in the order sent: leader,
+/// preamble A, preamble B, header, payload.
+export type BurstMeta = {
+  mode: string;
+  level: number;
+  levelName: string;
+  ncw: number;
+  levels: LevelInfo[];
+  fs: number;
+  nfft: number;
+  ncp: number;
+  firstBin: number;
+  numCarriers: number;
+  binHz: number;
+  symbolLen: number;
+  leaderSymbols: number;
+  headerSymbols: number;
+  payloadSymbols: number;
+  samples: number;
+  txLowpassHz: number;
+  minDb: number;
+  stft: StftInfo;
+};
+
+/// The roles a cell can play, indexed by the numbers in `BurstData.roles`: the order
+/// of `Role` in `crates/fornborg-core/src/anatomy.rs`.
+export const ROLES = ["leader", "preamble-a", "preamble-a-empty", "preamble-b", "pilot", "header", "payload"] as const;
+export type Role = (typeof ROLES)[number];
+
+/// One transmitted burst, measured. `roles` and `magnitudeDb` hold one value per cell,
+/// symbol by symbol, `meta.numCarriers` per symbol; `stftDb` holds `meta.stft.bins`
+/// values per frame. Levels in dB, 0 dB being a carrier of value 1 at full scale.
+/// `buildMs`: real milliseconds spent building the mode's modem for this request,
+/// 0 once built; `ms`: real milliseconds building and measuring the burst.
+export type BurstData = {
+  meta: BurstMeta;
+  roles: Uint8Array;
+  magnitudeDb: Float32Array;
+  stftDb: Float32Array;
+  buildMs: number;
+  ms: number;
+};
+
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
 /// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
-/// `scenarios` asks for the list of scenarios; its `id` names the reply, not a session,
-/// and comes from the same count as the sessions' ids.
+/// `scenarios` asks for the list of scenarios and `burst` for one burst, with no session;
+/// their `id` names the reply, not a session, and comes from the same count as the sessions' ids.
 export type ToWorker =
   | { kind: "open"; id: number; config: SessionConfig }
   | { kind: "scenarios"; id: number }
+  | { kind: "burst"; id: number; request: BurstRequest }
   | { kind: "speed"; id: number; speed: number }
   | { kind: "sound"; id: number; on: boolean }
   | { kind: "close"; id: number };
 
 /// Every message carries the id of the session or request it answers, so the page
-/// can drop the stragglers of a session it has closed. A `scenarios` request gets a
-/// `scenarios` reply or an `error` with its id.
+/// can drop the stragglers of a session it has closed. A `scenarios` or `burst` request
+/// gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays are
+/// transferred, not copied.
 export type FromWorker = { id: number } & (
   | { kind: "scenarios"; scenarios: ScenarioInfo[] }
+  | { kind: "burst"; burst: BurstData }
   | { kind: "built"; ms: number }
   /// `now`: simulated time after these events, seconds.
   | { kind: "events"; events: JsEvent[]; now: number }

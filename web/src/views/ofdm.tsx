@@ -1,0 +1,338 @@
+import { type Signal, useSignal } from "@preact/signals";
+import { useEffect, useRef } from "preact/hooks";
+import { cellAt, DB_RANGE, draw, drawHover, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import * as engine from "../engine";
+import { type BurstData, type BurstMeta, type LevelInfo, ROLES, type Role } from "../messages";
+
+const LAYERS: { value: Layer; label: string }[] = [
+  { value: "roles", label: "roles" },
+  { value: "magnitude", label: "cell magnitude" },
+  { value: "spectrogram", label: "spectrogram" },
+];
+
+const ROLE_NAMES: Record<Role, string> = {
+  leader: "leader",
+  "preamble-a": "preamble A",
+  "preamble-a-empty": "preamble A, empty carrier",
+  "preamble-b": "preamble B",
+  pilot: "pilot",
+  header: "header",
+  payload: "payload",
+};
+
+type Cell = { symbol: number; carrier: number };
+
+/// One synthesized burst laid open, like an audio waterfall frozen in time.
+export function Ofdm() {
+  const mode = useSignal("narrow");
+  const level = useSignal(0);
+  const ncw = useSignal(1);
+  const layer = useSignal<Layer>("roles");
+  const showLeader = useSignal(false);
+  const data = useSignal<BurstData | undefined>(undefined);
+  const error = useSignal<string | undefined>(undefined);
+  const busy = useSignal(false);
+  /// Milliseconds each mode's modem took to build, once it has.
+  const builds = useSignal<Record<string, number>>({});
+  /// The level table of each mode answered so far, to bound the codeword picker.
+  const levels = useSignal<Record<string, LevelInfo[]>>({});
+  const hover = useSignal<Cell | undefined>(undefined);
+  /// Counts requests, so an answer that a later request overtook is dropped.
+  const asked = useRef(0);
+  const live = useRef(true);
+
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const n = ++asked.current;
+    busy.value = true;
+    error.value = undefined;
+    const request = { mode: mode.value, level: level.value, ncw: ncw.value };
+    engine.burst(request).then(
+      (b) => {
+        if (!live.current || n !== asked.current) return;
+        if (b.buildMs > 0) builds.value = { ...builds.value, [b.meta.mode]: b.buildMs };
+        levels.value = { ...levels.value, [b.meta.mode]: b.meta.levels };
+        data.value = b;
+        hover.value = undefined;
+        busy.value = false;
+      },
+      (err: unknown) => {
+        if (!live.current || n !== asked.current) return;
+        error.value = err instanceof Error ? err.message : String(err);
+        busy.value = false;
+      },
+    );
+  }, [mode.value, level.value, ncw.value]);
+
+  /// The codeword picker's top for `m` at `l`; unknown until the mode has answered once.
+  const maxNcw = (m: string, l: number) => levels.value[m]?.[l]?.maxNcw;
+
+  const pickMode = (m: string) => {
+    const max = maxNcw(m, level.value);
+    ncw.value = max === undefined ? 1 : Math.min(ncw.value, max);
+    mode.value = m;
+  };
+
+  const pickLevel = (l: number) => {
+    ncw.value = Math.min(ncw.value, maxNcw(mode.value, l) ?? 1);
+    level.value = l;
+  };
+
+  const table = levels.value[mode.value];
+  const max = maxNcw(mode.value, level.value) ?? ncw.value;
+  const b = data.value;
+
+  return (
+    <>
+      <p class="intro">
+        One vardeFM burst as the transmitter sends it, laid out like an audio waterfall frozen in time: time
+        runs across, frequency up. Each column is one OFDM symbol and each row one subcarrier. The page
+        builds the burst from a fixed English text and measures the audio it would key up with.
+      </p>
+      <div class="controls">
+        <label>
+          Mode
+          <select value={mode} onChange={(e) => pickMode(e.currentTarget.value)}>
+            <option value="narrow">narrow</option>
+            <option value="wide">wide</option>
+          </select>
+        </label>
+        <label>
+          Speed level
+          <select value={level} onChange={(e) => pickLevel(Number(e.currentTarget.value))}>
+            {(table ?? [{ name: "BPSK 1/2", maxNcw: 1 }]).map((l, i) => (
+              <option key={i} value={i}>
+                {i}: {l.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Codewords
+          <span class="range">
+            <input
+              type="range"
+              min="1"
+              max={max}
+              step="1"
+              value={ncw}
+              disabled={max <= 1}
+              onInput={(e) => (ncw.value = Number(e.currentTarget.value))}
+            />
+            <output>
+              {ncw} of {max}
+            </output>
+          </span>
+        </label>
+        <div class="field" role="radiogroup" aria-labelledby="layer-label">
+          <span id="layer-label">Show</span>
+          <span class="check">
+            {LAYERS.map((l) => (
+              <label key={l.value}>
+                <input
+                  type="radio"
+                  name="layer"
+                  value={l.value}
+                  checked={layer.value === l.value}
+                  onChange={() => (layer.value = l.value)}
+                />
+                {l.label}
+              </label>
+            ))}
+          </span>
+        </div>
+        <div class="field">
+          <span>Leader</span>
+          <span class="check">
+            <label>
+              <input
+                type="checkbox"
+                checked={showLeader}
+                onChange={(e) => (showLeader.value = e.currentTarget.checked)}
+              />
+              to scale
+            </label>
+          </span>
+        </div>
+      </div>
+      <figure class="card burst">
+        {b ? (
+          <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} />
+        ) : (
+          <div class="burst-empty">{error.value ? "" : "Building the modem..."}</div>
+        )}
+        <figcaption>
+          <Inspect data={b} at={hover.value} />
+          <Legend layer={layer.value} />
+          <p class="status">
+            {error.value
+              ? `error: ${error.value}`
+              : b
+                ? status(b.meta, builds.value, b.ms, busy.value)
+                : "Building the modem; the first burst of a mode takes a few seconds."}
+          </p>
+        </figcaption>
+      </figure>
+      <Explainer />
+    </>
+  );
+}
+
+function status(m: BurstMeta, builds: Record<string, number>, ms: number, busy: boolean) {
+  const symbols = m.leaderSymbols + 2 + m.headerSymbols + m.payloadSymbols;
+  const built = builds[m.mode];
+  return (
+    `${m.mode}, level ${m.level} (${m.levelName}), ${m.ncw} codeword${m.ncw > 1 ? "s" : ""}: ` +
+    `${symbols} symbols × ${m.numCarriers} carriers, ${(m.samples / m.fs).toFixed(2)} s. ` +
+    (built === undefined ? "" : `Modem built in ${built.toFixed(0)} ms on first use; `) +
+    `burst measured in ${ms.toFixed(0)} ms.${busy ? " Updating..." : ""}`
+  );
+}
+
+/// The canvas grid and its hover overlay. Redraws on a new burst, a new layer, a resize
+/// and a change of colour scheme, whose colours it reads from `style.css`.
+function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Layer; showLeader: boolean; hover: Signal<Cell | undefined> }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const scheme = useSignal(0);
+
+  useEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: light)");
+    const changed = () => scheme.value++;
+    media.addEventListener("change", changed);
+    const resize = new ResizeObserver(changed);
+    if (canvas.current) resize.observe(canvas.current);
+    return () => {
+      media.removeEventListener("change", changed);
+      resize.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!canvas.current) return;
+    draw(canvas.current, data, layer, showLeader, readPalette(canvas.current));
+  }, [data, layer, showLeader, scheme.value]);
+
+  useEffect(() => {
+    if (!overlay.current) return;
+    drawHover(overlay.current, data.meta, showLeader, readPalette(overlay.current), hover.value);
+  }, [data, showLeader, hover.value, scheme.value]);
+
+  const move = (e: MouseEvent) => {
+    const el = e.currentTarget as HTMLCanvasElement;
+    const r = el.getBoundingClientRect();
+    const g = geometry(data.meta, el.clientWidth, el.clientHeight, showLeader);
+    const at = cellAt(g, data.meta, e.clientX - r.left, e.clientY - r.top);
+    const same = at && hover.value && at.symbol === hover.value.symbol && at.carrier === hover.value.carrier;
+    if (!same) hover.value = at;
+  };
+
+  return (
+    <div class="burst-grid">
+      <canvas ref={canvas} aria-label="Burst grid: OFDM symbols across, subcarriers up" />
+      <canvas ref={overlay} class="burst-overlay" onMouseMove={move} onMouseLeave={() => (hover.value = undefined)} />
+    </div>
+  );
+}
+
+/// The measured values of the cell under the pointer.
+function Inspect({ data, at }: { data: BurstData | undefined; at: Cell | undefined }) {
+  if (!data || !at) return <p class="inspect">Point at a cell to inspect it.</p>;
+  const m = data.meta;
+  const i = at.symbol * m.numCarriers + at.carrier;
+  const role = ROLES[data.roles[i]];
+  const part = regions(m).find((r) => at.symbol >= r.from && at.symbol < r.to);
+  const within = part && part.to - part.from > 1 ? `, ${at.symbol - part.from + 1} of ${part.to - part.from} in the ${part.label}` : "";
+  const leader = !m.leaderSymbols || at.symbol >= m.leaderSymbols ? "" : " (leader collapsed; its first symbol)";
+  const hz = (m.firstBin + at.carrier) * m.binHz;
+  return (
+    <p class="inspect">
+      <b>{ROLE_NAMES[role]}</b>: symbol {at.symbol}
+      {within}
+      {leader}; carrier {at.carrier} at {hz.toFixed(0)} Hz; measured {data.magnitudeDb[i].toFixed(1)} dB
+    </p>
+  );
+}
+
+function Legend({ layer }: { layer: Layer }) {
+  if (layer !== "roles") {
+    return (
+      <p class="legend">
+        <span class="cmap">measured level, {DB_TEXT}; lowest colour at or below</span>
+        {layer === "spectrogram" ? <span>Hann window of one symbol body, hop a quarter of it</span> : null}
+      </p>
+    );
+  }
+  return (
+    <p class="legend">
+      <span class="role-leader">leader (cross-hatched, dashed outline)</span>
+      <span class="role-preamble-a">preamble A (every other carrier empty)</span>
+      <span class="role-preamble-b">preamble B</span>
+      <span class="role-pilot">pilot</span>
+      <span class="role-header">header (hatched)</span>
+      <span class="role-payload">payload</span>
+    </p>
+  );
+}
+
+const DB_TEXT = `${DB_RANGE[0]} dB to +${DB_RANGE[1]} dB`;
+
+/// What the parts of the burst are for.
+function Explainer() {
+  return (
+    <div class="explainer">
+      <section>
+        <h2>The grid</h2>
+        <p>
+          vardeFM is OFDM: many subcarriers side by side, each carrying one value per symbol. One symbol is a
+          short stretch of sound, 24 ms in narrow mode and 12 ms in wide, made of a cyclic prefix and a body.
+          The page takes the FFT of each body in the transmitted audio and reads how strong each subcarrier
+          is. Narrow mode has 49 subcarriers from about 420 Hz to 2.7 kHz, for any radio's microphone input;
+          wide mode has 62 from about 280 Hz to 6 kHz, tilted up towards the top, for a radio's flat data
+          port.
+        </p>
+      </section>
+      <section>
+        <h2>Leader and preambles</h2>
+        <p>
+          A burst opens with a leader of filler symbols that covers the radio's key-up, collapsed here by
+          default. Preamble A fills only every other subcarrier, so its body repeats itself twice; the
+          receiver finds a burst by that repetition. Preamble B fills every subcarrier with known values,
+          which fixes the timing and gives the receiver its first measurement of the channel.
+        </p>
+      </section>
+      <section>
+        <h2>Pilots</h2>
+        <p>
+          In every symbol after the preambles, the same subcarriers carry pilots: known values, every sixth
+          subcarrier and the last one. They sit on fixed carriers, which shows as horizontal rows. The
+          receiver compares them with what it expected and so follows the channel's gain, phase and timing
+          as they drift through the burst.
+        </p>
+      </section>
+      <section>
+        <h2>Header and payload</h2>
+        <p>
+          The header names the burst's kind, speed level and codeword count. It is LDPC coded to 400 bits and
+          sent as BPSK, the most robust way, so a receiver can read it before it knows the level. The
+          payload follows at the chosen level: from BPSK, one bit per subcarrier, to 64QAM, six. Each
+          codeword is 2400 coded bits; a faster level packs it into fewer symbols, and the burst grows by
+          that many symbols per codeword.
+        </p>
+        <p>
+          Before coding, the data bits are scrambled, so a long run of equal bytes does not give a repeating
+          pattern on air. After coding they are interleaved over the whole payload, so a fade or a click that
+          hits a few neighbouring cells spreads its damage over many codewords' bits, which the LDPC decoder
+          can repair. The cell magnitude view shows the levels: BPSK and QPSK cells all measure alike, while
+          16QAM and 64QAM cells vary with the point they carry.
+        </p>
+      </section>
+    </div>
+  );
+}

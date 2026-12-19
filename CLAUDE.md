@@ -8,7 +8,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 
 | Path | Role |
 |---|---|
-| `crates/fornborg-core` | Station pair, `Session` and the `Scenario` impls. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
+| `crates/fornborg-core` | Station pair, `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
 | `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. |
 | `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. |
 
@@ -24,7 +24,7 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 ## vardeFM dependency
 
 - `main` pins vardeFM to a commit on vardeFM's `master`. A branch may pin a vardeFM PR head while that PR is open; it merges only after repinning to `master`.
-- All four `vardefm-*` entries in `Cargo.toml` carry the same rev. Bump them together, never one alone.
+- All five `vardefm-*` entries in `Cargo.toml` carry the same rev. Bump them together, never one alone.
 - For local work against `../vardeFM`, uncomment the `[patch]` recipe in `Cargo.toml` and never commit it. Check which branch the local checkout is on before relying on it.
 - vardeFM's own tests and CI are not fornborg's concern. A vardeFM bug found here becomes an issue on vardeFM, drafted for the owner.
 
@@ -33,7 +33,7 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 - Target `wasm32-unknown-unknown`, one thread. No `std::time::SystemTime`, `std::thread`, `available_parallelism`, files or sockets on any path the wasm build reaches.
 - `getrandom` builds only with its `js` feature (set in `fornborg-wasm`). Seeds are always explicit; never draw entropy at run time.
 - Determinism holds within one build only. Never compare a native run against a wasm run.
-- Keep the wasm boundary narrow: plain numbers, strings and JSON, plus `Float32Array` for audio samples, never JSON. The core stays free of wasm-bindgen and serde.
+- Keep the wasm boundary narrow: plain numbers, strings and JSON, plus typed arrays for bulk data, never JSON: `Float32Array` for audio samples and for grids of levels, `Uint8Array` for grids of small codes such as cell roles. A grid's shape and meaning travel beside it as JSON metadata. The core stays free of wasm-bindgen and serde.
 - The worker owns the clock and pacing; the core is stepped and never sleeps.
 
 ## Checks
@@ -87,9 +87,9 @@ CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass 
 - The worker protocol is tested with vitest in Node, in `web/src/worker.test.ts` and `web/src/engine.test.ts`, with the wasm module and the `Worker` replaced by fakes. A change to `worker.ts` or `engine.ts` keeps them passing and adds a case for a new path.
 - Preact function components with `@preact/signals` for state. No other UI library, no CSS framework.
 - Drawings (SVG, canvas) stay imperative: a component owns the element and redraws it in an effect.
-- One stylesheet, `web/src/style.css`. Colours, type sizes and spacing come from its custom properties (Solarized, dark first, light when the OS asks); only one-off layout sizes, such as a max width or a swatch, stay literal. No colour literals in components or drawings: SVG elements get classes that the stylesheet colours.
+- One stylesheet, `web/src/style.css`. Colours, type sizes and spacing come from its custom properties (Solarized, dark first, light when the OS asks); only one-off layout sizes, such as a max width or a swatch, stay literal. No colour literals in components or drawings: SVG elements get classes that the stylesheet colours. A canvas cannot use classes, so a canvas drawing reads its colours, colour-map stops included, from custom properties with `getComputedStyle`, and redraws when the colour scheme changes (`web/src/components/burst-draw.ts`).
 - Failure marks never rely on hue alone: a lost burst is also hatched and outlined, solid or dashed.
-- One view per hash route, registered in `web/src/app.tsx`. Views open sessions only through `web/src/engine.ts` and close them on unmount.
+- One view per hash route, registered in `web/src/app.tsx`. Views open sessions and ask for bursts only through `web/src/engine.ts`, and close sessions on unmount.
 
 ## Comments
 

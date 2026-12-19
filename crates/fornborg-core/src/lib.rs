@@ -1,18 +1,20 @@
-//! vardeFM's simulated two-station pair, free of I/O, for the browser demo.
+//! vardeFM's simulated two-station pair, and one burst laid open, free of I/O, for the browser.
 
 #![forbid(unsafe_code)]
 
+mod anatomy;
 mod clean;
 mod pair;
 mod scenarios;
 mod session;
 
+pub use anatomy::{roles, Anatomy, AnatomyError, BurstAnatomy, Layout, Role, Stft, MIN_DB, TEXT};
 pub use clean::Clean;
 pub use pair::{ConfigError, Event, Pair, PairConfig, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
 pub use scenarios::{Bulk, Faded, Marginal, NoAnswer};
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;
-pub use vardefm_modem::Detector;
+pub use vardefm_modem::{Detector, LEVELS};
 pub use vardefm_sim::Fading;
 
 /// Every scenario, ready to start, in the order the page lists them.

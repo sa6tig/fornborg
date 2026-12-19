@@ -1,5 +1,8 @@
-import init, { scenarios, Session as WasmSession } from "../pkg/fornborg_wasm.js";
+import init, { Anatomy, scenarios, Session as WasmSession } from "../pkg/fornborg_wasm.js";
 import {
+  type BurstData,
+  type BurstMeta,
+  type BurstRequest,
   type FromWorker,
   type JsEvent,
   type ScenarioInfo,
@@ -60,6 +63,31 @@ const yieldThen = (f: () => void) => {
 };
 
 const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(m, transfer);
+
+/// The modems of the burst requests, one per mode, built on first use and kept for the life of the worker.
+let anatomy: Anatomy | undefined;
+
+/// One burst, built while any session waits: a burst takes a fraction of a second once its mode's modem is built.
+const burst = (id: number, r: BurstRequest) => {
+  anatomy ??= new Anatomy();
+  const t0 = performance.now();
+  anatomy.prepare(r.mode);
+  const t1 = performance.now();
+  const b = anatomy.burst(r.mode, r.level, r.ncw);
+  try {
+    const data: BurstData = {
+      meta: JSON.parse(b.meta()) as BurstMeta,
+      roles: b.roles(),
+      magnitudeDb: b.magnitude_db(),
+      stftDb: b.stft_db(),
+      buildMs: t1 - t0,
+      ms: performance.now() - t0,
+    };
+    post({ id, kind: "burst", burst: data }, [data.roles.buffer, data.magnitudeDb.buffer, data.stftDb.buffer]);
+  } finally {
+    b.free();
+  }
+};
 
 const close = () => {
   if (!current) return;
@@ -145,6 +173,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       case "scenarios":
         await load();
         post({ id: m.id, kind: "scenarios", scenarios: JSON.parse(scenarios()) as ScenarioInfo[] });
+        break;
+      case "burst":
+        await load();
+        burst(m.id, m.request);
         break;
       case "open":
         await open(m.id, m.config);

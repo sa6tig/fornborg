@@ -1,0 +1,347 @@
+//! One transmitted burst laid open, with no session and no channel: the role each
+//! OFDM cell (symbol × carrier) plays, the magnitude each cell measures in the
+//! transmitted audio, and a spectrogram of that audio.
+
+use rustfft::num_complex::Complex32;
+use rustfft::{Fft, FftPlanner};
+use vardefm_dsp::Ofdm;
+use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, LEVELS};
+
+use crate::pair::TXDELAY_S;
+
+/// What a cell carries. The discriminants are what the page reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Role {
+    /// Filler that covers the radio's key-up.
+    Leader = 0,
+    /// A filled carrier of preamble A.
+    PreambleA = 1,
+    /// A carrier preamble A leaves empty, so its body repeats every half symbol.
+    PreambleAEmpty = 2,
+    PreambleB = 3,
+    /// A known value on a fixed carrier, in every header and payload symbol.
+    Pilot = 4,
+    Header = 5,
+    Payload = 6,
+}
+
+/// A cell that measures nothing at all is shown at this level, dB.
+pub const MIN_DB: f32 = -120.0;
+
+/// The payload: readable English, repeated for as long as the codewords need.
+pub const TEXT: &str = "vardeFM sends data over an FM radio as sound. Each burst opens with a leader \
+while the radio keys up, then two preambles that let the receiver find the burst and measure the \
+channel. A short header names the speed level and the number of codewords. The payload follows: \
+this text, cut into codewords, scrambled, LDPC coded, interleaved and spread over the data carriers \
+of many OFDM symbols. Pilots on fixed carriers let the receiver follow the channel as it drifts. ";
+
+/// Symbols of each part of a burst, in the order they are sent: leader, preamble A,
+/// preamble B, header, payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub leader: usize,
+    pub header: usize,
+    pub payload: usize,
+}
+
+impl Layout {
+    pub fn symbols(&self) -> usize {
+        self.leader + 2 + self.header + self.payload
+    }
+}
+
+/// A burst the modem refuses to build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AnatomyError {
+    UnknownMode(String),
+    UnknownLevel(u8),
+    /// `ncw` is outside `1..=max`.
+    Codewords {
+        level: u8,
+        ncw: usize,
+        max: usize,
+    },
+}
+
+impl std::fmt::Display for AnatomyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownMode(mode) => write!(f, "unknown mode {mode:?}: must be narrow or wide"),
+            Self::UnknownLevel(level) => write!(f, "no level {level}: must be 0 to {}", LEVELS.len() - 1),
+            Self::Codewords { level, ncw, max } => {
+                write!(f, "{ncw} codewords at level {level}: must be 1 to {max}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AnatomyError {}
+
+/// A short-time spectrum of the burst's audio: Hann window of the mode's `nfft`,
+/// hop `nfft / 4`, bins from 0 Hz to just above the TX low-pass.
+#[derive(Clone, Debug)]
+pub struct Stft {
+    /// Samples between frames. Frame `f` covers samples `f * hop .. f * hop + window`.
+    pub hop: usize,
+    pub window: usize,
+    pub frames: usize,
+    /// Bins per frame, from bin 0; bin `b` is at `b * bin_hz`.
+    pub bins: usize,
+    /// Frame by frame, `frames * bins` values, dB on the same scale as
+    /// [`BurstAnatomy::magnitude_db`]: a steady carrier reads the same in both.
+    pub db: Vec<f32>,
+}
+
+/// One burst, transmitted and measured.
+#[derive(Clone, Debug)]
+pub struct BurstAnatomy {
+    pub level: u8,
+    pub ncw: usize,
+    pub layout: Layout,
+    /// Symbol by symbol, `layout.symbols() * num_carriers` roles.
+    pub roles: Vec<Role>,
+    /// Same order as `roles`: each carrier's magnitude in the FFT of its symbol's body
+    /// (cyclic prefix skipped), in dB, 0 dB being a carrier of value 1 at full scale.
+    /// Never below [`MIN_DB`].
+    pub magnitude_db: Vec<f32>,
+    pub stft: Stft,
+    /// Audio samples of the burst, leader included.
+    pub samples: usize,
+}
+
+/// The modem of one mode, ready to build bursts. Building it constructs the LDPC
+/// codes, which takes a while; keep it for every burst of the mode.
+pub struct Anatomy {
+    modem: Modem,
+    fft: std::sync::Arc<dyn Fft<f32>>,
+}
+
+impl Anatomy {
+    pub fn new(mode: &str) -> Result<Self, AnatomyError> {
+        let params = OfdmParams::by_name(mode).ok_or_else(|| AnatomyError::UnknownMode(mode.into()))?;
+        let fft = FftPlanner::new().plan_fft_forward(params.nfft);
+        Ok(Self { modem: Modem::new(params, TXDELAY_S), fft })
+    }
+
+    pub fn params(&self) -> &OfdmParams {
+        &self.modem.ofdm.p
+    }
+
+    pub fn ofdm(&self) -> &Ofdm {
+        &self.modem.ofdm
+    }
+
+    pub fn modem(&self) -> &Modem {
+        &self.modem
+    }
+
+    /// Most codewords per burst at `level`.
+    pub fn max_ncw(&self, level: u8) -> Result<usize, AnatomyError> {
+        if usize::from(level) >= LEVELS.len() {
+            return Err(AnatomyError::UnknownLevel(level));
+        }
+        Ok(self.modem.max_ncw(level))
+    }
+
+    /// The symbols of a burst of `ncw` codewords at `level`.
+    pub fn layout(&self, level: u8, ncw: usize) -> Layout {
+        Layout {
+            leader: self.modem.ofdm.leader_symbols(self.modem.txdelay),
+            header: self.modem.header_symbols(),
+            payload: ncw * self.modem.symbols_per_codeword(level),
+        }
+    }
+
+    /// The burst of `ncw` codewords of [`TEXT`] at `level`, with a Data header, as
+    /// [`Modem::modulate`] sends it.
+    pub fn burst(&self, level: u8, ncw: usize) -> Result<BurstAnatomy, AnatomyError> {
+        let max = self.max_ncw(level)?;
+        if !(1..=max).contains(&ncw) {
+            return Err(AnatomyError::Codewords { level, ncw, max });
+        }
+        let audio = self.modem.modulate(&payload_burst(level, ncw));
+        let layout = self.layout(level, ncw);
+        Ok(BurstAnatomy {
+            level,
+            ncw,
+            layout,
+            roles: roles(&self.modem.ofdm, &layout),
+            magnitude_db: self.cell_db(&audio, layout.symbols()),
+            stft: self.stft(&audio),
+            samples: audio.len(),
+        })
+    }
+
+    /// Each carrier's magnitude in the FFT of each symbol's body, dB.
+    fn cell_db(&self, audio: &[f32], symbols: usize) -> Vec<f32> {
+        let p = self.params();
+        let n = p.nfft;
+        let scale = 1.0 / (n as f32).sqrt();
+        let mut out = Vec::with_capacity(symbols * p.num_carriers);
+        let mut x = vec![Complex32::new(0.0, 0.0); n];
+        for s in 0..symbols {
+            let start = s * p.symbol_len() + p.ncp;
+            match audio.get(start..start + n) {
+                Some(body) => {
+                    x.iter_mut().zip(body).for_each(|(c, &v)| *c = Complex32::new(v, 0.0));
+                    self.fft.process(&mut x);
+                    out.extend((0..p.num_carriers).map(|k| db(x[p.first_bin + k].norm() * scale)));
+                }
+                None => out.extend(std::iter::repeat_n(MIN_DB, p.num_carriers)),
+            }
+        }
+        out
+    }
+
+    fn stft(&self, audio: &[f32]) -> Stft {
+        let p = self.params();
+        let n = p.nfft;
+        let hop = n / 4;
+        let bins = ((self.modem.ofdm.tx_lowpass_hz() / p.bin_hz()).ceil() as usize + 1).min(n / 2);
+        let frames = if audio.len() >= n { (audio.len() - n) / hop + 1 } else { 0 };
+        let window: Vec<f32> =
+            (0..n).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / n as f32).cos()).collect();
+        // A steady carrier at a bin's centre then reads as in `cell_db`, whose
+        // rectangular window has a coherent gain of n against the Hann window's sum.
+        let scale = (n as f32).sqrt() / window.iter().sum::<f32>();
+        let mut db_out = Vec::with_capacity(frames * bins);
+        let mut x = vec![Complex32::new(0.0, 0.0); n];
+        for f in 0..frames {
+            let frame = &audio[f * hop..f * hop + n];
+            x.iter_mut().zip(frame.iter().zip(&window)).for_each(|(c, (&v, &w))| *c = Complex32::new(v * w, 0.0));
+            self.fft.process(&mut x);
+            db_out.extend(x[..bins].iter().map(|c| db(c.norm() * scale)));
+        }
+        Stft { hop, window: n, frames, bins, db: db_out }
+    }
+}
+
+fn db(magnitude: f32) -> f32 {
+    (20.0 * magnitude.log10()).max(MIN_DB)
+}
+
+/// `ncw` codewords of [`TEXT`], repeated as far as needed, under a Data header.
+fn payload_burst(level: u8, ncw: usize) -> Burst {
+    let size = Modem::payload_bytes(level);
+    let mut text = TEXT.bytes().cycle();
+    let payload: Vec<Vec<u8>> = (0..ncw).map(|_| text.by_ref().take(size).collect()).collect();
+    // invariant: ncw <= MAX_NCW (24), checked by the caller against max_ncw.
+    let header = Header { kind: Kind::Data, level, ncw: ncw as u8, ..Header::default() };
+    Burst { header, payload }
+}
+
+/// The role of every cell of a burst laid out as `layout`, symbol by symbol.
+pub fn roles(ofdm: &Ofdm, layout: &Layout) -> Vec<Role> {
+    let p = &ofdm.p;
+    let nc = p.num_carriers;
+    let mut pilot = vec![false; nc];
+    ofdm.pilot_idx.iter().for_each(|&k| pilot[k] = true);
+    let a = layout.leader;
+    let header_end = a + 2 + layout.header;
+    let mut out = Vec::with_capacity(layout.symbols() * nc);
+    for s in 0..layout.symbols() {
+        out.extend((0..nc).map(|k| match s {
+            _ if s < a => Role::Leader,
+            // Preamble A fills only the even absolute bins; its body then repeats every
+            // half symbol. Which carriers that leaves empty depends on `first_bin`.
+            _ if s == a && (p.first_bin + k) % 2 == 1 => Role::PreambleAEmpty,
+            _ if s == a => Role::PreambleA,
+            _ if s == a + 1 => Role::PreambleB,
+            _ if pilot[k] => Role::Pilot,
+            _ if s < header_end => Role::Header,
+            _ => Role::Payload,
+        }));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn count(roles: &[Role], role: Role) -> usize {
+        roles.iter().filter(|&&r| r == role).count()
+    }
+
+    #[test]
+    fn roles_match_the_mode_s_leader_preambles_pilots_and_header() {
+        // (mode, leader symbols for a 0.1 s leader, header symbols, pilot carriers)
+        let expected = [
+            ("narrow", 5, 10, vec![0, 6, 12, 18, 24, 30, 36, 42, 48]),
+            ("wide", 9, 8, vec![0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 61]),
+        ];
+        for (mode, leader, header, pilots) in expected {
+            let params = OfdmParams::by_name(mode).unwrap();
+            let ofdm = Ofdm::new(params);
+            let nc = ofdm.p.num_carriers;
+            let layout =
+                Layout { leader: ofdm.leader_symbols(TXDELAY_S), header: 400 / ofdm.data_carriers(), payload: 7 };
+            assert_eq!((layout.leader, layout.header), (leader, header), "{mode}");
+            assert_eq!(ofdm.pilot_idx, pilots, "{mode}");
+            let r = roles(&ofdm, &layout);
+            assert_eq!(r.len(), layout.symbols() * nc);
+            let at = |s: usize, k: usize| r[s * nc + k];
+
+            assert!(r[..leader * nc].iter().all(|&x| x == Role::Leader), "{mode}");
+            // Both modes have an odd first bin, so preamble A leaves the even carriers empty.
+            for k in 0..nc {
+                let want = if k % 2 == 0 { Role::PreambleAEmpty } else { Role::PreambleA };
+                assert_eq!(at(leader, k), want, "{mode} carrier {k}");
+                assert_eq!(at(leader + 1, k), Role::PreambleB, "{mode} carrier {k}");
+            }
+            for s in leader + 2..layout.symbols() {
+                let data = if s < leader + 2 + header { Role::Header } else { Role::Payload };
+                for k in 0..nc {
+                    assert_eq!(at(s, k), if pilots.contains(&k) { Role::Pilot } else { data }, "{mode} {s} {k}");
+                }
+            }
+            let nd = nc - pilots.len();
+            assert_eq!(count(&r, Role::Header), header * nd);
+            assert_eq!(count(&r, Role::Payload), 7 * nd);
+        }
+    }
+
+    #[test]
+    fn a_burst_measures_its_empty_bins_far_below_its_filled_ones() {
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let nc = anatomy.params().num_carriers;
+            let b = anatomy.burst(0, 1).unwrap();
+            assert_eq!(b.samples, b.layout.symbols() * anatomy.params().symbol_len(), "{mode}");
+            assert_eq!(b.magnitude_db.len(), b.roles.len());
+            let a = b.layout.leader * nc;
+            let (roles, mags) = (&b.roles, &b.magnitude_db);
+            let of = |role: Role| (0..nc).filter(move |&k| roles[a + k] == role).map(move |k| mags[a + k]);
+            let loudest_empty = of(Role::PreambleAEmpty).fold(MIN_DB, f32::max);
+            let quietest_filled = of(Role::PreambleA).fold(f32::INFINITY, f32::min);
+            assert!(quietest_filled > loudest_empty + 20.0, "{mode}: {quietest_filled} vs {loudest_empty}");
+        }
+    }
+
+    #[test]
+    fn the_spectrogram_spans_the_burst_and_reaches_past_the_low_pass() {
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let p = anatomy.params();
+            let b = anatomy.burst(1, 2).unwrap();
+            let s = &b.stft;
+            assert_eq!((s.window, s.hop), (p.nfft, p.nfft / 4));
+            assert_eq!(s.db.len(), s.frames * s.bins);
+            assert!((s.frames - 1) * s.hop + s.window <= b.samples && s.frames * s.hop + s.window > b.samples);
+            assert!((s.bins - 1) as f32 * p.bin_hz() >= anatomy.ofdm().tx_lowpass_hz(), "{mode}");
+            assert!(s.db.iter().all(|d| d.is_finite() && *d >= MIN_DB));
+        }
+    }
+
+    #[test]
+    fn codeword_counts_outside_the_level_s_range_are_refused() {
+        let anatomy = Anatomy::new("narrow").unwrap();
+        let max = anatomy.max_ncw(6).unwrap();
+        assert!(anatomy.burst(6, max).is_ok());
+        assert_eq!(anatomy.burst(6, max + 1).unwrap_err(), AnatomyError::Codewords { level: 6, ncw: max + 1, max });
+        assert!(matches!(anatomy.burst(0, 0), Err(AnatomyError::Codewords { .. })));
+        assert_eq!(anatomy.burst(7, 1).unwrap_err(), AnatomyError::UnknownLevel(7));
+        assert!(matches!(Anatomy::new("bogus"), Err(AnatomyError::UnknownMode(_))));
+    }
+}

@@ -31,6 +31,28 @@
   --tl-axis: #586e75;
   --tl-busy: #b58900;
 
+  /* Burst grid (components/burst-draw.ts), read by the canvas through getComputedStyle.
+     Roles differ in lightness as well as hue: pilots brightest, the leader dimmest. */
+  --burst-plot: #002b36;
+  --burst-leader: #4a5f66;
+  --burst-preamble-a: #6c71c4;
+  --burst-preamble-a-empty: #002b36;
+  --burst-preamble-b: #d33682;
+  --burst-pilot: #fdf6e3;
+  --burst-header: #268bd2;
+  --burst-payload: #2aa198;
+  --burst-outline: #eee8d5;
+  --burst-hatch: #002b36;
+  /* Colour map for levels, low to high: viridis, perceptually even and readable
+     without hue. Leaves Solarized on purpose; the same in both schemes. #rrggbb only. */
+  --cmap-0: #440154;
+  --cmap-1: #443983;
+  --cmap-2: #31688e;
+  --cmap-3: #21918c;
+  --cmap-4: #35b779;
+  --cmap-5: #90d743;
+  --cmap-6: #fde725;
+
   --font: system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   --fs-h1: 28px;
@@ -80,6 +102,15 @@
     --tl-lane: #d9d2bf;
     --tl-axis: #93a1a1;
     --tl-hatch-on-ack: #073642;
+
+    --burst-plot: #fdf6e3;
+    --burst-leader: #b8b2a0;
+    --burst-preamble-a-empty: #fdf6e3;
+    --burst-pilot: #073642;
+    --burst-header: #1f6fa8;
+    --burst-payload: #3fb3aa;
+    --burst-outline: #073642;
+    --burst-hatch: #fdf6e3;
   }
 }
 
@@ -541,4 +572,106 @@ input[type="checkbox"] {
 
 .timeline .note.failed {
   fill: var(--fail-text);
+}
+
+/* Burst view (views/ofdm.tsx). */
+.burst {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.burst-grid {
+  position: relative;
+}
+
+.burst-grid canvas {
+  display: block;
+  width: 100%;
+  height: 380px;
+}
+
+.burst-grid .burst-overlay {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+}
+
+.burst-empty {
+  height: 380px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.burst figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.burst .inspect {
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  min-height: 1.5em;
+  padding: 0 var(--space-1);
+}
+
+.burst .status {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  padding: 0 var(--space-1);
+}
+
+.legend .role-leader::before {
+  background: repeating-linear-gradient(-45deg, var(--burst-hatch) 0 2px, var(--burst-leader) 2px 5px);
+  border: 1.5px dashed var(--burst-outline);
+}
+
+.legend .role-preamble-a::before {
+  background: repeating-linear-gradient(0deg, var(--burst-preamble-a) 0 2px, var(--burst-plot) 2px 4px);
+}
+
+.legend .role-preamble-b::before {
+  background: var(--burst-preamble-b);
+}
+
+.legend .role-pilot::before {
+  background: var(--burst-pilot);
+  border: 1px solid var(--control-border);
+}
+
+.legend .role-header::before {
+  background: repeating-linear-gradient(45deg, var(--burst-hatch) 0 2px, var(--burst-header) 2px 5px);
+}
+
+.legend .role-payload::before {
+  background: var(--burst-payload);
+}
+
+.legend .cmap::before {
+  width: 80px;
+  background: linear-gradient(
+    90deg,
+    var(--cmap-0),
+    var(--cmap-1),
+    var(--cmap-2),
+    var(--cmap-3),
+    var(--cmap-4),
+    var(--cmap-5),
+    var(--cmap-6)
+  );
+}
+
+.explainer {
+  max-width: var(--measure);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.explainer section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }

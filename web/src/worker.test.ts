@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
+import type { BurstRequest, FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
 
 /// Frames per 10 ms step at 48 kHz.
 const STEP = 480;
@@ -62,6 +62,52 @@ class FakeSession {
   }
 }
 
+/// Stands in for the wasm `Anatomy`: a burst of `ncw` symbols of 2 carriers, no leader.
+class FakeAnatomy {
+  /// Modes built so far, in order.
+  built: string[] = [];
+  constructor() {
+    wasm.anatomies.push(this);
+  }
+  prepare(mode: string): boolean {
+    if (mode === "bogus") throw new Error('unknown mode "bogus": must be narrow or wide');
+    if (this.built.includes(mode)) return false;
+    this.built.push(mode);
+    return true;
+  }
+  burst(mode: string, level: number, ncw: number): FakeBurst {
+    this.prepare(mode);
+    if (ncw < 1) throw new Error(`${ncw} codewords at level ${level}: must be 1 to 2`);
+    return new FakeBurst(mode, level, ncw);
+  }
+}
+
+class FakeBurst {
+  freed = false;
+  constructor(
+    readonly mode: string,
+    readonly level: number,
+    readonly ncw: number,
+  ) {
+    wasm.bursts.push(this);
+  }
+  meta(): string {
+    return JSON.stringify({ mode: this.mode, level: this.level, ncw: this.ncw });
+  }
+  roles(): Uint8Array {
+    return new Uint8Array(this.ncw * 2).fill(6);
+  }
+  magnitude_db(): Float32Array {
+    return new Float32Array(this.ncw * 2);
+  }
+  stft_db(): Float32Array {
+    return new Float32Array(3);
+  }
+  free() {
+    this.freed = true;
+  }
+}
+
 const wasm = vi.hoisted(() => ({
   /// What the next `init()` call returns.
   load: (): Promise<unknown> => Promise.resolve(),
@@ -70,6 +116,8 @@ const wasm = vi.hoisted(() => ({
   stepThrows: false,
   listThrows: false,
   sessions: [] as FakeSession[],
+  anatomies: [] as FakeAnatomy[],
+  bursts: [] as FakeBurst[],
 }));
 
 vi.mock("../pkg/fornborg_wasm.js", () => ({
@@ -78,6 +126,7 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
     return wasm.load();
   },
   Session: FakeSession,
+  Anatomy: FakeAnatomy,
   scenarios: () => {
     if (wasm.listThrows) throw new Error('scenario "quiet": its default channel is noiseless');
     return JSON.stringify(SCENARIOS);
@@ -146,6 +195,8 @@ beforeEach(async () => {
   wasm.stepThrows = false;
   wasm.listThrows = false;
   wasm.sessions = [];
+  wasm.anatomies = [];
+  wasm.bursts = [];
   posted = [];
   transfers = [];
   opened = [];
@@ -443,5 +494,62 @@ describe("worker", () => {
 
     await vi.waitFor(() => expect(audio().length).toBeGreaterThan(0));
     expect(wasm.sessions[0].audioCalls).toEqual([true]);
+  });
+  const request = (mode = "narrow", ncw = 2): BurstRequest => ({ mode, level: 3, ncw });
+  const bursts = () => posted.flatMap((m) => (m.kind === "burst" ? [m] : []));
+
+  it("answers a burst request under its id, with its arrays transferred", async () => {
+    await send({ kind: "burst", id: 1, request: request() });
+
+    const [reply] = bursts();
+    expect(posted.length).toBe(1);
+    expect(reply.id).toBe(1);
+    expect(reply.burst.meta).toEqual({ mode: "narrow", level: 3, ncw: 2 });
+    expect(reply.burst.roles).toEqual(new Uint8Array(4).fill(6));
+    expect(reply.burst.magnitudeDb.length).toBe(4);
+    expect(reply.burst.stftDb.length).toBe(3);
+    const { roles, magnitudeDb, stftDb } = reply.burst;
+    expect(transfers[0]).toEqual([roles.buffer, magnitudeDb.buffer, stftDb.buffer]);
+    expect(wasm.bursts[0].freed).toBe(true);
+    expect(wasm.sessions).toEqual([]);
+  });
+
+  it("builds each mode's modem once, for the first burst of that mode", async () => {
+    await send({ kind: "burst", id: 1, request: request("narrow") });
+    await send({ kind: "burst", id: 2, request: request("narrow", 1) });
+    await send({ kind: "burst", id: 3, request: request("wide") });
+
+    expect(wasm.anatomies.length).toBe(1);
+    expect(wasm.anatomies[0].built).toEqual(["narrow", "wide"]);
+    expect(bursts().map((m) => m.id)).toEqual([1, 2, 3]);
+  });
+
+  it("reports a burst the wasm refuses, and answers the next", async () => {
+    await send({ kind: "burst", id: 1, request: request("narrow", 0) });
+    await send({ kind: "burst", id: 2, request: request("bogus") });
+    await send({ kind: "burst", id: 3, request: request() });
+
+    expect(posted.slice(0, 2)).toEqual([
+      { id: 1, kind: "error", message: "Error: 0 codewords at level 3: must be 1 to 2" },
+      { id: 2, kind: "error", message: 'Error: unknown mode "bogus": must be narrow or wide' },
+    ]);
+    expect(bursts().map((m) => m.id)).toEqual([3]);
+  });
+
+  it("reports a failed wasm load to a burst request", async () => {
+    wasm.load = () => Promise.reject(new Error("no wasm"));
+    await send({ kind: "burst", id: 1, request: request() });
+    expect(posted).toEqual([{ id: 1, kind: "error", message: "Error: no wasm" }]);
+  });
+
+  it("answers a burst request without disturbing a running session", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(1) });
+    await send({ kind: "burst", id: 2, request: request() });
+    const count = posted.length;
+
+    expect(bursts().map((m) => m.id)).toEqual([2]);
+    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true));
+    expect(wasm.sessions[0].freed).toBe(false);
   });
 });
