@@ -115,7 +115,16 @@ export function regions(meta: BurstMeta): { name: string; label: string; from: n
 
 /// The roles the canvas fills; preamble A's empty carriers stay unpainted.
 type FilledRole = Exclude<Role, "preamble-a-empty">;
-const FILLED: FilledRole[] = ["leader", "preamble-a", "preamble-b", "pilot", "header", "payload"];
+/// The custom property of each filled role. A `Record` so a role added to `Role`
+/// fails to compile here until it has a colour.
+const ROLE_VARS: Record<FilledRole, string> = {
+  leader: "--burst-leader",
+  "preamble-a": "--burst-preamble-a",
+  "preamble-b": "--burst-preamble-b",
+  pilot: "--burst-pilot",
+  header: "--burst-header",
+  payload: "--burst-payload",
+};
 
 /// The single colours the canvas reads, by the custom property each comes from.
 const COLOURS = {
@@ -148,8 +157,7 @@ function rgb(hex: string): [number, number, number] | undefined {
 /// empty colour and keeps drawing in the one before, so no palette is better than
 /// one with a gap.
 export function parsePalette(v: (name: string) => string): Palette | string {
-  const roleNames = FILLED.map((r) => `--burst-${r}`);
-  for (const name of [...Object.values(COLOURS), ...roleNames, "--fs-chart", "--font"]) {
+  for (const name of [...Object.values(COLOURS), ...Object.values(ROLE_VARS), "--fs-chart", "--font"]) {
     if (v(name) === "") return `the canvas colour ${name} is not set in style.css`;
   }
   const cmap: [number, number, number][] = [];
@@ -162,7 +170,7 @@ export function parsePalette(v: (name: string) => string): Palette | string {
   const colours = Object.fromEntries(Object.entries(COLOURS).map(([k, name]) => [k, v(name)])) as Record<keyof typeof COLOURS, string>;
   return {
     ...colours,
-    roles: Object.fromEntries(FILLED.map((r) => [r, v(`--burst-${r}`)])) as Record<FilledRole, string>,
+    roles: Object.fromEntries(Object.entries(ROLE_VARS).map(([r, name]) => [r, v(name)])) as Record<FilledRole, string>,
     font: `${v("--fs-chart")} ${v("--font")}`,
     cmap,
   };

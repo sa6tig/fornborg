@@ -251,8 +251,10 @@ struct JsStft {
 #[serde(rename_all = "camelCase")]
 struct JsCoding {
     codewords: usize,
-    /// Information bits per codeword: data bytes, then for the payload a CRC-32.
+    /// Information bits per codeword: `data_bytes`, then for the payload a CRC-32.
     info_bits: usize,
+    /// The payload's data bytes per codeword; the header's 12 packed bytes.
+    data_bytes: usize,
     code_bits: usize,
     bits_per_point: usize,
 }
@@ -262,6 +264,7 @@ impl From<&Part> for JsCoding {
         Self {
             codewords: p.coded.coded.len() / p.coded.n,
             info_bits: p.coded.k,
+            data_bytes: p.coded.data_bytes,
             code_bits: p.coded.n,
             bits_per_point: p.bits_per_point(),
         }
@@ -596,6 +599,50 @@ mod tests {
             fast_car["defaults"]["fading"],
             fornborg_core::Faded::fast_car().defaults().fading.unwrap().to_string()
         );
+    }
+
+    /// Decodes every text byte of a burst from its boundary arrays as
+    /// `web/src/components/trace.ts` does: coded bits numbered header first, a coded
+    /// bit's cell as `cell * 8 + bit`, a point's first bit highest in `cell_bits`, an
+    /// information bit as its coded bit of the same index, XORed with its scramble bit.
+    #[test]
+    fn the_page_s_reading_of_the_bit_arrays_gives_back_the_text() {
+        let mut anatomy = JsAnatomy::default();
+        for (mode, level) in [("narrow", 5.0), ("wide", 0.0), ("wide", 3.0)] {
+            let b = anatomy.build(mode, level, 2.0).unwrap();
+            let m: Value = serde_json::from_str(&b.meta).unwrap();
+            let c = |part: &str, k: &str| m[part][k].as_u64().unwrap() as usize;
+            let header_coded = c("header", "codewords") * c("header", "codeBits");
+            let header_info = c("header", "codewords") * c("header", "infoBits");
+            let (k, n, bps, size) = (
+                c("payload", "infoBits"),
+                c("payload", "codeBits"),
+                c("payload", "bitsPerPoint"),
+                c("payload", "dataBytes"),
+            );
+            let payload_role = Role::Payload as u8;
+            let text = Anatomy::TEXT.as_bytes();
+            for j in 0..2 {
+                for byte in 0..size {
+                    let mut v = 0u8;
+                    for i in 0..8 {
+                        let at = b.bit_cells[header_coded + j * n + 8 * byte + i] as usize;
+                        let (cell, bit) = (at / 8, at % 8);
+                        assert_eq!(b.roles[cell], payload_role, "{mode} level {level}");
+                        let sent = (b.cell_bits[cell] >> (bps - 1 - bit)) & 1;
+                        let info = header_info + j * k + 8 * byte + i;
+                        let data = sent ^ b.scramble_bits[info];
+                        assert_eq!(data, b.data_bits[info], "{mode} level {level} codeword {j} byte {byte} bit {i}");
+                        v = (v << 1) | data;
+                    }
+                    assert_eq!(
+                        v,
+                        text[(j * size + byte) % text.len()],
+                        "{mode} level {level} codeword {j} byte {byte}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

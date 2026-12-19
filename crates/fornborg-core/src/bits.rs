@@ -14,6 +14,9 @@ use std::sync::OnceLock;
 use vardefm_fec::{bytes_to_bits, crc, permutation, scramble_bits, Ldpc};
 use vardefm_modem::{CW_BITS, HDR_CODE_BITS, HDR_INFO_BITS, LEVELS};
 
+/// The CRC-32 after each payload codeword's data.
+const CRC_BYTES: usize = 4;
+
 const SEED_CODE: u32 = 0x1d9c_0000;
 const SEED_HDR_CODE: u32 = 0x1d9c_1000;
 const SEED_SCRAMBLE: u32 = 0x5c4a_0000;
@@ -79,6 +82,9 @@ pub struct Coded {
     pub n: usize,
     /// Information bits per codeword.
     pub k: usize,
+    /// Bytes per codeword the caller gave, before any CRC this copy appends: the
+    /// payload's data bytes, or the header's 12 packed bytes, its own CRC-16 included.
+    pub data_bytes: usize,
     /// Information bits before scrambling, `k` per codeword, MSB of each byte first.
     pub data: Vec<u8>,
     /// What scrambling XORs onto `data`, `k` per codeword.
@@ -98,6 +104,7 @@ pub fn header(packed: &[u8; 12]) -> Coded {
     Coded {
         n: HDR_CODE_BITS,
         k: HDR_INFO_BITS,
+        data_bytes: packed.len(),
         coded: codes.header.encode(&info),
         slot: permutation(SEED_HDR_INTERLEAVE, HDR_CODE_BITS),
         data,
@@ -113,12 +120,16 @@ pub fn payload(level: u8, payload: &[Vec<u8>]) -> Coded {
     let mut out = Coded {
         n: CW_BITS,
         k: code.k,
+        data_bytes: code.k / 8 - CRC_BYTES,
         data: Vec::with_capacity(payload.len() * code.k),
         scramble: Vec::with_capacity(payload.len() * code.k),
         coded: Vec::with_capacity(payload.len() * CW_BITS),
         slot: permutation(SEED_INTERLEAVE, payload.len() * CW_BITS),
     };
     for (j, bytes) in payload.iter().enumerate() {
+        // invariant: the caller cuts every codeword to `Modem::payload_bytes(level)`;
+        // any other length would leave `data` and `scramble` misaligned.
+        assert_eq!(bytes.len(), out.data_bytes, "codeword {j} has the wrong length");
         let mut bytes = bytes.clone();
         bytes.extend_from_slice(&crc::crc32(&bytes).to_be_bytes());
         let data = bytes_to_bits(&bytes);

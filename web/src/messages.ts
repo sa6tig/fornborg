@@ -61,8 +61,9 @@ export type StftInfo = { hop: number; window: number; frames: number; bins: numb
 
 /// Mirrors `JsCoding` in `crates/fornborg-wasm/src/lib.rs`: how the header or the
 /// payload is coded. Each codeword sends `codeBits` bits: its `infoBits` scrambled
-/// information bits first, then parity.
-export type CodingInfo = { codewords: number; infoBits: number; codeBits: number; bitsPerPoint: number };
+/// information bits first, then parity. `dataBytes`: the payload's data bytes per
+/// codeword, before its CRC-32; the header's 12 packed bytes.
+export type CodingInfo = { codewords: number; infoBits: number; dataBytes: number; codeBits: number; bitsPerPoint: number };
 
 /// Mirrors `JsBurstMeta` in `crates/fornborg-wasm/src/lib.rs`. Frequencies in Hz,
 /// lengths in samples at `fs`, symbol counts per part in the order sent: leader,

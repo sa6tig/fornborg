@@ -68,9 +68,6 @@ export function bitsByCell(data: BurstData): Int32Array {
   return out;
 }
 
-/// The bytes of text in each payload codeword: its information bytes less the CRC-32.
-export const textBytes = (m: BurstMeta) => m.payload.infoBits / 8 - 4;
-
 /// The information bytes of payload codeword `j`, before scrambling: its data, then its CRC-32.
 export function codewordBytes(data: BurstData, j: number): number[] {
   const m = data.meta;

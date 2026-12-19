@@ -2,7 +2,7 @@ import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, drawTrace, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
 import { drawConstellation, drawConstellationHover, extent } from "../components/constellation-draw";
-import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, textBytes, type Trace, tracedBits } from "../components/trace";
+import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, type Trace, tracedBits } from "../components/trace";
 import * as engine from "../engine";
 import type { BurstData, BurstMeta, LevelInfo, Role } from "../messages";
 
@@ -347,7 +347,8 @@ const point = (xy: Float32Array, cell: number) => `I ${signed(xy[2 * cell])}, Q 
 function CellBits({ data, cell, byCell }: { data: BurstData; cell: number; byCell: Int32Array }) {
   const bits = [0, 1, 2, 3, 4, 5, 6, 7].map((b) => byCell[cell * 8 + b]).filter((g) => g >= 0);
   const coded = bits.map((g) => codedBit(data, g));
-  const perAxis = coded.length === 1 ? 1 : coded.length / 2;
+  const bps = (coded[0]?.part === "header" ? data.meta.header : data.meta.payload).bitsPerPoint;
+  const perAxis = bps === 1 ? 1 : bps / 2;
   return (
     <>
       <p>
@@ -358,7 +359,7 @@ function CellBits({ data, cell, byCell }: { data: BurstData; cell: number; byCel
           const axis = c.bit < perAxis ? "I" : "Q";
           const of = c.part === "header" ? "header codeword" : `payload codeword ${c.codeword}`;
           const byte = Math.floor(c.index / 8);
-          const crc = c.part === "payload" && byte >= textBytes(data.meta);
+          const crc = c.part === "payload" && byte >= data.meta.payload.dataBytes;
           const what =
             c.data === undefined
               ? `parity bit ${c.index}: sent ${c.sent}`
@@ -390,13 +391,13 @@ function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | u
     const codeword = Number(el.dataset.cw);
     pick(el.dataset.byte === undefined ? { kind: "codeword", codeword } : { kind: "byte", codeword, byte: Number(el.dataset.byte) });
   };
-  const text = textBytes(m);
+  const text = m.payload.dataBytes;
   const all = useMemo(() => Array.from({ length: m.payload.codewords }, (_, j) => codewordBytes(data, j)), [data]);
   return (
     <section class="card trace">
       <h2>Trace</h2>
       <p class="hint">
-        Pick a byte of the text to light up the 8 cells that send its bits, a codeword to light up all{" "}
+        Pick a byte of the text to light up the cells that send its 8 bits, a codeword to light up all{" "}
         {m.payload.codeBits} of its coded bits, or the header for its {m.header.codeBits}. Pick it again to clear.
       </p>
       <p>
@@ -447,7 +448,7 @@ function TraceDetail({ data, trace }: { data: BurstData; trace: Trace | undefine
   const coded = bits.map((g) => codedBit(data, g));
   const nc = m.numCarriers;
   const v = codewordBytes(data, trace.codeword)[trace.byte];
-  const crc = trace.byte >= textBytes(m);
+  const crc = trace.byte >= m.payload.dataBytes;
   return (
     <>
       <p>
@@ -528,7 +529,8 @@ function Constellation({ data, traced, hover }: { data: BurstData; traced: numbe
       <figcaption>
         {data.meta.levelName}: each payload cell's point as a receiver reads it back from this clean burst (dots), over
         the points the level sends (crosses). I across, Q up. Traced cells are drawn larger and outlined; the cell
-        under the pointer is ringed. Spread comes only from the transmitter's clipping and low-pass.
+        under the pointer is ringed. The spread comes from the transmitter's clipping and low-pass, directly and through
+        the channel estimate the receiver takes from preamble B.
       </figcaption>
     </figure>
   );

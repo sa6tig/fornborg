@@ -63,7 +63,7 @@ impl Role {
 const MIN_DB: f32 = -120.0;
 
 /// The payload: readable English, repeated for as long as the codewords need.
-const TEXT: &str = "vardeFM sends data over an FM radio as sound. Each burst opens with a leader \
+pub(crate) const TEXT: &str = "vardeFM sends data over an FM radio as sound. Each burst opens with a leader \
 while the radio keys up, then two preambles that let the receiver find the burst and measure the \
 channel. A short header names the speed level and the number of codewords. The payload follows: \
 this text, cut into codewords, scrambled, LDPC coded, interleaved and spread over the data carriers \
@@ -163,8 +163,8 @@ pub struct BurstAnatomy {
     pub ideal: Vec<Complex32>,
     /// Same order as `roles`: the point `Ofdm::demodulate` reads back from the burst's
     /// own audio, equalised by preamble B, for header and payload cells; NaN in every
-    /// other cell. It differs from `ideal` only by the transmitter's clipping and
-    /// low-pass.
+    /// other cell. It differs from `ideal` by the transmitter's clipping and low-pass,
+    /// both directly and through the channel estimate taken from preamble B.
     pub equalised: Vec<Complex32>,
     pub header: Part,
     pub payload: Part,
@@ -195,6 +195,9 @@ pub struct Anatomy {
 }
 
 impl Anatomy {
+    /// The text every burst's payload carries, from its first byte, repeated as needed.
+    pub const TEXT: &'static str = TEXT;
+
     pub fn new(mode: &str) -> Result<Self, AnatomyError> {
         let params = OfdmParams::by_name(mode).ok_or_else(|| AnatomyError::UnknownMode(mode.into()))?;
         let fft = FftPlanner::new().plan_fft_forward(params.nfft);
@@ -582,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn a_traced_byte_is_its_text_s_8_bits_on_8_cells_that_send_them() {
+    fn a_traced_byte_is_its_text_s_8_bits_sent_on_payload_cells() {
         let anatomy = Anatomy::new("narrow").unwrap();
         let nc = anatomy.params().num_carriers;
         for level in [0u8, 3, 6] {
