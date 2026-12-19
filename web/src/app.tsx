@@ -3,9 +3,11 @@ import { COPYRIGHT, LINKS } from "./links";
 import { route, startRouter } from "./router";
 import { About } from "./views/about";
 import { Demo } from "./views/demo";
+import { Faq } from "./views/faq";
 
 const ROUTES: Record<string, { title: string; view: ComponentType }> = {
   "/demo": { title: "Demo", view: Demo },
+  "/faq": { title: "FAQ", view: Faq },
   "/about": { title: "About", view: About },
 };
 startRouter(Object.keys(ROUTES), "/demo");
