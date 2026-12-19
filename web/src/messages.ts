@@ -39,8 +39,10 @@ export type ScenarioInfo = { name: string; description: string; defaults: Scenar
 export const sendsAudio = (speed: number, sound: boolean) => sound && (speed === 1 || speed === 2);
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
+/// `data`: `bytes` of payload reached the host of `station`.
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
+  | { kind: "data"; t: number; station: number; bytes: number; text: string }
   | { kind: "tx"; t: number; station: number; burst: string; level: number; ncw: number; seconds: number; text: string }
   | { kind: "rx"; t: number; station: number; burst: string; ncw: number; ok: number; snr_db: number; text: string };
 

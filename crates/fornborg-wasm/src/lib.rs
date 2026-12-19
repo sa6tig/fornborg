@@ -2,16 +2,18 @@
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Detector, Event, Fading, PairConfig, Session, State, CHANNELS};
+use fornborg_core::{Detector, Event, Fading, HostOut, PairConfig, Session, State, CHANNELS};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 /// An [`Event`] as the page reads it. Mirrored by `JsEvent` in `web/src/messages.ts`.
-/// `text` is the event's log line.
+/// `text` is the event's log line. A `Data` is a [`HostOut::Data`]: `bytes` reached the
+/// host of `station`.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum JsEvent {
     Host { t: f64, station: usize, text: String },
+    Data { t: f64, station: usize, bytes: usize, text: String },
     Tx { t: f64, station: usize, burst: String, level: u8, ncw: u8, seconds: f32, text: String },
     Rx { t: f64, station: usize, burst: String, ncw: u8, ok: usize, snr_db: f32, text: String },
 }
@@ -20,6 +22,7 @@ impl From<&Event> for JsEvent {
     fn from(e: &Event) -> Self {
         let text = e.to_string();
         match *e {
+            Event::Host { t, station, out: HostOut::Data(ref d) } => JsEvent::Data { t, station, bytes: d.len(), text },
             Event::Host { t, station, .. } => JsEvent::Host { t, station, text },
             Event::Tx { t, station, header: h, seconds } => {
                 JsEvent::Tx { t, station, burst: format!("{:?}", h.kind), level: h.level, ncw: h.ncw, seconds, text }
@@ -234,6 +237,9 @@ mod tests {
             assert!(r["t"].as_f64().unwrap() >= tx_end - early_s);
         }
         assert!(events.iter().all(|e| e["text"].as_str().is_some_and(|s| !s.is_empty())));
+        let delivered: u64 =
+            of("data").iter().filter(|e| e["station"] == 1).map(|e| e["bytes"].as_u64().unwrap()).sum();
+        assert_eq!(delivered, fornborg_core::Clean::TEXT.len() as u64);
     }
 
     #[test]

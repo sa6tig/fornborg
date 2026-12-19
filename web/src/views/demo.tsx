@@ -5,6 +5,7 @@ import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
 import { type Controls, loadDefaults, toConfig } from "../controls";
 import * as engine from "../engine";
+import { goodputLines } from "../goodput";
 import { type End, Hold, type Released, STALL_MS } from "../hold";
 import { type Detector, type JsEvent, type ScenarioInfo, sendsAudio } from "../messages";
 
@@ -110,6 +111,7 @@ export function Demo() {
     print(
       `${m.state}: ${m.simS.toFixed(2)} s simulated in ${(m.ms / 1000).toFixed(2)} s, ` +
         `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
+      ...goodputLines(events.value, m.simS),
     );
     running.value = false;
     session.current = undefined;
