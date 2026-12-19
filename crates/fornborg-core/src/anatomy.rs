@@ -130,8 +130,8 @@ const STFT_HOPS_PER_WINDOW: usize = 16;
 const STFT_OVERSAMPLE: usize = 8;
 
 /// A short-time spectrum of the burst's audio: Hann window of the mode's `nfft`,
-/// hop `nfft / 16`, zero-padded to 8 bins per carrier, from 0 Hz to just above the TX
-/// low-pass.
+/// hop `nfft / STFT_HOPS_PER_WINDOW`, zero-padded to `STFT_OVERSAMPLE` bins per carrier,
+/// from 0 Hz to just above the TX low-pass.
 #[derive(Clone, Debug)]
 pub struct Stft {
     /// Samples between frames. Frame `f` covers samples `f * hop .. f * hop + window`.
@@ -140,7 +140,7 @@ pub struct Stft {
     pub frames: usize,
     /// Bins per frame, from bin 0; bin `b` is at `b * bin_hz`.
     pub bins: usize,
-    /// Spacing of the bins, Hz: an eighth of the carrier spacing.
+    /// Spacing of the bins, Hz: the carrier spacing over `STFT_OVERSAMPLE`.
     pub bin_hz: f32,
     /// Frame by frame, `frames * bins` values, dB, scaled so that a band of carriers
     /// with random values, such as a burst's payload, reads on average as in
@@ -480,8 +480,8 @@ mod tests {
             let p = anatomy.params();
             let b = anatomy.burst(1, 2).unwrap();
             let s = &b.stft;
-            assert_eq!((s.window, s.hop), (p.nfft, p.nfft / 16));
-            assert_eq!(s.bin_hz, p.bin_hz() / 8.0);
+            assert_eq!((s.window, s.hop), (p.nfft, p.nfft / STFT_HOPS_PER_WINDOW));
+            assert_eq!(s.bin_hz, p.bin_hz() / STFT_OVERSAMPLE as f32);
             assert_eq!(s.db.len(), s.frames * s.bins);
             assert!((s.frames - 1) * s.hop + s.window <= b.samples && s.frames * s.hop + s.window > b.samples);
             assert!((s.bins - 1) as f32 * s.bin_hz >= anatomy.modem.ofdm.tx_lowpass_hz(), "{mode}");

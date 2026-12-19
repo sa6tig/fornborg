@@ -302,9 +302,9 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   drawAxes(ctx, g, meta, pal);
 }
 
-/// Where the spectrogram lands: frames `f0` onwards, one row each, stretched evenly
-/// from `y0` to `y1`. Undefined when no frame is drawn.
-function stftRect(g: Geometry, meta: BurstMeta): { f0: number; y0: number; y1: number } | undefined {
+/// Where the spectrogram lands: frames `f0` onwards stretched evenly from `y0` to `y1`,
+/// and its bins, one column each, from `x0` to `x1`. Undefined when no frame is drawn.
+export function stftRect(g: Geometry, meta: BurstMeta): { f0: number; x0: number; x1: number; y0: number; y1: number } | undefined {
   const { stft } = meta;
   // Frames centred before the first sample drawn to scale belong to the collapsed leader.
   const f0 = Math.max(0, Math.ceil((g.sample0 - stft.window / 2) / stft.hop));
@@ -312,7 +312,7 @@ function stftRect(g: Geometry, meta: BurstMeta): { f0: number; y0: number; y1: n
   const centre = (f: number) => f * stft.hop + stft.window / 2;
   const y0 = Math.max(yOf(g, centre(f0) - stft.hop / 2), g.y0);
   const y1 = Math.min(yOf(g, centre(stft.frames - 1) + stft.hop / 2), g.bottom);
-  return y1 > y0 ? { f0, y0, y1 } : undefined;
+  return y1 > y0 ? { f0, x0: g.left, x1: g.right, y0, y1 } : undefined;
 }
 
 /// The spectrogram frame drawn at canvas height `y`, CSS pixels; undefined where none is drawn.
@@ -322,12 +322,17 @@ export function frameAt(g: Geometry, meta: BurstMeta, y: number): number | undef
   return r.f0 + Math.floor(((y - r.y0) / (r.y1 - r.y0)) * (meta.stft.frames - r.f0));
 }
 
-/// Frames `f0` onwards of `db` (`bins` per frame, dB), fitted to at most `rows` rows:
+/// The spectrogram bin at carrier `carrier`'s centre.
+export function stftBin(meta: BurstMeta, carrier: number): number {
+  return Math.round(((meta.firstBin + carrier) * meta.binHz) / meta.stft.binHz);
+}
+
+/// Frames `f0` to `total` of `db` (`bins` per frame, dB), fitted to at most `rows` rows:
 /// each row is the mean power of the frames that fall on it. With no more frames than
 /// rows, the frames come back as they are.
-export function fitRows(db: Float32Array, bins: number, f0: number, rows: number): { rows: number; db: Float32Array } {
-  const frames = db.length / bins - f0;
-  if (frames <= rows) return { rows: frames, db: db.subarray(f0 * bins) };
+export function fitRows(db: Float32Array, bins: number, total: number, f0: number, rows: number): { rows: number; db: Float32Array } {
+  const frames = total - f0;
+  if (frames <= rows) return { rows: frames, db: db.subarray(f0 * bins, total * bins) };
   const out = new Float32Array(rows * bins);
   const power = new Float64Array(bins);
   for (let row = 0; row < rows; row++) {
@@ -349,7 +354,7 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
   // Without smoothing, drawImage would drop the frames between device pixel rows,
   // and the ones it keeps alias into streaks.
   const deviceRows = Math.max(1, Math.round((r.y1 - r.y0) * ctx.getTransform().d));
-  const fit = fitRows(data.stftDb, stft.bins, r.f0, deviceRows);
+  const fit = fitRows(data.stftDb, stft.bins, stft.frames, r.f0, deviceRows);
   const frames = fit.rows;
   // One image row per fitted row, one column per bin: time down, frequency across.
   const img = new ImageData(stft.bins, frames);
@@ -368,7 +373,7 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
   tile.height = frames;
   tile.getContext("2d")?.putImageData(img, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(tile, g.left, r.y0, g.right - g.left, r.y1 - r.y0);
+  ctx.drawImage(tile, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
 }
 
 function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, pal: Palette) {

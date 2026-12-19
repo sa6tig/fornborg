@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BurstMeta } from "../messages";
-import { canvasHeight, cellAt, fitRows, frameAt, geometry, parsePalette, symbolCount } from "./burst-draw";
+import { canvasHeight, cellAt, fitRows, frameAt, geometry, parsePalette, stftBin, stftRect, symbolCount } from "./burst-draw";
 
 /// The parts of a burst's meta the geometry reads, for a mode at 48 kHz.
 const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, leader: number, header: number): BurstMeta => {
@@ -41,16 +41,20 @@ describe("burst geometry", () => {
     }
 
     it(`draws each carrier's own spectrogram bin over the carrier's centre (${mode})`, () => {
-      const g = geometry(m, 760, canvasHeight(m, true), true);
-      const { bins, binHz } = m.stft;
-      const perCarrier = m.binHz / binHz;
+      const withFrames = { ...m, stft: { ...m.stft, frames: (m.samples - m.stft.window) / m.stft.hop + 1 } };
+      const g = geometry(withFrames, 760, canvasHeight(withFrames, true), true);
+      const r = stftRect(g, withFrames);
+      expect(r).toBeDefined();
+      if (!r) return;
       for (let k = 0; k < m.numCarriers; k++) {
-        // The image has one column per bin and is stretched from g.left to g.right.
-        const b = perCarrier * (m.firstBin + k);
-        const column = g.left + ((b + 0.5) / bins) * (g.right - g.left);
+        const column = r.x0 + ((stftBin(m, k) + 0.5) / m.stft.bins) * (r.x1 - r.x0);
         const centre = g.left + (((m.firstBin + k) * m.binHz - g.fLow) / (g.fHigh - g.fLow)) * (g.right - g.left);
         expect(column).toBeCloseTo(centre, 6);
       }
+    });
+
+    it(`reads each carrier's level at its own spectrogram bin (${mode})`, () => {
+      for (let k = 0; k < m.numCarriers; k++) expect(stftBin(m, k)).toBe(8 * (m.firstBin + k));
     });
 
     it(`answers the collapsed leader with its first symbol (${mode})`, () => {
@@ -113,23 +117,29 @@ describe("spectrogram rows", () => {
   const db = Float32Array.from({ length: 10 * bins }, (_, i) => (i % 2 === 0 ? 1 : -1) * Math.floor(i / bins));
 
   it("keeps the frames as they are when they fit", () => {
-    const fit = fitRows(db, bins, 3, 7);
+    const fit = fitRows(db, bins, 10, 3, 7);
     expect(fit.rows).toBe(7);
     expect(Array.from(fit.db)).toEqual(Array.from(db.subarray(3 * bins)));
   });
 
   it("gives each row the mean power of its frames, every frame used once", () => {
-    const fit = fitRows(db, bins, 1, 3);
-    expect(fit.rows).toBe(3);
-    // Frames 1 to 9 into 3 rows: 1-3, 4-6, 7-9.
     const mean = (fs: number[], sign: number) => 10 * Math.log10(fs.reduce((s, f) => s + 10 ** ((sign * f) / 10), 0) / fs.length);
-    const want = [[1, 2, 3], [4, 5, 6], [7, 8, 9]].flatMap((fs) => [mean(fs, 1), mean(fs, -1)]);
+    const fit = fitRows(db, bins, 10, 0, 3);
+    expect(fit.rows).toBe(3);
+    // Frames 0 to 9 into 3 rows: the split is uneven, and frame 9 still counts.
+    const want = [[0, 1, 2], [3, 4, 5], [6, 7, 8, 9]].flatMap((fs) => [mean(fs, 1), mean(fs, -1)]);
     fit.db.forEach((d, i) => expect(d).toBeCloseTo(want[i], 4));
+  });
+
+  it("uses only the frames the meta counts", () => {
+    const fit = fitRows(db, bins, 6, 0, 2);
+    expect(Array.from(fit.db)).toEqual(Array.from(fitRows(db.subarray(0, 6 * bins), bins, 6, 0, 2).db));
+    expect(fitRows(db, bins, 6, 2, 7).db.length).toBe(4 * bins);
   });
 
   it("reads a steady level the same after fitting", () => {
     const flat = new Float32Array(40 * bins).fill(-12);
-    fitRows(flat, bins, 0, 6).db.forEach((d) => expect(d).toBeCloseTo(-12, 4));
+    fitRows(flat, bins, 40, 0, 6).db.forEach((d) => expect(d).toBeCloseTo(-12, 4));
   });
 });
 

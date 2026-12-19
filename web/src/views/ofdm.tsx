@@ -1,6 +1,6 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, drawTrace, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, drawTrace, frameAt, geometry, type Layer, readPalette, regions, stftBin } from "../components/burst-draw";
 import { drawConstellation, drawConstellationHover, extent } from "../components/constellation-draw";
 import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, type Trace, tracedBits } from "../components/trace";
 import * as engine from "../engine";
@@ -320,7 +320,7 @@ function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | und
   const level =
     f === undefined
       ? `measured ${cell}`
-      : `spectrogram ${data.stftDb[f * m.stft.bins + Math.round(hz / m.stft.binHz)].toFixed(1)} dB at ` +
+      : `spectrogram ${data.stftDb[f * m.stft.bins + stftBin(m, at.carrier)].toFixed(1)} dB at ` +
         `${((f * m.stft.hop + m.stft.window / 2) / m.fsHz).toFixed(3)} s (cell ${cell})`;
   const sends = role === "header" || role === "payload";
   return (
