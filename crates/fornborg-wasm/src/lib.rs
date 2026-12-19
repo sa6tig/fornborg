@@ -278,16 +278,18 @@ fn role_names() -> Vec<&'static str> {
     names
 }
 
-fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> JsBurstMeta {
+fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> Result<JsBurstMeta, String> {
     let p = anatomy.params();
-    JsBurstMeta {
+    let levels = (0..LEVELS.len() as u8)
+        .map(|l| Ok(JsLevel { name: LEVELS[usize::from(l)].name, max_ncw: anatomy.max_ncw(l)? }))
+        .collect::<Result<_, fornborg_core::AnatomyError>>()
+        .map_err(|e| e.to_string())?;
+    Ok(JsBurstMeta {
         mode: p.name,
         level: b.level,
         level_name: LEVELS[usize::from(b.level)].name,
         ncw: b.ncw,
-        levels: (0..LEVELS.len() as u8)
-            .map(|l| JsLevel { name: LEVELS[usize::from(l)].name, max_ncw: anatomy.modem().max_ncw(l) })
-            .collect(),
+        levels,
         roles: role_names(),
         fs_hz: p.fs,
         first_bin: p.first_bin,
@@ -299,7 +301,7 @@ fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> JsBurstMeta {
         payload_symbols: b.layout.payload,
         samples: b.samples,
         stft: JsStft { hop: b.stft.hop, window: b.stft.window, frames: b.stft.frames, bins: b.stft.bins },
-    }
+    })
 }
 
 /// The modems of the burst view, one per mode, each built on first use and kept.
@@ -329,7 +331,7 @@ impl JsAnatomy {
         let (anatomy, _) = self.get(mode)?;
         let b = anatomy.burst(level, ncw as usize).map_err(|e| e.to_string())?;
         // invariant: the meta holds only strings and finite numbers, which always serialize.
-        let meta = serde_json::to_string(&meta(anatomy, &b)).expect("burst meta serializes");
+        let meta = serde_json::to_string(&meta(anatomy, &b)?).expect("burst meta serializes");
         Ok(JsBurst {
             meta,
             roles: b.roles.iter().map(|&r| r as u8).collect(),

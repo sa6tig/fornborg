@@ -8,7 +8,7 @@ mod pair;
 mod scenarios;
 mod session;
 
-pub use anatomy::{roles, Anatomy, AnatomyError, BurstAnatomy, Layout, Role, Stft, MIN_DB, TEXT};
+pub use anatomy::{Anatomy, AnatomyError, BurstAnatomy, Layout, Role, Stft};
 pub use clean::Clean;
 pub use pair::{ConfigError, Event, Pair, PairConfig, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
 pub use scenarios::{Bulk, Faded, Marginal, NoAnswer};

@@ -4,7 +4,7 @@ import type { BurstData, BurstMeta, Role } from "../messages";
 export type Layer = "roles" | "magnitude" | "spectrogram";
 
 /// The colour map's range, dB, the same in both modes. A burst's loudest cells reach
-/// about +6 dB and the spectrogram about +11 dB; wide mode's lowest carriers sit about
+/// about +6 dB and the spectrogram's loudest pixels +5 to +11 dB; wide mode's lowest carriers sit about
 /// 12 dB down by its tilt, and 64QAM's inner points about 17 dB below its outer ones.
 /// The empty bins of preamble A, near -50 dB in wide mode and below -90 dB in narrow,
 /// fall below the range.
@@ -229,8 +229,9 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   const [, bandRight] = carrierX(g, meta, nc - 1);
   const span = (from: number, to: number): [number, number] => [symbolY(g, meta, from)[0], symbolY(g, meta, to - 1)[1]];
 
-  // Roles never rest on hue alone: the leader is cross-hatched and the header hatched,
-  // preamble A shows its empty carriers, and every part is outlined and named.
+  // Roles never rest on hue alone: the leader and the header are hatched in opposite
+  // directions, the leader's outline is dashed, preamble A shows its empty carriers, and
+  // every part is outlined and named.
   if (layer === "roles") {
     for (const r of regions(meta)) {
       const angle = r.name === "leader" ? -45 : r.name === "header" ? 45 : undefined;
@@ -271,12 +272,32 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   drawAxes(ctx, g, meta, pal);
 }
 
-function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, pal: Palette) {
-  const { stft } = data.meta;
+/// Where the spectrogram lands: frames `f0` onwards, one row each, stretched evenly
+/// from `y0` to `y1`. Undefined when no frame is drawn.
+function stftRect(g: Geometry, meta: BurstMeta): { f0: number; y0: number; y1: number } | undefined {
+  const { stft } = meta;
   // Frames centred before the first sample drawn to scale belong to the collapsed leader.
   const f0 = Math.max(0, Math.ceil((g.sample0 - stft.window / 2) / stft.hop));
+  if (stft.frames - f0 <= 0 || stft.bins === 0) return undefined;
+  const centre = (f: number) => f * stft.hop + stft.window / 2;
+  const y0 = Math.max(yOf(g, centre(f0) - stft.hop / 2), g.y0);
+  const y1 = Math.min(yOf(g, centre(stft.frames - 1) + stft.hop / 2), g.bottom);
+  return y1 > y0 ? { f0, y0, y1 } : undefined;
+}
+
+/// The spectrogram frame drawn at canvas height `y`, CSS pixels; undefined where none is drawn.
+export function frameAt(g: Geometry, meta: BurstMeta, y: number): number | undefined {
+  const r = stftRect(g, meta);
+  if (!r || y < r.y0 || y >= r.y1) return undefined;
+  return r.f0 + Math.floor(((y - r.y0) / (r.y1 - r.y0)) * (meta.stft.frames - r.f0));
+}
+
+function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, pal: Palette) {
+  const { stft } = data.meta;
+  const r = stftRect(g, data.meta);
+  if (!r) return;
+  const { f0 } = r;
   const frames = stft.frames - f0;
-  if (frames <= 0 || stft.bins === 0) return;
   // One image row per frame, one column per bin: time down, frequency across.
   const img = new ImageData(stft.bins, frames);
   for (let f = 0; f < frames; f++) {
@@ -293,11 +314,8 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
   tile.width = stft.bins;
   tile.height = frames;
   tile.getContext("2d")?.putImageData(img, 0, 0);
-  const centre = (f: number) => f * stft.hop + stft.window / 2;
-  const y0 = Math.max(yOf(g, centre(f0) - stft.hop / 2), g.y0);
-  const y1 = Math.min(yOf(g, centre(stft.frames - 1) + stft.hop / 2), g.bottom);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(tile, g.left, y0, g.right - g.left, y1 - y0);
+  ctx.drawImage(tile, g.left, r.y0, g.right - g.left, r.y1 - r.y0);
 }
 
 function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, pal: Palette) {

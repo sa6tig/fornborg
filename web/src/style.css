@@ -32,12 +32,12 @@
   --tl-busy: #b58900;
 
   /* Burst grid (components/burst-draw.ts), read by the canvas through getComputedStyle.
-     Roles differ in lightness as well as hue: pilots brightest, the leader dimmest. The
+     Roles differ in lightness as well as hue: pilots stand out most against the plot,
+     the leader least. The
      leader, and the light scheme's header and payload, leave Solarized to keep those steps. */
   --burst-plot: #002b36;
   --burst-leader: #4a5f66;
   --burst-preamble-a: #6c71c4;
-  --burst-preamble-a-empty: #002b36;
   --burst-preamble-b: #d33682;
   --burst-pilot: #fdf6e3;
   --burst-header: #268bd2;
@@ -106,7 +106,6 @@
 
     --burst-plot: #fdf6e3;
     --burst-leader: #b8b2a0;
-    --burst-preamble-a-empty: #fdf6e3;
     --burst-pilot: #073642;
     --burst-header: #1f6fa8;
     --burst-payload: #3fb3aa;

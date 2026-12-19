@@ -87,7 +87,8 @@ export type Role = "leader" | "preamble-a" | "preamble-a-empty" | "preamble-b" |
 
 /// One transmitted burst, measured. `roles` and `magnitudeDb` hold one value per cell,
 /// symbol by symbol, `meta.numCarriers` per symbol; `stftDb` holds `meta.stft.bins`
-/// values per frame. Levels in dB, 0 dB being a carrier of value 1 at full scale.
+/// values per frame. Levels in dB, 0 dB being a carrier of value 1 as vardeFM's OFDM
+/// scales carriers: a sine of peak 2/sqrt(nfft) in the audio, where full scale is 1.
 /// `buildMs`: real milliseconds spent building the mode's modem for this request,
 /// 0 once built; `ms`: real milliseconds building and measuring the burst, after the modem.
 export type BurstData = {

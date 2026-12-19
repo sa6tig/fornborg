@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BurstMeta } from "../messages";
-import { canvasHeight, cellAt, geometry, symbolCount } from "./burst-draw";
+import { canvasHeight, cellAt, frameAt, geometry, symbolCount } from "./burst-draw";
 
 /// The parts of a burst's meta the geometry reads, for a mode at 48 kHz.
 const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, leader: number, header: number): BurstMeta => {
@@ -54,6 +54,42 @@ describe("burst geometry", () => {
       expect(cellAt(g, m, below, y)).toBeUndefined();
       expect(cellAt(g, m, g.left - 1, y)).toBeUndefined();
       expect(cellAt(g, m, (g.left + g.right) / 2, g.bottom + 1)).toBeUndefined();
+    });
+  }
+});
+
+describe("spectrogram frames", () => {
+  /// `m` with as many frames as its samples hold.
+  const framed = (m: BurstMeta): BurstMeta => {
+    const { hop, window } = m.stft;
+    return { ...m, stft: { ...m.stft, frames: Math.floor((m.samples - window) / hop) + 1 } };
+  };
+
+  for (const [mode, base] of Object.entries(MODES)) {
+    const m = framed(base);
+    for (const showLeader of [false, true]) {
+      it(`finds frames in order down the plot, none above or below it (${mode}, leader ${showLeader ? "to scale" : "collapsed"})`, () => {
+        const g = geometry(m, 760, canvasHeight(m, showLeader), showLeader);
+        const seen: number[] = [];
+        for (let y = g.y0; y < g.bottom; y += 0.25) {
+          const f = frameAt(g, m, y);
+          if (f !== undefined && f !== seen.at(-1)) seen.push(f);
+        }
+        const first = showLeader ? 0 : Math.ceil((g.sample0 - m.stft.window / 2) / m.stft.hop);
+        expect(seen).toEqual(Array.from({ length: m.stft.frames - first }, (_, i) => first + i));
+        expect(frameAt(g, m, g.y0 - 1)).toBeUndefined();
+        expect(frameAt(g, m, g.bottom + 1)).toBeUndefined();
+      });
+    }
+
+    it(`puts a frame near the symbol its centre falls in (${mode})`, () => {
+      const g = geometry(m, 760, canvasHeight(m, true), true);
+      const s = symbolCount(m) - 3;
+      const y = g.y0 + (s + 0.5) * m.symbolLen * g.pxPerSample;
+      const f = frameAt(g, m, y);
+      expect(f).toBeDefined();
+      const centre = (f ?? 0) * m.stft.hop + m.stft.window / 2;
+      expect(Math.abs(centre - (s + 0.5) * m.symbolLen)).toBeLessThan(m.stft.hop);
     });
   }
 });

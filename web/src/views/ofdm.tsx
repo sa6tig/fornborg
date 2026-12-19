@@ -1,6 +1,6 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
 import * as engine from "../engine";
 import type { BurstData, BurstMeta, LevelInfo, Role } from "../messages";
 
@@ -20,7 +20,8 @@ const ROLE_NAMES: Record<Role, string> = {
   payload: "payload",
 };
 
-type Cell = { symbol: number; carrier: number };
+/// A cell under the pointer, and the spectrogram frame drawn there, if any.
+type Cell = { symbol: number; carrier: number; frame?: number };
 
 /// One synthesized burst laid open, like an audio waterfall frozen in time.
 export function Ofdm() {
@@ -177,7 +178,7 @@ export function Ofdm() {
         </div>
       </div>
       <figure class="card burst">
-        <Inspect data={b} at={hover.value} showLeader={showLeader.value} />
+        <Inspect data={b} at={hover.value} layer={layer.value} showLeader={showLeader.value} />
         {b ? (
           <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} />
         ) : (
@@ -190,7 +191,7 @@ export function Ofdm() {
               ? `error: ${error.value}`
               : b
                 ? status(b.meta, builds.value, b.ms, busy.value)
-                : "Building the modem; the first burst of a mode takes a few seconds."}
+                : "Building the modem for the first burst of this mode..."}
           </p>
         </figcaption>
       </figure>
@@ -243,8 +244,11 @@ function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Laye
     const el = e.currentTarget as HTMLCanvasElement;
     const r = el.getBoundingClientRect();
     const g = geometry(data.meta, el.clientWidth, el.clientHeight, showLeader);
-    const at = cellAt(g, data.meta, e.clientX - r.left, e.clientY - r.top);
-    const same = at && hover.value && at.symbol === hover.value.symbol && at.carrier === hover.value.carrier;
+    const y = e.clientY - r.top;
+    const cell = cellAt(g, data.meta, e.clientX - r.left, y);
+    const at = cell && { ...cell, frame: frameAt(g, data.meta, y) };
+    const h = hover.value;
+    const same = at && h && at.symbol === h.symbol && at.carrier === h.carrier && at.frame === h.frame;
     if (!same) hover.value = at;
   };
 
@@ -256,8 +260,8 @@ function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Laye
   );
 }
 
-/// The measured values of the cell under the pointer.
-function Inspect({ data, at, showLeader }: { data: BurstData | undefined; at: Cell | undefined; showLeader: boolean }) {
+/// The measured values of the cell under the pointer; in the spectrogram, also the level of the pixel there.
+function Inspect({ data, at, layer, showLeader }: { data: BurstData | undefined; at: Cell | undefined; layer: Layer; showLeader: boolean }) {
   if (!data || !at) return <p class="inspect">Point at a cell to inspect it.</p>;
   const m = data.meta;
   const i = at.symbol * m.numCarriers + at.carrier;
@@ -266,11 +270,18 @@ function Inspect({ data, at, showLeader }: { data: BurstData | undefined; at: Ce
   const within = part && part.to - part.from > 1 ? `, ${at.symbol - part.from + 1} of ${part.to - part.from} in the ${part.label}` : "";
   const leader = showLeader || at.symbol >= m.leaderSymbols ? "" : " (leader collapsed; its first symbol)";
   const hz = (m.firstBin + at.carrier) * m.binHz;
+  const cell = `${data.magnitudeDb[i].toFixed(1)} dB`;
+  const f = layer === "spectrogram" ? at.frame : undefined;
+  const level =
+    f === undefined
+      ? `measured ${cell}`
+      : `spectrogram ${data.stftDb[f * m.stft.bins + m.firstBin + at.carrier].toFixed(1)} dB at ` +
+        `${((f * m.stft.hop + m.stft.window / 2) / m.fsHz).toFixed(3)} s (cell ${cell})`;
   return (
     <p class="inspect">
       <b>{ROLE_NAMES[role]}</b>: symbol {at.symbol}
       {within}
-      {leader}; carrier {at.carrier} at {hz.toFixed(0)} Hz; measured {data.magnitudeDb[i].toFixed(1)} dB
+      {leader}; carrier {at.carrier} at {hz.toFixed(0)} Hz; {level}
     </p>
   );
 }
@@ -280,13 +291,13 @@ function Legend({ layer }: { layer: Layer }) {
     return (
       <p class="legend">
         <span class="cmap">measured level, {DB_TEXT}; lowest colour at or below</span>
-        {layer === "spectrogram" ? <span>Hann window of one symbol body, hop a quarter of it</span> : null}
+        {layer === "spectrogram" ? <small>Hann window of one symbol body, hop a quarter of it</small> : null}
       </p>
     );
   }
   return (
     <p class="legend">
-      <span class="role-leader">leader (cross-hatched, dashed outline)</span>
+      <span class="role-leader">leader (hatched the other way, dashed outline)</span>
       <span class="role-preamble-a">preamble A (every other carrier empty)</span>
       <span class="role-preamble-b">preamble B</span>
       <span class="role-pilot">pilot</span>
@@ -342,8 +353,10 @@ function Explainer() {
           Before coding, the data bits are scrambled, so a long run of equal bytes does not give a repeating
           pattern on air. After coding they are interleaved over the whole payload, so a fade or a click that
           hits a few neighbouring cells spreads its damage over many codewords' bits, which the LDPC decoder
-          can repair. The cell magnitude view shows the levels: along one subcarrier, BPSK and QPSK cells all
-          measure alike, while 16QAM and 64QAM cells vary with the point they carry.
+          can repair. The cell magnitude view shows the levels. In narrow mode, BPSK and QPSK cells along one
+          subcarrier all measure alike, while 16QAM and 64QAM cells vary with the point they carry. Wide mode
+          sends its three most robust levels loud enough to clip, and the clipping spreads their cells too,
+          most on the weak low subcarriers.
         </p>
       </section>
     </div>

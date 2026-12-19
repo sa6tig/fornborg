@@ -1,6 +1,10 @@
 //! One transmitted burst laid open, with no session and no channel: the role each
 //! OFDM cell (symbol × carrier) plays, the magnitude each cell measures in the
 //! transmitted audio, and a spectrogram of that audio.
+//!
+//! `roles` copies vardeFM's frame layout: the order of the parts, preamble A on the
+//! even absolute bins only, and pilots in every header and payload symbol. vardeFM keeps
+//! that layout private to `Ofdm`, so this copy is a stopgap until vardeFM exposes it.
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
@@ -52,10 +56,10 @@ impl Role {
 }
 
 /// A cell that measures nothing at all is shown at this level, dB.
-pub const MIN_DB: f32 = -120.0;
+const MIN_DB: f32 = -120.0;
 
 /// The payload: readable English, repeated for as long as the codewords need.
-pub const TEXT: &str = "vardeFM sends data over an FM radio as sound. Each burst opens with a leader \
+const TEXT: &str = "vardeFM sends data over an FM radio as sound. Each burst opens with a leader \
 while the radio keys up, then two preambles that let the receiver find the burst and measure the \
 channel. A short header names the speed level and the number of codewords. The payload follows: \
 this text, cut into codewords, scrambled, LDPC coded, interleaved and spread over the data carriers \
@@ -121,8 +125,10 @@ pub struct Stft {
     pub frames: usize,
     /// Bins per frame, from bin 0; bin `b` is at `b * bin_hz`.
     pub bins: usize,
-    /// Frame by frame, `frames * bins` values, dB on the same scale as
-    /// [`BurstAnatomy::magnitude_db`]: a steady carrier reads the same in both.
+    /// Frame by frame, `frames * bins` values, dB, scaled so that a band of carriers
+    /// with random values, such as a burst's payload, reads on average as in
+    /// [`BurstAnatomy::magnitude_db`]. A steady tone reads 1.76 dB lower than there,
+    /// since the Hann window's noise bandwidth is 1.5 bins.
     pub db: Vec<f32>,
 }
 
@@ -135,8 +141,9 @@ pub struct BurstAnatomy {
     /// Symbol by symbol, `layout.symbols() * num_carriers` roles.
     pub roles: Vec<Role>,
     /// Same order as `roles`: each carrier's magnitude in the FFT of its symbol's body
-    /// (cyclic prefix skipped), in dB, 0 dB being a carrier of value 1 at full scale.
-    /// Never below [`MIN_DB`].
+    /// (cyclic prefix skipped), in dB. 0 dB is a carrier of value 1 as vardeFM's OFDM
+    /// scales carriers: a sine of peak 2/sqrt(nfft) in the audio, where full scale is 1.
+    /// Never below `MIN_DB`.
     pub magnitude_db: Vec<f32>,
     pub stft: Stft,
     /// Audio samples of the burst, leader included.
@@ -161,14 +168,6 @@ impl Anatomy {
         &self.modem.ofdm.p
     }
 
-    pub fn ofdm(&self) -> &Ofdm {
-        &self.modem.ofdm
-    }
-
-    pub fn modem(&self) -> &Modem {
-        &self.modem
-    }
-
     /// Most codewords per burst at `level`.
     pub fn max_ncw(&self, level: u8) -> Result<usize, AnatomyError> {
         if usize::from(level) >= LEVELS.len() {
@@ -178,7 +177,7 @@ impl Anatomy {
     }
 
     /// The symbols of a burst of `ncw` codewords at `level`.
-    pub fn layout(&self, level: u8, ncw: usize) -> Layout {
+    fn layout(&self, level: u8, ncw: usize) -> Layout {
         Layout {
             leader: self.modem.ofdm.leader_symbols(self.modem.txdelay),
             header: self.modem.header_symbols(),
@@ -233,9 +232,9 @@ impl Anatomy {
         let frames = if audio.len() >= n { (audio.len() - n) / hop + 1 } else { 0 };
         let window: Vec<f32> =
             (0..n).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / n as f32).cos()).collect();
-        // A steady carrier at a bin's centre then reads as in `cell_db`, whose
-        // rectangular window has a coherent gain of n against the Hann window's sum.
-        let scale = (n as f32).sqrt() / window.iter().sum::<f32>();
+        // `cell_db` scales its rectangular window by 1/sqrt(n), which keeps the power of
+        // random carrier values; the Hann window keeps it when scaled by 1/sqrt(sum w^2).
+        let scale = 1.0 / window.iter().map(|w| w * w).sum::<f32>().sqrt();
         let mut db_out = Vec::with_capacity(frames * bins);
         let mut x = vec![Complex32::new(0.0, 0.0); n];
         for f in 0..frames {
@@ -268,7 +267,7 @@ fn payload_burst(level: u8, ncw: u8) -> Burst {
 }
 
 /// The role of every cell of a burst laid out as `layout`, symbol by symbol.
-pub fn roles(ofdm: &Ofdm, layout: &Layout) -> Vec<Role> {
+fn roles(ofdm: &Ofdm, layout: &Layout) -> Vec<Role> {
     let p = &ofdm.p;
     let nc = p.num_carriers;
     let mut pilot = vec![false; nc];
@@ -366,7 +365,7 @@ mod tests {
             assert_eq!((s.window, s.hop), (p.nfft, p.nfft / 4));
             assert_eq!(s.db.len(), s.frames * s.bins);
             assert!((s.frames - 1) * s.hop + s.window <= b.samples && s.frames * s.hop + s.window > b.samples);
-            assert!((s.bins - 1) as f32 * p.bin_hz() >= anatomy.ofdm().tx_lowpass_hz(), "{mode}");
+            assert!((s.bins - 1) as f32 * p.bin_hz() >= anatomy.modem.ofdm.tx_lowpass_hz(), "{mode}");
             assert!(s.db.iter().all(|d| d.is_finite() && *d >= MIN_DB));
         }
     }
@@ -388,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn a_steady_carrier_reads_the_same_in_the_grid_and_the_spectrogram() {
+    fn a_steady_carrier_reads_1_76_db_lower_in_the_spectrogram_than_in_the_grid() {
         for mode in ["narrow", "wide"] {
             let anatomy = Anatomy::new(mode).unwrap();
             let p = anatomy.params().clone();
@@ -403,7 +402,36 @@ mod tests {
             let in_grid = grid[3 * p.num_carriers + k];
             let in_stft = stft.db[(stft.frames / 2) * stft.bins + p.first_bin + k];
             assert!(in_grid.abs() < 0.1, "{mode}: {in_grid} dB in the grid");
-            assert!((in_stft - in_grid).abs() < 0.5, "{mode}: {in_stft} dB in the spectrogram, {in_grid} in the grid");
+            // Hann's noise bandwidth: n * sum(w^2) / sum(w)^2 = 1.5 bins.
+            let expected = in_grid - 10.0 * 1.5f32.log10();
+            assert!((in_stft - expected).abs() < 0.1, "{mode}: {in_stft} dB in the spectrogram, {in_grid} in the grid");
+        }
+    }
+
+    #[test]
+    fn a_payload_reads_on_average_the_same_in_the_grid_and_the_spectrogram() {
+        let mean_db = |v: &mut dyn Iterator<Item = f32>| {
+            let (sum, n) = v.fold((0.0f64, 0usize), |(s, n), d| (s + 10f64.powf(f64::from(d) / 10.0), n + 1));
+            10.0 * (sum / n as f64).log10()
+        };
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let p = anatomy.params();
+            let nc = p.num_carriers;
+            // 16QAM: wide mode drives only levels 0 to 2 hard enough to clip.
+            let b = anatomy.burst(4, 2).unwrap();
+            let start = (b.layout.leader + 2 + b.layout.header) * p.symbol_len();
+            let grid = mean_db(
+                &mut b.roles.iter().zip(&b.magnitude_db).filter(|(r, _)| **r == Role::Payload).map(|(_, &d)| d),
+            );
+            let s = &b.stft;
+            let frames = (0..s.frames).filter(|f| f * s.hop >= start);
+            let band = p.first_bin..p.first_bin + nc;
+            let stft = mean_db(&mut frames.flat_map(|f| band.clone().map(move |k| s.db[f * s.bins + k])));
+            assert!(
+                (stft - grid).abs() < 0.5,
+                "{mode}: payload at {grid:.2} dB in the grid, {stft:.2} dB in the spectrogram"
+            );
         }
     }
 
