@@ -74,7 +74,7 @@ impl std::error::Error for ConfigError {}
 /// closed this long after a carrier starts.
 pub const KEYUP_S: f32 = 0.05;
 /// Leader before each burst, seconds; must exceed `KEYUP_S` (sim-pair's default).
-const TXDELAY_S: f32 = 0.1;
+pub(crate) const TXDELAY_S: f32 = 0.1;
 
 /// Characters of a host's data that its log line shows; a delivery can be a whole
 /// burst, several kilobytes.

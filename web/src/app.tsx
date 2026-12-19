@@ -4,9 +4,11 @@ import { route, startRouter } from "./router";
 import { About } from "./views/about";
 import { Demo } from "./views/demo";
 import { Faq } from "./views/faq";
+import { Ofdm } from "./views/ofdm";
 
 const ROUTES: Record<string, { title: string; view: ComponentType }> = {
   "/demo": { title: "Demo", view: Demo },
+  "/ofdm": { title: "OFDM burst", view: Ofdm },
   "/faq": { title: "FAQ", view: Faq },
   "/about": { title: "About", view: About },
 };

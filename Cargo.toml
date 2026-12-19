@@ -9,6 +9,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/sa6tig/fornborg"
 
 [workspace.dependencies]
+vardefm-dsp = { git = "https://github.com/notepid/vardeFM", rev = "8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb" }
 vardefm-engine = { git = "https://github.com/notepid/vardeFM", rev = "8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb" }
 vardefm-link = { git = "https://github.com/notepid/vardeFM", rev = "8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb" }
 vardefm-modem = { git = "https://github.com/notepid/vardeFM", rev = "8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb" }
@@ -17,7 +18,7 @@ vardefm-sim = { git = "https://github.com/notepid/vardeFM", rev = "8a35b766f92ae
 # To build against a local checkout instead, add:
 # [patch."https://github.com/notepid/vardeFM"]
 # vardefm-engine = { path = "../vardeFM/crates/vardefm-engine" }
-# (and the same for vardefm-link, vardefm-modem, vardefm-sim)
+# (and the same for vardefm-dsp, vardefm-link, vardefm-modem, vardefm-sim)
 
 # vardeFM's own profile does not apply to it as a dependency. At opt-level 0 the
 # LDPC code is too slow to run a session in a test.

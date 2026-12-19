@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
+import type { BurstData, BurstRequest, FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
 
 /// Stands in for the Web Worker: records what the page sends, and lets a test reply.
 class FakeWorker {
@@ -229,5 +229,52 @@ describe("engine", () => {
     workers[0].onerror?.({ message: "SyntaxError: bad module" });
 
     expect(seen).toEqual([{ id, kind: "error", message: "SyntaxError: bad module" }]);
+  });
+  const request: BurstRequest = { mode: "wide", level: 2, ncw: 3 };
+  /// Only the parts of a burst these tests look at; the engine passes it on untouched.
+  const data = (ncw: number) => ({ meta: { ncw }, buildMs: 0, ms: 1 }) as unknown as BurstData;
+
+  it("sends a burst request and resolves it with the reply of its id", async () => {
+    const asked = engine.burst(request);
+    expect(workers[0].sent).toEqual([{ kind: "burst", id: 1, request }]);
+    workers[0].reply({ id: 1, kind: "burst", burst: data(3) });
+
+    expect(await asked).toEqual(data(3));
+  });
+
+  it("resolves each of two burst requests with its own reply, in any order", async () => {
+    const first = engine.burst(request);
+    const second = engine.burst({ ...request, ncw: 1 });
+    workers[0].reply({ id: 2, kind: "burst", burst: data(1) });
+    workers[0].reply({ id: 1, kind: "burst", burst: data(3) });
+
+    expect(await first).toEqual(data(3));
+    expect(await second).toEqual(data(1));
+  });
+
+  it("rejects a burst on an error reply", async () => {
+    const asked = engine.burst(request);
+    workers[0].reply({ id: 1, kind: "error", message: "Error: no level 9" });
+    await expect(asked).rejects.toThrow("no level 9");
+  });
+
+  it("rejects every waiting burst when the worker fails to load", async () => {
+    const first = engine.burst(request);
+    const second = engine.burst(request);
+    workers[0].onerror?.({ message: "SyntaxError: bad module" });
+
+    await expect(first).rejects.toThrow("SyntaxError: bad module");
+    await expect(second).rejects.toThrow("SyntaxError: bad module");
+  });
+
+  it("keeps a session's messages apart from a burst's", async () => {
+    const seen: FromWorker[] = [];
+    const id = engine.open(config, (m) => seen.push(m));
+    const asked = engine.burst(request);
+    workers[0].reply({ id: id + 1, kind: "burst", burst: data(3) });
+    workers[0].reply({ id, kind: "built", ms: 2 });
+
+    expect(await asked).toEqual(data(3));
+    expect(seen).toEqual([{ id, kind: "built", ms: 2 }]);
   });
 });

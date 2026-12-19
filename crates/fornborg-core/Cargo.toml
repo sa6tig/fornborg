@@ -6,7 +6,11 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+# Ofdm: carrier layout of a mode, for the roles of a burst's cells.
+vardefm-dsp.workspace = true
 vardefm-engine.workspace = true
 vardefm-link.workspace = true
 vardefm-modem.workspace = true
 vardefm-sim.workspace = true
+# FFTs of the transmitted audio. Already in the build through vardefm-dsp.
+rustfft = "6"

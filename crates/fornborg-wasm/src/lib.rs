@@ -1,8 +1,10 @@
-//! JavaScript wrapper around [`fornborg_core::Session`].
+//! JavaScript wrapper around [`fornborg_core::Session`] and [`fornborg_core::Anatomy`].
 
 #![forbid(unsafe_code)]
 
-use fornborg_core::{Detector, Event, Fading, HostOut, PairConfig, Session, State, CHANNELS};
+use fornborg_core::{
+    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Role, Session, State, CHANNELS, LEVELS,
+};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -227,6 +229,172 @@ impl JsSession {
     }
 }
 
+/// A level as the burst view's pickers list it. Mirrored by `LevelInfo` in `web/src/messages.ts`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsLevel {
+    name: &'static str,
+    max_ncw: usize,
+}
+
+/// The size of [`fornborg_core::Stft`]. Mirrored by `StftInfo` in `web/src/messages.ts`.
+#[derive(Serialize)]
+struct JsStft {
+    hop: usize,
+    window: usize,
+    frames: usize,
+    bins: usize,
+}
+
+/// What the page needs to lay out the grids of a [`JsBurst`]. Mirrored by `BurstMeta`
+/// in `web/src/messages.ts`. Symbol counts are per part, in the order sent; the grids
+/// hold `num_carriers` values per symbol.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsBurstMeta {
+    mode: &'static str,
+    level: u8,
+    level_name: &'static str,
+    ncw: usize,
+    /// Every level of the mode, by index.
+    levels: Vec<JsLevel>,
+    /// The name of each role, by the number a cell's role has in [`JsBurst::roles`].
+    roles: Vec<&'static str>,
+    fs_hz: f32,
+    first_bin: usize,
+    num_carriers: usize,
+    bin_hz: f32,
+    symbol_len: usize,
+    leader_symbols: usize,
+    header_symbols: usize,
+    payload_symbols: usize,
+    samples: usize,
+    stft: JsStft,
+}
+
+fn role_names() -> Vec<&'static str> {
+    let mut names = vec![""; Role::ALL.len()];
+    Role::ALL.iter().for_each(|&r| names[r as usize] = r.name());
+    names
+}
+
+fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> Result<JsBurstMeta, String> {
+    let p = anatomy.params();
+    let levels = (0..LEVELS.len() as u8)
+        .map(|l| Ok(JsLevel { name: LEVELS[usize::from(l)].name, max_ncw: anatomy.max_ncw(l)? }))
+        .collect::<Result<_, fornborg_core::AnatomyError>>()
+        .map_err(|e| e.to_string())?;
+    Ok(JsBurstMeta {
+        mode: p.name,
+        level: b.level,
+        level_name: LEVELS[usize::from(b.level)].name,
+        ncw: b.ncw,
+        levels,
+        roles: role_names(),
+        fs_hz: p.fs,
+        first_bin: p.first_bin,
+        num_carriers: p.num_carriers,
+        bin_hz: p.bin_hz(),
+        symbol_len: p.symbol_len(),
+        leader_symbols: b.layout.leader,
+        header_symbols: b.layout.header,
+        payload_symbols: b.layout.payload,
+        samples: b.samples,
+        stft: JsStft { hop: b.stft.hop, window: b.stft.window, frames: b.stft.frames, bins: b.stft.bins },
+    })
+}
+
+/// The modems of the burst view, one per mode, each built on first use and kept.
+#[wasm_bindgen(js_name = Anatomy)]
+#[derive(Default)]
+pub struct JsAnatomy {
+    modes: Vec<Anatomy>,
+}
+
+impl JsAnatomy {
+    /// The anatomy of `mode`, built if it is not yet; whether it was built now.
+    fn get(&mut self, mode: &str) -> Result<(&Anatomy, bool), String> {
+        let found = self.modes.iter().position(|a| a.params().name == mode);
+        let (i, built) = match found {
+            Some(i) => (i, false),
+            None => {
+                self.modes.push(Anatomy::new(mode).map_err(|e| e.to_string())?);
+                (self.modes.len() - 1, true)
+            }
+        };
+        Ok((&self.modes[i], built))
+    }
+
+    fn build(&mut self, mode: &str, level: f64, ncw: f64) -> Result<JsBurst, String> {
+        let level: u8 = whole("level", level)?;
+        let ncw: u32 = whole("ncw", ncw)?;
+        let (anatomy, _) = self.get(mode)?;
+        let b = anatomy.burst(level, ncw as usize).map_err(|e| e.to_string())?;
+        // invariant: the meta holds only strings and finite numbers, which always serialize.
+        let meta = serde_json::to_string(&meta(anatomy, &b)?).expect("burst meta serializes");
+        Ok(JsBurst {
+            meta,
+            roles: b.roles.iter().map(|&r| r as u8).collect(),
+            magnitude_db: b.magnitude_db,
+            stft_db: b.stft.db,
+        })
+    }
+}
+
+#[wasm_bindgen(js_class = Anatomy)]
+impl JsAnatomy {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> JsAnatomy {
+        JsAnatomy::default()
+    }
+
+    /// Builds the modem of `mode` ("narrow" or "wide") unless it is built already,
+    /// which takes a while; returns whether it built one now.
+    pub fn prepare(&mut self, mode: &str) -> Result<bool, JsError> {
+        self.get(mode).map(|(_, built)| built).map_err(|e| JsError::new(&e))
+    }
+
+    /// The burst of `ncw` codewords of fixed text at `level` (0 to 6) in `mode`, as
+    /// sent, with its cells' roles and measured magnitudes. `ncw` runs from 1 to the
+    /// level's `maxNcw` in the meta.
+    pub fn burst(&mut self, mode: &str, level: f64, ncw: f64) -> Result<JsBurst, JsError> {
+        self.build(mode, level, ncw).map_err(|e| JsError::new(&e))
+    }
+}
+
+/// One burst for the page. Each getter returns a fresh copy.
+#[wasm_bindgen(js_name = Burst)]
+pub struct JsBurst {
+    meta: String,
+    roles: Vec<u8>,
+    magnitude_db: Vec<f32>,
+    stft_db: Vec<f32>,
+}
+
+#[wasm_bindgen(js_class = Burst)]
+impl JsBurst {
+    /// `BurstMeta` as JSON.
+    pub fn meta(&self) -> String {
+        self.meta.clone()
+    }
+
+    /// One role per cell, symbol by symbol (`numCarriers` per symbol), as a
+    /// `Uint8Array`; the meta's `roles` names each number.
+    pub fn roles(&self) -> Vec<u8> {
+        self.roles.clone()
+    }
+
+    /// Each cell's measured magnitude, dB, in the order of `roles()`, as a `Float32Array`.
+    pub fn magnitude_db(&self) -> Vec<f32> {
+        self.magnitude_db.clone()
+    }
+
+    /// The spectrogram, dB, frame by frame (`stft.bins` per frame), as a `Float32Array`.
+    pub fn stft_db(&self) -> Vec<f32> {
+        self.stft_db.clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,6 +513,59 @@ mod tests {
             fast_car["defaults"]["fading"],
             fornborg_core::Faded::fast_car().defaults().fading.unwrap().to_string()
         );
+    }
+
+    #[test]
+    fn a_burst_comes_with_grids_the_size_its_meta_gives() {
+        let mut anatomy = JsAnatomy::default();
+        for mode in ["narrow", "wide"] {
+            assert!(anatomy.get(mode).unwrap().1, "{mode} built on first use");
+            assert!(!anatomy.get(mode).unwrap().1, "{mode} kept");
+            let b = anatomy.build(mode, 2.0, 2.0).unwrap();
+            let m: Value = serde_json::from_str(&b.meta).unwrap();
+            let n = |k: &str| m[k].as_u64().unwrap() as usize;
+            let symbols = n("leaderSymbols") + 2 + n("headerSymbols") + n("payloadSymbols");
+            assert_eq!(b.roles.len(), symbols * n("numCarriers"), "{mode}");
+            assert_eq!(b.magnitude_db.len(), b.roles.len());
+            assert_eq!(n("samples"), symbols * n("symbolLen"));
+            assert_eq!(
+                b.stft_db.len(),
+                (m["stft"]["frames"].as_u64().unwrap() * m["stft"]["bins"].as_u64().unwrap()) as usize
+            );
+            assert_eq!((m["mode"].as_str(), m["level"].as_u64(), m["ncw"].as_u64()), (Some(mode), Some(2), Some(2)));
+            assert_eq!(m["levelName"], "QPSK 3/4");
+            assert_eq!(m["levels"].as_array().unwrap().len(), 7);
+            let names = m["roles"].as_array().unwrap();
+            for r in Role::ALL {
+                assert_eq!(names[r as usize], r.name());
+            }
+            assert!(b.roles.iter().all(|&r| usize::from(r) < names.len()));
+            assert!(m["levels"].as_array().unwrap().iter().all(|l| l["maxNcw"].as_u64().unwrap() >= 1));
+        }
+        assert_eq!(anatomy.modes.len(), 2);
+    }
+
+    #[test]
+    fn a_bad_burst_request_is_refused_with_a_message() {
+        let mut anatomy = JsAnatomy::default();
+        assert!(anatomy.build("bogus", 0.0, 1.0).err().unwrap().contains("unknown mode"));
+        assert!(anatomy.build("narrow", 9.0, 1.0).err().unwrap().contains("no level 9"));
+        assert!(anatomy.build("narrow", 0.0, 0.0).err().unwrap().contains("must be 1 to"));
+        assert!(anatomy.modes.iter().all(|a| a.params().name == "narrow"));
+    }
+
+    #[test]
+    fn a_burst_level_or_ncw_that_is_not_a_whole_number_is_refused_before_any_modem_is_built() {
+        let mut anatomy = JsAnatomy::default();
+        for x in NOT_U32.into_iter().chain([256.0, 262.0]) {
+            let e = anatomy.build("wide", x, 1.0).err().unwrap();
+            assert!(e.starts_with("level must be a whole number that fits a u8"), "{x}: {e}");
+        }
+        for x in NOT_U32 {
+            let e = anatomy.build("wide", 0.0, x).err().unwrap();
+            assert!(e.starts_with("ncw must be a whole number that fits a u32"), "{x}: {e}");
+        }
+        assert!(anatomy.modes.is_empty());
     }
 
     #[test]

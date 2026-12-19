@@ -1,4 +1,4 @@
-import type { FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
+import type { BurstData, BurstRequest, FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
 
 type Handler = (m: FromWorker) => void;
 
@@ -9,6 +9,9 @@ let active: { id: number; handler: Handler } | undefined;
 let list:
   | { id: number; promise: Promise<ScenarioInfo[]>; resolve: (s: ScenarioInfo[]) => void; reject: (err: Error) => void }
   | undefined;
+
+/// Burst requests waiting for their reply, by id.
+const bursts = new Map<number, { resolve: (b: BurstData) => void; reject: (err: Error) => void }>();
 
 const send = (m: ToWorker) => worker?.postMessage(m);
 
@@ -22,6 +25,13 @@ const get = () => {
       else if (e.data.kind === "error") failList(new Error(e.data.message));
       return;
     }
+    const waiting = bursts.get(e.data.id);
+    if (waiting) {
+      bursts.delete(e.data.id);
+      if (e.data.kind === "burst") waiting.resolve(e.data.burst);
+      else if (e.data.kind === "error") waiting.reject(new Error(e.data.message));
+      return;
+    }
     if (e.data.id !== active?.id) return;
     const { handler } = active;
     if (e.data.kind === "end" || e.data.kind === "error") active = undefined;
@@ -33,6 +43,8 @@ const get = () => {
     const message = e.message || "the worker failed to load; has npm run wasm been run?";
     if (active) active.handler({ id: active.id, kind: "error", message });
     failList(new Error(message));
+    for (const b of bursts.values()) b.reject(new Error(message));
+    bursts.clear();
     w.terminate();
     worker = undefined;
   };
@@ -60,6 +72,16 @@ export function scenarios(): Promise<ScenarioInfo[]> {
   });
   list = { id, promise, resolve, reject };
   get().postMessage({ kind: "scenarios", id } satisfies ToWorker);
+  return promise;
+}
+
+/// One burst, measured, with no session; an open session runs on meanwhile. Each call
+/// asks the worker again: the caller drops answers it no longer wants. No timeout, as
+/// for `scenarios`.
+export function burst(request: BurstRequest): Promise<BurstData> {
+  const id = nextId++;
+  const promise = new Promise<BurstData>((resolve, reject) => bursts.set(id, { resolve, reject }));
+  get().postMessage({ kind: "burst", id, request } satisfies ToWorker);
   return promise;
 }
 
