@@ -1,4 +1,4 @@
-import { LINKS } from "../links";
+import { COPYRIGHT, LINKS } from "../links";
 
 /// What fornborg is, who made it and the vardeFM it runs.
 export function About() {
@@ -38,8 +38,7 @@ export function About() {
 
       <h2>License</h2>
       <p>
-        © 2026 SA6TIG and the fornborg contributors. fornborg is licensed under MIT OR Apache-2.0,
-        at your option.
+        {COPYRIGHT}. fornborg is licensed under MIT OR Apache-2.0, at your option.
       </p>
     </div>
   );
