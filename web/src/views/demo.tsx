@@ -113,9 +113,28 @@ export function Demo() {
         `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
       ...goodputLines(events.value, m.simS),
     );
+    ended();
+  };
+
+  const ended = () => {
     running.value = false;
     session.current = undefined;
     player.current?.flush();
+  };
+
+  /// Closes the run where the worker has reached and sums it up there. What the sound
+  /// had not yet played shows at once.
+  const stop = () => {
+    if (session.current === undefined) return;
+    engine.close(session.current);
+    releaseAll();
+    // The run may have ended already, its end held for the sound; releasing it finished the run.
+    if (!running.value) return;
+    print(
+      `stopped: ${reached.current.toFixed(2)} s simulated`,
+      ...goodputLines(events.value, reached.current),
+    );
+    ended();
   };
 
   /// Shows everything held, at once: the sound has stopped following the run.
@@ -173,9 +192,7 @@ export function Demo() {
         case "error":
           releaseAll();
           print(`error: ${m.message}`);
-          running.value = false;
-          session.current = undefined;
-          player.current?.flush();
+          ended();
           break;
       }
     });
@@ -346,8 +363,12 @@ export function Demo() {
           </span>
         </div>
         <div class="actions">
-          <button class="primary" onClick={run} disabled={running.value || !scenario.value}>
-            Run
+          <button
+            class="primary"
+            onClick={running.value ? stop : run}
+            disabled={!running.value && !scenario.value}
+          >
+            {running.value ? "Stop" : "Run"}
           </button>
         </div>
       </div>
