@@ -46,7 +46,9 @@ export type Geometry = {
   sample0: number;
   y0: number;
   pxPerSample: number;
-  /// Frequency range of the horizontal axis, Hz: from below bin 0 to the top of the spectrogram's last bin.
+  /// Frequency range of the horizontal axis, Hz: exactly the spectrogram's bins, from the
+  /// bottom of bin 0 to the top of the last, so its image stretched across the axis puts
+  /// every bin over its own frequency.
   fLow: number;
   fHigh: number;
 };
@@ -68,8 +70,8 @@ export function geometry(meta: BurstMeta, width: number, height: number, showLea
     sample0,
     y0,
     pxPerSample: Math.max(bottom - y0, 1) / (meta.samples - sample0),
-    fLow: -0.5 * meta.binHz,
-    fHigh: (meta.stft.bins - 0.5) * meta.binHz,
+    fLow: -0.5 * meta.stft.binHz,
+    fHigh: (meta.stft.bins - 0.5) * meta.stft.binHz,
   };
 }
 
@@ -300,9 +302,9 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   drawAxes(ctx, g, meta, pal);
 }
 
-/// Where the spectrogram lands: frames `f0` onwards, one row each, stretched evenly
-/// from `y0` to `y1`. Undefined when no frame is drawn.
-function stftRect(g: Geometry, meta: BurstMeta): { f0: number; y0: number; y1: number } | undefined {
+/// Where the spectrogram lands: frames `f0` onwards stretched evenly from `y0` to `y1`,
+/// and its bins, one column each, from `x0` to `x1`. Undefined when no frame is drawn.
+export function stftRect(g: Geometry, meta: BurstMeta): { f0: number; x0: number; x1: number; y0: number; y1: number } | undefined {
   const { stft } = meta;
   // Frames centred before the first sample drawn to scale belong to the collapsed leader.
   const f0 = Math.max(0, Math.ceil((g.sample0 - stft.window / 2) / stft.hop));
@@ -310,7 +312,7 @@ function stftRect(g: Geometry, meta: BurstMeta): { f0: number; y0: number; y1: n
   const centre = (f: number) => f * stft.hop + stft.window / 2;
   const y0 = Math.max(yOf(g, centre(f0) - stft.hop / 2), g.y0);
   const y1 = Math.min(yOf(g, centre(stft.frames - 1) + stft.hop / 2), g.bottom);
-  return y1 > y0 ? { f0, y0, y1 } : undefined;
+  return y1 > y0 ? { f0, x0: g.left, x1: g.right, y0, y1 } : undefined;
 }
 
 /// The spectrogram frame drawn at canvas height `y`, CSS pixels; undefined where none is drawn.
@@ -320,17 +322,45 @@ export function frameAt(g: Geometry, meta: BurstMeta, y: number): number | undef
   return r.f0 + Math.floor(((y - r.y0) / (r.y1 - r.y0)) * (meta.stft.frames - r.f0));
 }
 
+/// The spectrogram bin at carrier `carrier`'s centre.
+export function stftBin(meta: BurstMeta, carrier: number): number {
+  return Math.round(((meta.firstBin + carrier) * meta.binHz) / meta.stft.binHz);
+}
+
+/// Frames `f0` to `total` of `db` (`bins` per frame, dB), fitted to at most `rows` rows:
+/// each row is the mean power of the frames that fall on it. With no more frames than
+/// rows, the frames come back as they are.
+export function fitRows(db: Float32Array, bins: number, total: number, f0: number, rows: number): { rows: number; db: Float32Array } {
+  const frames = total - f0;
+  if (frames <= rows) return { rows: frames, db: db.subarray(f0 * bins, total * bins) };
+  const out = new Float32Array(rows * bins);
+  const power = new Float64Array(bins);
+  for (let row = 0; row < rows; row++) {
+    const from = f0 + Math.floor((row * frames) / rows);
+    const to = f0 + Math.floor(((row + 1) * frames) / rows);
+    power.fill(0);
+    for (let f = from; f < to; f++) {
+      for (let b = 0; b < bins; b++) power[b] += 10 ** (db[f * bins + b] / 10);
+    }
+    for (let b = 0; b < bins; b++) out[row * bins + b] = 10 * Math.log10(power[b] / (to - from));
+  }
+  return { rows, db: out };
+}
+
 function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, pal: Palette) {
   const { stft } = data.meta;
   const r = stftRect(g, data.meta);
   if (!r) return;
-  const { f0 } = r;
-  const frames = stft.frames - f0;
-  // One image row per frame, one column per bin: time down, frequency across.
+  // Without smoothing, drawImage would drop the frames between device pixel rows,
+  // and the ones it keeps alias into streaks.
+  const deviceRows = Math.max(1, Math.round((r.y1 - r.y0) * ctx.getTransform().d));
+  const fit = fitRows(data.stftDb, stft.bins, stft.frames, r.f0, deviceRows);
+  const frames = fit.rows;
+  // One image row per fitted row, one column per bin: time down, frequency across.
   const img = new ImageData(stft.bins, frames);
   for (let f = 0; f < frames; f++) {
     for (let b = 0; b < stft.bins; b++) {
-      const [r, gr, bl] = colourAt(pal.cmap, data.stftDb[(f0 + f) * stft.bins + b]);
+      const [r, gr, bl] = colourAt(pal.cmap, fit.db[f * stft.bins + b]);
       const i = (f * stft.bins + b) * 4;
       img.data[i] = r;
       img.data[i + 1] = gr;
@@ -343,7 +373,7 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
   tile.height = frames;
   tile.getContext("2d")?.putImageData(img, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(tile, g.left, r.y0, g.right - g.left, r.y1 - r.y0);
+  ctx.drawImage(tile, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
 }
 
 function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, pal: Palette) {

@@ -1,6 +1,6 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, drawTrace, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, drawTrace, frameAt, geometry, type Layer, readPalette, regions, stftBin } from "../components/burst-draw";
 import { drawConstellation, drawConstellationHover, extent } from "../components/constellation-draw";
 import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, type Trace, tracedBits } from "../components/trace";
 import * as engine from "../engine";
@@ -190,7 +190,7 @@ export function Ofdm() {
           <div class="burst-empty">{error.value ? "" : "Building the modem..."}</div>
         )}
         <figcaption>
-          <Legend layer={layer.value} />
+          <Legend layer={layer.value} meta={b?.meta} />
           <p class="status">
             {error.value
               ? `error: ${error.value}`
@@ -302,7 +302,7 @@ function Grid({
 }
 
 /// The measured values of the cell under the pointer; in the spectrogram, also the
-/// level of the pixel there. A header or payload cell also shows the point it sends,
+/// level that the frame under the pointer reads at the carrier's centre. A header or payload cell also shows the point it sends,
 /// the point read back, and where each of its bits comes from.
 function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | undefined; at: Signal<Cell | undefined>; layer: Layer; showLeader: boolean }) {
   const byCell = useMemo(() => data && bitsByCell(data), [data]);
@@ -320,7 +320,7 @@ function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | und
   const level =
     f === undefined
       ? `measured ${cell}`
-      : `spectrogram ${data.stftDb[f * m.stft.bins + m.firstBin + at.carrier].toFixed(1)} dB at ` +
+      : `spectrogram ${data.stftDb[f * m.stft.bins + stftBin(m, at.carrier)].toFixed(1)} dB at ` +
         `${((f * m.stft.hop + m.stft.window / 2) / m.fsHz).toFixed(3)} s (cell ${cell})`;
   const sends = role === "header" || role === "payload";
   return (
@@ -536,12 +536,17 @@ function Constellation({ data, traced, hover }: { data: BurstData; traced: numbe
   );
 }
 
-function Legend({ layer }: { layer: Layer }) {
+function Legend({ layer, meta }: { layer: Layer; meta: BurstMeta | undefined }) {
   if (layer !== "roles") {
+    const stft = meta?.stft;
     return (
       <p class="legend">
         <span class="cmap">measured level, {DB_TEXT}; lowest colour at or below</span>
-        {layer === "spectrogram" ? <small>Hann window of one symbol body, hop a quarter of it</small> : null}
+        {layer === "spectrogram" && meta && stft ? (
+          <small>
+            Hann window of one symbol body, hop 1/{stft.window / stft.hop} of it, {Math.round(meta.binHz / stft.binHz)} bins per carrier
+          </small>
+        ) : null}
       </p>
     );
   }
