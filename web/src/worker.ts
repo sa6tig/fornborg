@@ -116,7 +116,7 @@ const open = async (id: number, config: SessionConfig) => {
       } else {
         const target = s.sim0 + ((performance.now() - s.wall0) / 1000) * s.speed;
         const due = Math.floor((target - sim.now()) / STEP_S);
-        // Clamped to u32 in case the page sends an infinite speed, which would otherwise pass 0.
+        // Clamped to u32 in case the page sends an infinite speed, which would make step() throw.
         if (due > 0) run(s, Math.min(due, 0xffffffff));
       }
       if (sim.state() !== "running") {

@@ -36,8 +36,8 @@ impl From<&Event> for JsEvent {
 
 /// A scenario's defaults as the page reads them. Mirrored by `ScenarioDefaults` in
 /// `web/src/messages.ts`. `fading` is written as [`JsSession::new`] takes it.
-/// `cnr_db` is never noiseless: the page's CNR control cannot say so. `seed` fits
-/// the `u32` that [`JsSession::new`] takes.
+/// `cnr_db` is never noiseless: the page's CNR control cannot say so. `seed` is a
+/// whole number that fits a `u32`, as [`JsSession::new`] requires.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct JsDefaults {
@@ -128,8 +128,8 @@ fn build(
 
 /// Station index of `station` as the page numbers it: 0 is A, 1 is B.
 fn station_index(station: f64) -> Result<usize, String> {
-    match whole::<u32>("station", station)? {
-        s @ (0 | 1) => Ok(s as usize),
+    match whole::<u32>("station", station) {
+        Ok(s @ (0 | 1)) => Ok(s as usize),
         _ => Err(format!("no station {station}: must be 0 (A) or 1 (B)")),
     }
 }
@@ -384,9 +384,9 @@ mod tests {
     #[test]
     fn a_station_that_is_not_a_whole_number_is_refused() {
         // host_line and host_data both take their station through station_index.
-        for x in NOT_U32 {
+        for x in NOT_U32.into_iter().chain([0.5, 2.0]) {
             let e = station_index(x).unwrap_err();
-            assert!(e.starts_with("station must be"), "{x}: {e}");
+            assert_eq!(e, format!("no station {x}: must be 0 (A) or 1 (B)"));
         }
         assert_eq!(station_index(1.0), Ok(1));
     }
