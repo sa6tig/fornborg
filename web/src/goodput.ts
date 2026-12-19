@@ -1,9 +1,12 @@
-import type { JsEvent } from "./messages";
+import { type JsEvent, STATION_NAMES } from "./messages";
+
+type Data = Extract<JsEvent, { kind: "data" }>;
 
 /// Payload that reached one station's host in a run. `dataS` is the data phase:
 /// from the first burst carrying codewords that the other station keyed up, to the
 /// last payload reaching this host. It leaves out the connect and disconnect
-/// handshakes; `runS` is the whole run, with them.
+/// handshakes; `runS` is the whole run, with them. A run holds one connection:
+/// were a scenario to connect twice, the data phase would span the gap between them.
 export type Goodput = { station: number; bits: number; dataS: number; runS: number };
 
 /// One `Goodput` per station whose host got payload, in station order.
@@ -11,9 +14,9 @@ export type Goodput = { station: number; bits: number; dataS: number; runS: numb
 export function goodput(events: JsEvent[], runS: number): Goodput[] {
   const out: Goodput[] = [];
   for (const station of [0, 1]) {
-    const data = events.filter((e) => e.kind === "data" && e.station === station);
+    const data = events.filter((e): e is Data => e.kind === "data" && e.station === station);
     if (data.length === 0) continue;
-    const bits = 8 * data.reduce((sum, e) => sum + (e.kind === "data" ? e.bytes : 0), 0);
+    const bits = 8 * data.reduce((sum, e) => sum + e.bytes, 0);
     const first = events.find((e) => e.kind === "tx" && e.station !== station && e.burst === "Data" && e.ncw > 0);
     const dataS = data[data.length - 1].t - (first?.t ?? 0);
     out.push({ station, bits, dataS, runS });
@@ -29,7 +32,7 @@ export function goodputLines(events: JsEvent[], runS: number): string[] {
   if (all.length === 0) return ["goodput: no payload delivered"];
   return all.map(
     (g) =>
-      `goodput to ${["A", "B"][g.station]}: ${g.bits} bits, ` +
+      `goodput to ${STATION_NAMES[g.station]}: ${g.bits} bits, ` +
       `${rate(g.bits, g.dataS)} over the ${g.dataS.toFixed(2)} s data phase, ` +
       `${rate(g.bits, g.runS)} over the ${g.runS.toFixed(2)} s run`,
   );

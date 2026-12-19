@@ -38,6 +38,9 @@ export type ScenarioInfo = { name: string; description: string; defaults: Scenar
 /// page offers, the wide mode's band would pass the output's Nyquist frequency.
 export const sendsAudio = (speed: number, sound: boolean) => sound && (speed === 1 || speed === 2);
 
+/// Station names by index, as events number them: 0 is A, 1 is B.
+export const STATION_NAMES = ["A", "B"];
+
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 /// `data`: `bytes` of payload reached the host of `station`.
 export type JsEvent =

@@ -237,6 +237,8 @@ mod tests {
             assert!(r["t"].as_f64().unwrap() >= tx_end - early_s);
         }
         assert!(events.iter().all(|e| e["text"].as_str().is_some_and(|s| !s.is_empty())));
+        // web/src/goodput.ts starts the data phase at the first codeword burst named "Data".
+        assert!(tx.iter().any(|t| t["burst"] == "Data" && t["ncw"].as_u64().unwrap() > 0), "{tx:?}");
         let delivered: u64 =
             of("data").iter().filter(|e| e["station"] == 1).map(|e| e["bytes"].as_u64().unwrap()).sum();
         assert_eq!(delivered, fornborg_core::Clean::TEXT.len() as u64);

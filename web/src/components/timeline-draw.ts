@@ -1,4 +1,4 @@
-import type { JsEvent } from "../messages";
+import { type JsEvent, STATION_NAMES } from "../messages";
 
 type Tx = Extract<JsEvent, { kind: "tx" }>;
 type Rx = Extract<JsEvent, { kind: "rx" }>;
@@ -10,7 +10,6 @@ const STEP_S = 0.01;
 /// The axis shows at least this much, and grows once the session is longer.
 const MIN_SPAN_S = 5;
 
-const NAMES = ["A", "B"];
 const LANE_Y = [16, 70];
 const LANE_H = 26;
 const LEFT = 24;
@@ -53,7 +52,7 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
 
   for (const i of [0, 1]) {
     parts.push(
-      `<text class="name" x="4" y="${LANE_Y[i] + 18}">${NAMES[i]}</text>`,
+      `<text class="name" x="4" y="${LANE_Y[i] + 18}">${STATION_NAMES[i]}</text>`,
       `<line class="lane" x1="${LEFT}" x2="${width - RIGHT}" y1="${LANE_Y[i] + LANE_H / 2}" y2="${LANE_Y[i] + LANE_H / 2}"/>`,
     );
   }
