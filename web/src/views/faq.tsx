@@ -68,6 +68,47 @@ const ENTRIES: Entry[] = [
       </>
     ),
   },
+  {
+    q: "What is the leader?",
+    a: (
+      <p>
+        The leader is the start of every burst: a run of OFDM symbols filled with random values that
+        carry no data. A radio needs a moment after it keys up before its transmitter is at full power
+        and the far receiver's squelch has opened. Whatever is sent in that time may be lost, so the
+        leader fills it, and the receiver ignores it. The <a href="#/ofdm">OFDM burst</a> view shows it
+        collapsed by default.
+      </p>
+    ),
+  },
+  {
+    q: "What are the preambles?",
+    a: (
+      <p>
+        Two known symbols follow the leader. Preamble A fills only every other subcarrier, so its body
+        repeats itself twice. The Schmidl-Cox detector finds the start of a burst by looking for that
+        repetition in the audio; the matched-filter detector looks for the known shape of both
+        preambles instead. Preamble B fills every subcarrier with known values. It pins down the timing and gives
+        the receiver its first measurement of the channel, which it needs to read the header.
+      </p>
+    ),
+  },
+  {
+    q: "What is a codeword?",
+    a: (
+      <>
+        <p>
+          A codeword is the unit of error correction. The payload is cut into pieces, each piece gets a
+          CRC-32, and an LDPC code adds check bits until every codeword is 2400 bits long. How many of
+          those bits are data depends on the speed level's code rate: half at rate 1/2, five sixths at
+          rate 5/6.
+        </p>
+        <p>
+          The receiver decodes each codeword on its own and checks its CRC, so one burst can deliver
+          some codewords and lose others. The header says how many codewords the burst carries.
+        </p>
+      </>
+    ),
+  },
 ];
 
 /// Short answers about what the simulator shows and plays.
