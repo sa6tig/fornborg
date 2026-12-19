@@ -168,6 +168,11 @@ input[type="checkbox"] {
 .rail {
   flex: none;
   width: var(--rail-w);
+  /* Sticky, so the credits at its foot stay in view beside a long view. */
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
   background: var(--surface);
   padding: var(--rail-pad) 0;
   display: flex;
@@ -207,6 +212,23 @@ input[type="checkbox"] {
   font-weight: 600;
 }
 
+.rail .credits {
+  margin-top: auto;
+  padding: var(--space-4) var(--rail-pad) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
+}
+
+.rail .credits a {
+  display: inline;
+  padding: 0;
+  color: var(--link);
+  text-decoration: underline;
+}
+
 .view {
   flex: 1;
   min-width: 0;
@@ -222,6 +244,8 @@ input[type="checkbox"] {
   }
 
   .rail {
+    position: static;
+    height: auto;
     width: auto;
     flex-direction: row;
     align-items: center;
@@ -233,7 +257,9 @@ input[type="checkbox"] {
     padding-bottom: 0;
   }
 
-  .wordmark span {
+  /* No room in the top bar; the About view carries the same. */
+  .wordmark span,
+  .rail .credits {
     display: none;
   }
 
@@ -254,6 +280,18 @@ input[type="checkbox"] {
 
 .intro {
   max-width: 760px;
+}
+
+.about {
+  max-width: 760px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.about ul {
+  margin: 0;
+  padding-left: var(--space-5);
 }
 
 .controls {

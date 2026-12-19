@@ -1,9 +1,12 @@
 import type { ComponentType } from "preact";
+import { LINKS } from "./links";
 import { route, startRouter } from "./router";
+import { About } from "./views/about";
 import { Demo } from "./views/demo";
 
 const ROUTES: Record<string, { title: string; view: ComponentType }> = {
   "/demo": { title: "Demo", view: Demo },
+  "/about": { title: "About", view: About },
 };
 startRouter(Object.keys(ROUTES), "/demo");
 
@@ -24,6 +27,13 @@ export function App() {
             {r.title}
           </a>
         ))}
+        <footer class="credits">
+          <span>© 2026 SA6TIG and the fornborg contributors</span>
+          <span>
+            Built on <a href={LINKS.vardeFM} target="_blank" rel="noreferrer">vardeFM</a> by LB1DK
+          </span>
+          <a href={LINKS.fornborg} target="_blank" rel="noreferrer">fornborg on GitHub</a>
+        </footer>
       </nav>
       <main class="view">
         <h1>{page.title}</h1>
