@@ -46,7 +46,9 @@ export type Geometry = {
   sample0: number;
   y0: number;
   pxPerSample: number;
-  /// Frequency range of the horizontal axis, Hz: from below bin 0 to the top of the spectrogram's last bin.
+  /// Frequency range of the horizontal axis, Hz: exactly the spectrogram's bins, from the
+  /// bottom of bin 0 to the top of the last, so its image stretched across the axis puts
+  /// every bin over its own frequency.
   fLow: number;
   fHigh: number;
 };
@@ -68,7 +70,7 @@ export function geometry(meta: BurstMeta, width: number, height: number, showLea
     sample0,
     y0,
     pxPerSample: Math.max(bottom - y0, 1) / (meta.samples - sample0),
-    fLow: -0.5 * meta.binHz,
+    fLow: -0.5 * meta.stft.binHz,
     fHigh: (meta.stft.bins - 0.5) * meta.stft.binHz,
   };
 }

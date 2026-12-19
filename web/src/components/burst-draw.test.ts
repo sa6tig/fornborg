@@ -40,6 +40,19 @@ describe("burst geometry", () => {
       });
     }
 
+    it(`draws each carrier's own spectrogram bin over the carrier's centre (${mode})`, () => {
+      const g = geometry(m, 760, canvasHeight(m, true), true);
+      const { bins, binHz } = m.stft;
+      const perCarrier = m.binHz / binHz;
+      for (let k = 0; k < m.numCarriers; k++) {
+        // The image has one column per bin and is stretched from g.left to g.right.
+        const b = perCarrier * (m.firstBin + k);
+        const column = g.left + ((b + 0.5) / bins) * (g.right - g.left);
+        const centre = g.left + (((m.firstBin + k) * m.binHz - g.fLow) / (g.fHigh - g.fLow)) * (g.right - g.left);
+        expect(column).toBeCloseTo(centre, 6);
+      }
+    });
+
     it(`answers the collapsed leader with its first symbol (${mode})`, () => {
       const g = geometry(m, 760, canvasHeight(m, false), false);
       const hz = (m.firstBin + 3) * m.binHz;

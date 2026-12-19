@@ -190,7 +190,7 @@ export function Ofdm() {
           <div class="burst-empty">{error.value ? "" : "Building the modem..."}</div>
         )}
         <figcaption>
-          <Legend layer={layer.value} />
+          <Legend layer={layer.value} meta={b?.meta} />
           <p class="status">
             {error.value
               ? `error: ${error.value}`
@@ -302,7 +302,7 @@ function Grid({
 }
 
 /// The measured values of the cell under the pointer; in the spectrogram, also the
-/// level of the pixel there. A header or payload cell also shows the point it sends,
+/// level that the frame under the pointer reads at the carrier's centre. A header or payload cell also shows the point it sends,
 /// the point read back, and where each of its bits comes from.
 function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | undefined; at: Signal<Cell | undefined>; layer: Layer; showLeader: boolean }) {
   const byCell = useMemo(() => data && bitsByCell(data), [data]);
@@ -536,12 +536,17 @@ function Constellation({ data, traced, hover }: { data: BurstData; traced: numbe
   );
 }
 
-function Legend({ layer }: { layer: Layer }) {
+function Legend({ layer, meta }: { layer: Layer; meta: BurstMeta | undefined }) {
   if (layer !== "roles") {
+    const stft = meta?.stft;
     return (
       <p class="legend">
         <span class="cmap">measured level, {DB_TEXT}; lowest colour at or below</span>
-        {layer === "spectrogram" ? <small>Hann window of one symbol body, hop a sixteenth of it, 8 bins per carrier</small> : null}
+        {layer === "spectrogram" && meta && stft ? (
+          <small>
+            Hann window of one symbol body, hop 1/{stft.window / stft.hop} of it, {Math.round(meta.binHz / stft.binHz)} bins per carrier
+          </small>
+        ) : null}
       </p>
     );
   }
