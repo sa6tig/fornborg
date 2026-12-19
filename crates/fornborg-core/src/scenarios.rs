@@ -9,7 +9,7 @@ use vardefm_sim::Fading;
 #[derive(Default)]
 pub struct Marginal(Clean);
 
-// The CNR and seeds of Marginal and FastCar come from runs over seeds 1 to 40: the
+// The CNR and seeds of Marginal and the fading scenarios come from runs over seeds 1 to 40: the
 // lowest CNR at which none of them failed. That close to the failing CNR only some
 // seeds lose bursts, so the default seed is one that does.
 impl Marginal {
@@ -29,6 +29,78 @@ retries and resends until B has it all; then A disconnects."
 
     fn defaults(&self) -> PairConfig {
         PairConfig { cnr_db: Some(Self::CNR_DB), seed: Self::SEED, ..PairConfig::default() }
+    }
+
+    fn start(&mut self, pair: &mut Pair) {
+        self.0.call(pair);
+    }
+
+    fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
+        self.0.follow(pair, events)
+    }
+}
+
+/// The clean call from someone walking.
+#[derive(Default)]
+pub struct Walking(Clean);
+
+impl Walking {
+    /// Mean CNR, dB: without the fading, the call loses no burst at this CNR.
+    pub const CNR_DB: f32 = 9.5;
+    /// 5 km/h on 70 cm: 1.39 m/s over a 0.69 m wavelength is 2 Hz.
+    pub const FADING: Fading = Fading { doppler_hz: 2.0, k_factor: 0.0 };
+    pub const SEED: u64 = 1;
+}
+
+impl Scenario for Walking {
+    fn name(&self) -> &'static str {
+        "walking"
+    }
+
+    fn description(&self) -> &'static str {
+        "A calls B while walking at about 5 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
+2 Hz Doppler. The signal fades a couple of times a second, slowly next to a burst, so a burst either \
+misses the fades or is hit by one, and the link layer resends what a fade took."
+    }
+
+    fn defaults(&self) -> PairConfig {
+        PairConfig { cnr_db: Some(Self::CNR_DB), fading: Some(Self::FADING), seed: Self::SEED, ..PairConfig::default() }
+    }
+
+    fn start(&mut self, pair: &mut Pair) {
+        self.0.call(pair);
+    }
+
+    fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
+        self.0.follow(pair, events)
+    }
+}
+
+/// The clean call from a car in town.
+#[derive(Default)]
+pub struct TownCar(Clean);
+
+impl TownCar {
+    /// Mean CNR, dB: without the fading, the call loses no burst at this CNR.
+    pub const CNR_DB: f32 = 12.0;
+    /// 30 km/h on 70 cm: 8.3 m/s over a 0.69 m wavelength is 12 Hz.
+    pub const FADING: Fading = Fading { doppler_hz: 12.0, k_factor: 0.0 };
+    pub const SEED: u64 = 1;
+}
+
+impl Scenario for TownCar {
+    fn name(&self) -> &'static str {
+        "town-car"
+    }
+
+    fn description(&self) -> &'static str {
+        "A calls B from a car at about 30 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
+12 Hz Doppler, the picket fencing of a mobile in town. The signal fades about a dozen times a second, \
+a few times within a burst, and some bursts get lost."
+    }
+
+    fn defaults(&self) -> PairConfig {
+        PairConfig { cnr_db: Some(Self::CNR_DB), fading: Some(Self::FADING), seed: Self::SEED, ..PairConfig::default() }
     }
 
     fn start(&mut self, pair: &mut Pair) {

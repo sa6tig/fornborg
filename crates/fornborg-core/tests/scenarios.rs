@@ -1,14 +1,14 @@
 //! Each scenario at its own defaults reaches the outcome it is meant to show.
 //!
-//! Marginal and Fast car run close to the CNR at which the call fails, and their
-//! default seeds are ones that lose bursts. A vardeFM change can move either edge:
+//! Marginal and the fading scenarios run close to the CNR at which the call fails,
+//! and their default seeds are ones that lose bursts. A vardeFM change can move either edge:
 //! then the scenario needs retuning, which is not a regression of the modem.
 
 mod common;
 
-use fornborg_core::{scenario, Clean, Event, FastCar, PairConfig, Scenario, Session, State, B};
+use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, B};
 
-/// The seeds on which Marginal and Fast car must still get through at their CNR.
+/// The seeds on which Marginal and the fading scenarios must still get through at their CNR.
 const SEEDS: std::ops::RangeInclusive<u64> = 1..=40;
 
 fn named(name: &str) -> Box<dyn Scenario> {
@@ -66,16 +66,31 @@ fn marginal_loses_bursts_and_resends_at_its_defaults() {
     assert!(sent > clean_sent, "{sent} bursts against {clean_sent}");
 }
 
-#[test]
-fn fast_car_loses_bursts_to_the_fading_alone() {
-    let (session, log) = run("fast-car", None);
+/// Scenario `name` loses bursts at its defaults, and none on the same channel without fading.
+fn loses_bursts_to_the_fading_alone(name: &str) {
+    let (session, log) = run(name, None);
     assert_eq!(session.state(), State::Done, "ended at {:.2} s", session.now());
     assert!(bursts_missed(&log) > 0, "{log:#?}");
 
-    let still = PairConfig { fading: None, ..named("fast-car").defaults() };
-    let (session, log) = common::run(&still, named("fast-car"));
+    let still = PairConfig { fading: None, ..named(name).defaults() };
+    let (session, log) = common::run(&still, named(name));
     assert_eq!(session.state(), State::Done);
     assert_eq!(bursts_missed(&log), 0, "{log:#?}");
+}
+
+#[test]
+fn walking_loses_bursts_to_the_fading_alone() {
+    loses_bursts_to_the_fading_alone("walking");
+}
+
+#[test]
+fn town_car_loses_bursts_to_the_fading_alone() {
+    loses_bursts_to_the_fading_alone("town-car");
+}
+
+#[test]
+fn fast_car_loses_bursts_to_the_fading_alone() {
+    loses_bursts_to_the_fading_alone("fast-car");
 }
 
 /// The seeds in [`SEEDS`] on which scenario `name` did not get through.
@@ -89,14 +104,27 @@ fn marginal_gets_through_on_every_seed() {
 }
 
 #[test]
+fn walking_gets_through_on_every_seed() {
+    assert_eq!(failed_seeds("walking"), Vec::<u64>::new());
+}
+
+#[test]
+fn town_car_gets_through_on_every_seed() {
+    assert_eq!(failed_seeds("town-car"), Vec::<u64>::new());
+}
+
+#[test]
 fn fast_car_gets_through_on_every_seed() {
     assert_eq!(failed_seeds("fast-car"), Vec::<u64>::new());
 }
 
 #[test]
-fn fast_car_describes_its_own_doppler() {
-    let doppler = format!("{} Hz Doppler", FastCar::FADING.doppler_hz);
-    assert!(named("fast-car").description().contains(&doppler), "no {doppler:?} in the description");
+fn fading_scenarios_describe_their_own_doppler() {
+    for s in fornborg_core::scenarios() {
+        let Some(fading) = s.defaults().fading else { continue };
+        let doppler = format!("{} Hz Doppler", fading.doppler_hz);
+        assert!(s.description().contains(&doppler), "no {doppler:?} in the description of {}", s.name());
+    }
 }
 
 #[test]
