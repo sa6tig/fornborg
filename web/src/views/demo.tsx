@@ -130,7 +130,10 @@ export function Demo() {
     releaseAll();
     // The run may have ended already, its end held for the sound; releasing it finished the run.
     if (!running.value) return;
-    print(`stopped: ${reached.current.toFixed(2)} s simulated`, ...goodputLines(events.value, reached.current));
+    print(
+      `stopped: ${reached.current.toFixed(2)} s simulated`,
+      ...goodputLines(events.value, reached.current),
+    );
     ended();
   };
 
