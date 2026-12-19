@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BurstData, BurstMeta } from "../messages";
-import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, tracedBits } from "./trace";
+import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, textBytes, tracedBits } from "./trace";
 
 /// A burst of 10 cells: a header codeword of 4 info bits coded to 8, sent one bit per
 /// cell on cells 0 to 7, and 2 payload codewords of 16 info bits coded to 24, sent two
@@ -77,6 +77,11 @@ describe("trace", () => {
   it("reads a payload codeword's bytes back from its data bits, before scrambling", () => {
     expect(codewordBytes(burst(), 0)).toEqual([0x41, 0]);
     expect(codewordBytes(burst(), 1)).toEqual([0xff, 0x0f]);
+  });
+
+  it("counts a codeword's text bytes as its information bytes less the 4 of its CRC-32", () => {
+    const m = { payload: { infoBits: 1200 } } as unknown as BurstMeta;
+    expect(textBytes(m)).toBe(146);
   });
 
   it("reads a point's bits first bit first", () => {

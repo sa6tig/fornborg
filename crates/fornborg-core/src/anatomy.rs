@@ -14,6 +14,8 @@ use rustfft::{Fft, FftPlanner};
 use vardefm_dsp::{Modulation, Ofdm};
 use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, LEVELS};
 
+use std::rc::Rc;
+
 use crate::bits::{self, place, Coded, Codes, Place};
 use crate::pair::TXDELAY_S;
 
@@ -180,20 +182,35 @@ pub struct Part {
     pub places: Vec<Place>,
 }
 
-/// The modem of one mode, ready to build bursts. Building it constructs the LDPC
-/// codes twice, the modem's and the copy's in [`bits`], which takes a while; keep it
-/// for every burst of the mode.
+/// The modem of one mode, ready to build bursts. Building it constructs the modem's
+/// LDPC codes, and unless given them the copy's in [`bits`], which takes a while;
+/// keep it for every burst of the mode.
 pub struct Anatomy {
     modem: Modem,
-    codes: Codes,
+    /// The copy's codes depend on no mode, so the modes can share one set.
+    codes: Rc<Codes>,
     fft: std::sync::Arc<dyn Fft<f32>>,
 }
 
 impl Anatomy {
     pub fn new(mode: &str) -> Result<Self, AnatomyError> {
+        Self::build(mode, || Rc::new(Codes::new()))
+    }
+
+    /// As [`Anatomy::new`], with the copy's codes taken from `codes` rather than built.
+    pub fn with_codes(mode: &str, codes: Rc<Codes>) -> Result<Self, AnatomyError> {
+        Self::build(mode, || codes)
+    }
+
+    fn build(mode: &str, codes: impl FnOnce() -> Rc<Codes>) -> Result<Self, AnatomyError> {
         let params = OfdmParams::by_name(mode).ok_or_else(|| AnatomyError::UnknownMode(mode.into()))?;
         let fft = FftPlanner::new().plan_fft_forward(params.nfft);
-        Ok(Self { modem: Modem::new(params, TXDELAY_S), codes: Codes::new(), fft })
+        Ok(Self { modem: Modem::new(params, TXDELAY_S), codes: codes(), fft })
+    }
+
+    /// The copy's codes, to share with another mode's anatomy.
+    pub fn codes(&self) -> Rc<Codes> {
+        Rc::clone(&self.codes)
     }
 
     pub fn params(&self) -> &OfdmParams {
@@ -558,9 +575,10 @@ mod tests {
             let modem = &anatomy.modem;
             for level in 0..LEVELS.len() as u8 {
                 let max = anatomy.max_ncw(level).unwrap();
-                let mut counts = vec![1, 2, 3, max];
+                let mut counts: Vec<usize> = [1, 2, 3, max].into_iter().filter(|&n| n <= max).collect();
+                counts.sort_unstable();
                 counts.dedup();
-                for ncw in counts.into_iter().filter(|&n| n <= max) {
+                for ncw in counts {
                     let b = anatomy.burst(level, ncw).unwrap();
                     let ours = modem.ofdm.modulate_with_leader_rms(
                         &carrier_values(&modem.ofdm, &b),

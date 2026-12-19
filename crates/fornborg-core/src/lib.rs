@@ -10,7 +10,7 @@ mod scenarios;
 mod session;
 
 pub use anatomy::{Anatomy, AnatomyError, BurstAnatomy, Layout, Part, Role, Stft};
-pub use bits::{Coded, Place};
+pub use bits::{Coded, Codes, Place};
 pub use clean::Clean;
 pub use pair::{ConfigError, Event, Pair, PairConfig, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
 pub use rustfft::num_complex::Complex32;

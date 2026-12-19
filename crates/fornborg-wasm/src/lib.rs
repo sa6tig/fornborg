@@ -344,7 +344,11 @@ impl JsAnatomy {
         let (i, built) = match found {
             Some(i) => (i, false),
             None => {
-                self.modes.push(Anatomy::new(mode).map_err(|e| e.to_string())?);
+                let anatomy = match self.modes.first() {
+                    Some(other) => Anatomy::with_codes(mode, other.codes()),
+                    None => Anatomy::new(mode),
+                };
+                self.modes.push(anatomy.map_err(|e| e.to_string())?);
                 (self.modes.len() - 1, true)
             }
         };
@@ -639,6 +643,10 @@ mod tests {
             assert!(b.bit_cells.iter().all(|&x| (x / 8) < cells as u32 && x % 8 < 2));
         }
         assert_eq!(anatomy.modes.len(), 2);
+        assert!(
+            std::rc::Rc::ptr_eq(&anatomy.modes[0].codes(), &anatomy.modes[1].codes()),
+            "both modes share one set of codes"
+        );
     }
 
     #[test]

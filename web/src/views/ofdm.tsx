@@ -2,7 +2,7 @@ import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { canvasHeight, cellAt, DB_RANGE, draw, drawOverlay, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
 import { drawConstellation } from "../components/constellation-draw";
-import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, type Trace, tracedBits } from "../components/trace";
+import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, textBytes, type Trace, tracedBits } from "../components/trace";
 import * as engine from "../engine";
 import type { BurstData, BurstMeta, LevelInfo, Role } from "../messages";
 
@@ -342,7 +342,6 @@ function CellBits({ data, cell, byCell }: { data: BurstData; cell: number; byCel
   const bits = [0, 1, 2, 3, 4, 5, 6, 7].map((b) => byCell[cell * 8 + b]).filter((g) => g >= 0);
   const coded = bits.map((g) => codedBit(data, g));
   const perAxis = coded.length === 1 ? 1 : coded.length / 2;
-  const payload = data.meta.payload;
   return (
     <>
       <p>
@@ -353,7 +352,7 @@ function CellBits({ data, cell, byCell }: { data: BurstData; cell: number; byCel
           const axis = c.bit < perAxis ? "I" : "Q";
           const of = c.part === "header" ? "header codeword" : `payload codeword ${c.codeword}`;
           const byte = Math.floor(c.index / 8);
-          const crc = c.part === "payload" && byte >= payload.infoBits / 8 - 4;
+          const crc = c.part === "payload" && byte >= textBytes(data.meta);
           const what =
             c.data === undefined
               ? `parity bit ${c.index}: sent ${c.sent}`
@@ -385,7 +384,7 @@ function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | u
     const codeword = Number(el.dataset.cw);
     pick(el.dataset.byte === undefined ? { kind: "codeword", codeword } : { kind: "byte", codeword, byte: Number(el.dataset.byte) });
   };
-  const textBytes = m.payload.infoBits / 8 - 4;
+  const text = textBytes(m);
   return (
     <section class="card trace">
       <h2>Trace</h2>
@@ -408,8 +407,8 @@ function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | u
                 codeword {j}
               </button>{" "}
               {bytes.map((v, b) => (
-                <button key={b} type="button" class={b < textBytes ? "byte" : "byte crc"} data-cw={j} data-byte={b} aria-pressed={on(b)} title={`codeword ${j}, byte ${b}`}>
-                  {b < textBytes ? char(v) : v.toString(16).padStart(2, "0")}
+                <button key={b} type="button" class={b < text ? "byte" : "byte crc"} data-cw={j} data-byte={b} aria-pressed={on(b)} title={`codeword ${j}, byte ${b}`}>
+                  {b < text ? char(v) : v.toString(16).padStart(2, "0")}
                 </button>
               ))}
             </p>
@@ -442,7 +441,7 @@ function TraceDetail({ data, trace }: { data: BurstData; trace: Trace | undefine
   const coded = bits.map((g) => codedBit(data, g));
   const nc = m.numCarriers;
   const v = codewordBytes(data, trace.codeword)[trace.byte];
-  const crc = trace.byte >= m.payload.infoBits / 8 - 4;
+  const crc = trace.byte >= textBytes(m);
   return (
     <>
       <p>
