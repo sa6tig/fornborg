@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use fornborg_core::{
-    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Session, State, CHANNELS, LEVELS,
+    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Role, Session, State, CHANNELS, LEVELS,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -258,6 +258,8 @@ struct JsBurstMeta {
     ncw: usize,
     /// Every level of the mode, by index.
     levels: Vec<JsLevel>,
+    /// The name of each role, by the number a cell's role has in [`JsBurst::roles`].
+    roles: Vec<&'static str>,
     fs_hz: f32,
     first_bin: usize,
     num_carriers: usize,
@@ -270,6 +272,12 @@ struct JsBurstMeta {
     stft: JsStft,
 }
 
+fn role_names() -> Vec<&'static str> {
+    let mut names = vec![""; Role::ALL.len()];
+    Role::ALL.iter().for_each(|&r| names[r as usize] = r.name());
+    names
+}
+
 fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> JsBurstMeta {
     let p = anatomy.params();
     JsBurstMeta {
@@ -280,6 +288,7 @@ fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> JsBurstMeta {
         levels: (0..LEVELS.len() as u8)
             .map(|l| JsLevel { name: LEVELS[usize::from(l)].name, max_ncw: anatomy.modem().max_ncw(l) })
             .collect(),
+        roles: role_names(),
         fs_hz: p.fs,
         first_bin: p.first_bin,
         num_carriers: p.num_carriers,
@@ -366,7 +375,7 @@ impl JsBurst {
     }
 
     /// One role per cell, symbol by symbol (`numCarriers` per symbol), as a
-    /// `Uint8Array`; values as [`fornborg_core::Role`] numbers them.
+    /// `Uint8Array`; the meta's `roles` names each number.
     pub fn roles(&self) -> Vec<u8> {
         self.roles.clone()
     }
@@ -522,6 +531,11 @@ mod tests {
             assert_eq!((m["mode"].as_str(), m["level"].as_u64(), m["ncw"].as_u64()), (Some(mode), Some(2), Some(2)));
             assert_eq!(m["levelName"], "QPSK 3/4");
             assert_eq!(m["levels"].as_array().unwrap().len(), 7);
+            let names = m["roles"].as_array().unwrap();
+            for r in Role::ALL {
+                assert_eq!(names[r as usize], r.name());
+            }
+            assert!(b.roles.iter().all(|&r| usize::from(r) < names.len()));
             assert!(m["levels"].as_array().unwrap().iter().all(|l| l["maxNcw"].as_u64().unwrap() >= 1));
         }
         assert_eq!(anatomy.modes.len(), 2);

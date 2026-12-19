@@ -26,6 +26,31 @@ pub enum Role {
     Payload = 6,
 }
 
+impl Role {
+    pub const ALL: [Role; 7] = [
+        Role::Leader,
+        Role::PreambleA,
+        Role::PreambleAEmpty,
+        Role::PreambleB,
+        Role::Pilot,
+        Role::Header,
+        Role::Payload,
+    ];
+
+    /// The name the page knows the role by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Role::Leader => "leader",
+            Role::PreambleA => "preamble-a",
+            Role::PreambleAEmpty => "preamble-a-empty",
+            Role::PreambleB => "preamble-b",
+            Role::Pilot => "pilot",
+            Role::Header => "header",
+            Role::Payload => "payload",
+        }
+    }
+}
+
 /// A cell that measures nothing at all is shown at this level, dB.
 pub const MIN_DB: f32 = -120.0;
 
@@ -62,6 +87,11 @@ pub enum AnatomyError {
         ncw: usize,
         max: usize,
     },
+    /// The modem's audio is not the length the layout gives.
+    AudioLength {
+        samples: usize,
+        expected: usize,
+    },
 }
 
 impl std::fmt::Display for AnatomyError {
@@ -71,6 +101,9 @@ impl std::fmt::Display for AnatomyError {
             Self::UnknownLevel(level) => write!(f, "no level {level}: must be 0 to {}", LEVELS.len() - 1),
             Self::Codewords { level, ncw, max } => {
                 write!(f, "{ncw} codewords at level {level}: must be 1 to {max}")
+            }
+            Self::AudioLength { samples, expected } => {
+                write!(f, "the burst's audio has {samples} samples where its layout gives {expected}")
             }
         }
     }
@@ -157,39 +190,37 @@ impl Anatomy {
     /// [`Modem::modulate`] sends it.
     pub fn burst(&self, level: u8, ncw: usize) -> Result<BurstAnatomy, AnatomyError> {
         let max = self.max_ncw(level)?;
+        let refused = AnatomyError::Codewords { level, ncw, max };
         if !(1..=max).contains(&ncw) {
-            return Err(AnatomyError::Codewords { level, ncw, max });
+            return Err(refused);
         }
-        let audio = self.modem.modulate(&payload_burst(level, ncw));
+        let audio = self.modem.modulate(&payload_burst(level, u8::try_from(ncw).map_err(|_| refused)?));
         let layout = self.layout(level, ncw);
+        let expected = layout.symbols() * self.params().symbol_len();
+        if audio.len() != expected {
+            return Err(AnatomyError::AudioLength { samples: audio.len(), expected });
+        }
         Ok(BurstAnatomy {
             level,
             ncw,
             layout,
             roles: roles(&self.modem.ofdm, &layout),
-            magnitude_db: self.cell_db(&audio, layout.symbols()),
+            magnitude_db: self.cell_db(&audio),
             stft: self.stft(&audio),
             samples: audio.len(),
         })
     }
 
-    /// Each carrier's magnitude in the FFT of each symbol's body, dB.
-    fn cell_db(&self, audio: &[f32], symbols: usize) -> Vec<f32> {
+    /// Each carrier's magnitude in the FFT of each whole symbol's body, dB.
+    fn cell_db(&self, audio: &[f32]) -> Vec<f32> {
         let p = self.params();
-        let n = p.nfft;
-        let scale = 1.0 / (n as f32).sqrt();
-        let mut out = Vec::with_capacity(symbols * p.num_carriers);
-        let mut x = vec![Complex32::new(0.0, 0.0); n];
-        for s in 0..symbols {
-            let start = s * p.symbol_len() + p.ncp;
-            match audio.get(start..start + n) {
-                Some(body) => {
-                    x.iter_mut().zip(body).for_each(|(c, &v)| *c = Complex32::new(v, 0.0));
-                    self.fft.process(&mut x);
-                    out.extend((0..p.num_carriers).map(|k| db(x[p.first_bin + k].norm() * scale)));
-                }
-                None => out.extend(std::iter::repeat_n(MIN_DB, p.num_carriers)),
-            }
+        let scale = 1.0 / (p.nfft as f32).sqrt();
+        let mut out = Vec::with_capacity(audio.len() / p.symbol_len() * p.num_carriers);
+        let mut x = vec![Complex32::new(0.0, 0.0); p.nfft];
+        for symbol in audio.chunks_exact(p.symbol_len()) {
+            x.iter_mut().zip(&symbol[p.ncp..]).for_each(|(c, &v)| *c = Complex32::new(v, 0.0));
+            self.fft.process(&mut x);
+            out.extend((0..p.num_carriers).map(|k| db(x[p.first_bin + k].norm() * scale)));
         }
         out
     }
@@ -217,17 +248,22 @@ impl Anatomy {
     }
 }
 
+/// `magnitude` in dB, no lower than [`MIN_DB`]; NaN stays NaN.
 fn db(magnitude: f32) -> f32 {
-    (20.0 * magnitude.log10()).max(MIN_DB)
+    let d = 20.0 * magnitude.log10();
+    if d.is_nan() {
+        d
+    } else {
+        d.max(MIN_DB)
+    }
 }
 
 /// `ncw` codewords of [`TEXT`], repeated as far as needed, under a Data header.
-fn payload_burst(level: u8, ncw: usize) -> Burst {
+fn payload_burst(level: u8, ncw: u8) -> Burst {
     let size = Modem::payload_bytes(level);
     let mut text = TEXT.bytes().cycle();
     let payload: Vec<Vec<u8>> = (0..ncw).map(|_| text.by_ref().take(size).collect()).collect();
-    // invariant: ncw <= MAX_NCW (24), checked by the caller against max_ncw.
-    let header = Header { kind: Kind::Data, level, ncw: ncw as u8, ..Header::default() };
+    let header = Header { kind: Kind::Data, level, ncw, ..Header::default() };
     Burst { header, payload }
 }
 
@@ -310,6 +346,7 @@ mod tests {
             let b = anatomy.burst(0, 1).unwrap();
             assert_eq!(b.samples, b.layout.symbols() * anatomy.params().symbol_len(), "{mode}");
             assert_eq!(b.magnitude_db.len(), b.roles.len());
+            assert!(b.magnitude_db.iter().all(|d| d.is_finite()), "{mode}");
             let a = b.layout.leader * nc;
             let (roles, mags) = (&b.roles, &b.magnitude_db);
             let of = |role: Role| (0..nc).filter(move |&k| roles[a + k] == role).map(move |k| mags[a + k]);
@@ -331,6 +368,59 @@ mod tests {
             assert!((s.frames - 1) * s.hop + s.window <= b.samples && s.frames * s.hop + s.window > b.samples);
             assert!((s.bins - 1) as f32 * p.bin_hz() >= anatomy.ofdm().tx_lowpass_hz(), "{mode}");
             assert!(s.db.iter().all(|d| d.is_finite() && *d >= MIN_DB));
+        }
+    }
+
+    #[test]
+    fn every_role_has_its_own_name_at_its_own_number() {
+        for (i, r) in Role::ALL.iter().enumerate() {
+            assert_eq!(*r as usize, i, "{r:?}");
+            assert!(!r.name().is_empty());
+            assert_eq!(Role::ALL.iter().filter(|q| q.name() == r.name()).count(), 1, "{r:?}");
+        }
+    }
+
+    #[test]
+    fn a_level_is_never_below_the_floor_and_nan_stays_nan() {
+        assert_eq!(db(0.0), MIN_DB);
+        assert!((db(1.0)).abs() < 1e-6);
+        assert!(db(f32::NAN).is_nan());
+    }
+
+    #[test]
+    fn a_steady_carrier_reads_the_same_in_the_grid_and_the_spectrogram() {
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let p = anatomy.params().clone();
+            let (n, k) = (p.nfft as f32, p.num_carriers / 2);
+            let bin = (p.first_bin + k) as f32;
+            // A carrier of value 1, as `Ofdm` puts it on air: 2 cos / sqrt(nfft) at the bin's centre.
+            let tone: Vec<f32> = (0..8 * p.symbol_len())
+                .map(|t| 2.0 / n.sqrt() * (2.0 * std::f32::consts::PI * bin * t as f32 / n).cos())
+                .collect();
+            let grid = anatomy.cell_db(&tone);
+            let stft = anatomy.stft(&tone);
+            let in_grid = grid[3 * p.num_carriers + k];
+            let in_stft = stft.db[(stft.frames / 2) * stft.bins + p.first_bin + k];
+            assert!(in_grid.abs() < 0.1, "{mode}: {in_grid} dB in the grid");
+            assert!((in_stft - in_grid).abs() < 0.5, "{mode}: {in_stft} dB in the spectrogram, {in_grid} in the grid");
+        }
+    }
+
+    #[test]
+    fn a_burst_s_spectrogram_is_louder_in_its_band_than_below_it() {
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let p = anatomy.params();
+            let b = anatomy.burst(3, 1).unwrap();
+            let s = &b.stft;
+            let mean = |bins: std::ops::Range<usize>| {
+                let n = (s.frames * bins.len()) as f32;
+                (0..s.frames).flat_map(|f| bins.clone().map(move |i| s.db[f * s.bins + i])).sum::<f32>() / n
+            };
+            let band = mean(p.first_bin..p.first_bin + p.num_carriers);
+            let below = mean(0..p.first_bin - 1);
+            assert!(band > below + 10.0, "{mode}: {band} dB in the band, {below} dB below it");
         }
     }
 

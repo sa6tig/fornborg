@@ -2,7 +2,7 @@ import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
 import * as engine from "../engine";
-import { type BurstData, type BurstMeta, type LevelInfo, ROLES, type Role } from "../messages";
+import type { BurstData, BurstMeta, LevelInfo, Role } from "../messages";
 
 const LAYERS: { value: Layer; label: string }[] = [
   { value: "roles", label: "roles" },
@@ -231,12 +231,12 @@ function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Laye
 
   useEffect(() => {
     if (!canvas.current) return;
-    draw(canvas.current, data, layer, showLeader, readPalette(canvas.current));
+    draw(canvas.current, data, layer, showLeader, readPalette(canvas.current, data.meta.roles));
   }, [data, layer, showLeader, scheme.value]);
 
   useEffect(() => {
     if (!overlay.current) return;
-    drawHover(overlay.current, data.meta, showLeader, readPalette(overlay.current), hover.value);
+    drawHover(overlay.current, data.meta, showLeader, readPalette(overlay.current, data.meta.roles), hover.value);
   }, [data, showLeader, hover.value, scheme.value]);
 
   const move = (e: MouseEvent) => {
@@ -261,7 +261,7 @@ function Inspect({ data, at, showLeader }: { data: BurstData | undefined; at: Ce
   if (!data || !at) return <p class="inspect">Point at a cell to inspect it.</p>;
   const m = data.meta;
   const i = at.symbol * m.numCarriers + at.carrier;
-  const role = ROLES[data.roles[i]];
+  const role = m.roles[data.roles[i]];
   const part = regions(m).find((r) => at.symbol >= r.from && at.symbol < r.to);
   const within = part && part.to - part.from > 1 ? `, ${at.symbol - part.from + 1} of ${part.to - part.from} in the ${part.label}` : "";
   const leader = showLeader || at.symbol >= m.leaderSymbols ? "" : " (leader collapsed; its first symbol)";
@@ -342,8 +342,8 @@ function Explainer() {
           Before coding, the data bits are scrambled, so a long run of equal bytes does not give a repeating
           pattern on air. After coding they are interleaved over the whole payload, so a fade or a click that
           hits a few neighbouring cells spreads its damage over many codewords' bits, which the LDPC decoder
-          can repair. The cell magnitude view shows the levels: BPSK and QPSK cells all measure alike, while
-          16QAM and 64QAM cells vary with the point they carry.
+          can repair. The cell magnitude view shows the levels: along one subcarrier, BPSK and QPSK cells all
+          measure alike, while 16QAM and 64QAM cells vary with the point they carry.
         </p>
       </section>
     </div>

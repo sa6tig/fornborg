@@ -1,10 +1,10 @@
-import { type BurstData, type BurstMeta, ROLES, type Role } from "../messages";
+import type { BurstData, BurstMeta, Role } from "../messages";
 
 /// What the grid shows: each cell's role, each cell's measured magnitude, or the spectrogram.
 export type Layer = "roles" | "magnitude" | "spectrogram";
 
 /// The colour map's range, dB, the same in both modes. A burst's loudest cells reach
-/// about +3 dB and the spectrogram about +11 dB; wide mode's lowest carriers sit about
+/// about +6 dB and the spectrogram about +11 dB; wide mode's lowest carriers sit about
 /// 12 dB down by its tilt, and 64QAM's inner points about 17 dB below its outer ones.
 /// The empty bins of preamble A, near -50 dB in wide mode and below -90 dB in narrow,
 /// fall below the range.
@@ -133,17 +133,18 @@ function rgb(hex: string): [number, number, number] | undefined {
   return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
 }
 
-export function readPalette(el: Element): Palette {
+/// The palette for the roles in `roles`.
+export function readPalette(el: Element, roles: Role[]): Palette {
   const css = getComputedStyle(el);
   const v = (name: string) => css.getPropertyValue(name).trim();
-  const roles = Object.fromEntries(ROLES.map((r) => [r, v(`--burst-${r}`)])) as Record<Role, string>;
+  const colours = Object.fromEntries(roles.map((r) => [r, v(`--burst-${r}`)])) as Record<Role, string>;
   const cmap: [number, number, number][] = [];
   for (let i = 0; v(`--cmap-${i}`) !== ""; i++) {
     const stop = rgb(v(`--cmap-${i}`));
     if (stop) cmap.push(stop);
   }
   return {
-    roles,
+    roles: colours,
     plot: v("--burst-plot"),
     outline: v("--burst-outline"),
     hatch: v("--burst-hatch"),
@@ -213,7 +214,7 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
     if (g.collapsed) for (let k = 0; k < nc; k++) cell(0, k, pal.roles.leader);
     for (let s = first; s < symbols; s++) {
       for (let k = 0; k < nc; k++) {
-        const role = ROLES[data.roles[s * nc + k]];
+        const role = meta.roles[data.roles[s * nc + k]];
         if (role !== "preamble-a-empty") cell(s, k, pal.roles[role]);
       }
     }
@@ -242,7 +243,7 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
     // Pilot columns stay solid through the header's hatching.
     const h = regions(meta).find((r) => r.name === "header");
     if (h) for (let s = h.from; s < h.to; s++) for (let k = 0; k < nc; k++) {
-      if (ROLES[data.roles[s * nc + k]] === "pilot") cell(s, k, pal.roles.pilot);
+      if (meta.roles[data.roles[s * nc + k]] === "pilot") cell(s, k, pal.roles.pilot);
     }
   }
 

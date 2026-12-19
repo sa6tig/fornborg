@@ -68,6 +68,8 @@ export type BurstMeta = {
   levelName: string;
   ncw: number;
   levels: LevelInfo[];
+  /// The role each number in `BurstData.roles` stands for, by that number.
+  roles: Role[];
   fsHz: number;
   firstBin: number;
   numCarriers: number;
@@ -80,10 +82,8 @@ export type BurstMeta = {
   stft: StftInfo;
 };
 
-/// The roles a cell can play, indexed by the numbers in `BurstData.roles`: the order
-/// of `Role` in `crates/fornborg-core/src/anatomy.rs`.
-export const ROLES = ["leader", "preamble-a", "preamble-a-empty", "preamble-b", "pilot", "header", "payload"] as const;
-export type Role = (typeof ROLES)[number];
+/// The roles a cell can play: the names of `Role` in `crates/fornborg-core/src/anatomy.rs`.
+export type Role = "leader" | "preamble-a" | "preamble-a-empty" | "preamble-b" | "pilot" | "header" | "payload";
 
 /// One transmitted burst, measured. `roles` and `magnitudeDb` hold one value per cell,
 /// symbol by symbol, `meta.numCarriers` per symbol; `stftDb` holds `meta.stft.bins`
