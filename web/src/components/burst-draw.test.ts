@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BurstMeta } from "../messages";
-import { canvasHeight, cellAt, frameAt, geometry, symbolCount } from "./burst-draw";
+import { canvasHeight, cellAt, frameAt, geometry, parsePalette, symbolCount } from "./burst-draw";
 
 /// The parts of a burst's meta the geometry reads, for a mode at 48 kHz.
 const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, leader: number, header: number): BurstMeta => {
@@ -92,4 +92,46 @@ describe("spectrogram frames", () => {
       expect(Math.abs(centre - (s + 0.5) * m.symbolLen)).toBeLessThan(m.stft.hop);
     });
   }
+});
+
+describe("burst palette", () => {
+  const props: Record<string, string> = {
+    "--burst-plot": "#002b36",
+    "--burst-outline": "#eee8d5",
+    "--burst-hatch": "#002b36",
+    "--burst-trace": "#cb4b16",
+    "--burst-leader": "#4a5f66",
+    "--burst-preamble-a": "#6c71c4",
+    "--burst-preamble-b": "#d33682",
+    "--burst-pilot": "#fdf6e3",
+    "--burst-header": "#268bd2",
+    "--burst-payload": "#2aa198",
+    "--tl-axis": "#586e75",
+    "--text-muted": "#839496",
+    "--fs-chart": "10px",
+    "--font": "sans-serif",
+    "--cmap-0": "#000000",
+    "--cmap-1": "#ffffff",
+  };
+  const read = (over: Record<string, string>) => (name: string) => over[name] ?? props[name] ?? "";
+
+  it("reads every colour and the colour map, and no colour for preamble A's empty carriers", () => {
+    const p = parsePalette(read({}));
+    if (typeof p === "string") throw new Error(p);
+    expect(p.roles.pilot).toBe("#fdf6e3");
+    expect(Object.keys(p.roles)).not.toContain("preamble-a-empty");
+    expect(p.trace).toBe("#cb4b16");
+    expect(p.font).toBe("10px sans-serif");
+    expect(p.cmap).toEqual([[0, 0, 0], [255, 255, 255]]);
+  });
+
+  it("refuses a palette with a missing colour, naming it", () => {
+    expect(parsePalette(read({ "--burst-header": "" }))).toContain("--burst-header");
+    expect(parsePalette(read({ "--burst-trace": "" }))).toContain("--burst-trace");
+  });
+
+  it("refuses an unreadable colour-map stop, naming it, and a map of one stop", () => {
+    expect(parsePalette(read({ "--cmap-1": "white" }))).toContain("--cmap-1");
+    expect(parsePalette(read({ "--cmap-1": "" }))).toContain("fewer than two");
+  });
 });

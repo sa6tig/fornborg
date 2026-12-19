@@ -1,6 +1,8 @@
 //! One transmitted burst laid open, with no session and no channel: the role each
 //! OFDM cell (symbol × carrier) plays, the magnitude each cell measures in the
-//! transmitted audio, and a spectrogram of that audio.
+//! transmitted audio, and a spectrogram of that audio. For the header and payload
+//! cells also the point each one sends, its bits, where every coded bit lands, and the
+//! point a receiver reads back from the clean audio.
 //!
 //! `roles` copies vardeFM's frame layout: the order of the parts, preamble A on the
 //! even absolute bins only, and pilots in every header and payload symbol. vardeFM keeps
@@ -9,9 +11,10 @@
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
-use vardefm_dsp::Ofdm;
+use vardefm_dsp::{Modulation, Ofdm};
 use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, LEVELS};
 
+use crate::bits::{self, place, Coded, Place};
 use crate::pair::TXDELAY_S;
 
 /// What a cell carries. The discriminants are what the page reads.
@@ -60,7 +63,7 @@ impl Role {
 const MIN_DB: f32 = -120.0;
 
 /// The payload: readable English, repeated for as long as the codewords need.
-const TEXT: &str = "vardeFM sends data over an FM radio as sound. Each burst opens with a leader \
+pub(crate) const TEXT: &str = "vardeFM sends data over an FM radio as sound. Each burst opens with a leader \
 while the radio keys up, then two preambles that let the receiver find the burst and measure the \
 channel. A short header names the speed level and the number of codewords. The payload follows: \
 this text, cut into codewords, scrambled, LDPC coded, interleaved and spread over the data carriers \
@@ -97,6 +100,8 @@ pub enum AnatomyError {
         samples: usize,
         expected: usize,
     },
+    /// The receiver could not read the burst's own clean audio back.
+    Unreadable,
 }
 
 impl std::fmt::Display for AnatomyError {
@@ -110,6 +115,7 @@ impl std::fmt::Display for AnatomyError {
             Self::AudioLength { samples, expected } => {
                 write!(f, "the burst's audio has {samples} samples where its layout gives {expected}")
             }
+            Self::Unreadable => write!(f, "the burst's own audio does not demodulate"),
         }
     }
 }
@@ -149,19 +155,54 @@ pub struct BurstAnatomy {
     pub stft: Stft,
     /// Audio samples of the burst, leader included.
     pub samples: usize,
+    /// Same order as `roles`: the bits a header or payload cell sends, the point's
+    /// first bit in the highest place of `bits_per_point`; 0 in every other cell.
+    pub cell_bits: Vec<u8>,
+    /// Same order as `roles`: the point a header or payload cell sends, before the
+    /// modem scales the burst to its level; NaN in every other cell.
+    pub ideal: Vec<Complex32>,
+    /// Same order as `roles`: the point `Ofdm::demodulate` reads back from the burst's
+    /// own audio, equalised by preamble B, for header and payload cells; NaN in every
+    /// other cell. It differs from `ideal` by the transmitter's clipping and low-pass,
+    /// both directly and through the channel estimate taken from preamble B.
+    pub equalised: Vec<Complex32>,
+    pub header: Part,
+    pub payload: Part,
 }
 
-/// The modem of one mode, ready to build bursts. Building it constructs the LDPC
-/// codes, which takes a while; keep it for every burst of the mode.
+/// The coded bits of the header or the payload, and where each is sent.
+#[derive(Clone, Debug)]
+pub struct Part {
+    pub coded: Coded,
+    /// BPSK in the header, the level's modulation in the payload.
+    pub modulation: Modulation,
+    /// The place of each coded bit, in the order of `coded.coded`.
+    pub places: Vec<Place>,
+}
+
+impl Part {
+    pub fn bits_per_point(&self) -> usize {
+        self.modulation.bits_per_symbol()
+    }
+}
+
+/// The modem of one mode, ready to build bursts. Building it constructs the modem's
+/// LDPC codes, and for the first mode built also the copy's in [`bits`], which
+/// takes a while; keep it for every burst of the mode.
 pub struct Anatomy {
     modem: Modem,
     fft: std::sync::Arc<dyn Fft<f32>>,
 }
 
 impl Anatomy {
+    /// The text every burst's payload carries, from its first byte, repeated as needed.
+    pub const TEXT: &'static str = TEXT;
+
     pub fn new(mode: &str) -> Result<Self, AnatomyError> {
         let params = OfdmParams::by_name(mode).ok_or_else(|| AnatomyError::UnknownMode(mode.into()))?;
         let fft = FftPlanner::new().plan_fft_forward(params.nfft);
+        // Now rather than in the first burst, so the cost counts as building the modem.
+        bits::prepare();
         Ok(Self { modem: Modem::new(params, TXDELAY_S), fft })
     }
 
@@ -194,21 +235,58 @@ impl Anatomy {
         if !(1..=max).contains(&ncw) {
             return Err(refused);
         }
-        let audio = self.modem.modulate(&payload_burst(level, u8::try_from(ncw).map_err(|_| refused)?));
+        let burst = payload_burst(level, u8::try_from(ncw).map_err(|_| refused)?);
+        let audio = self.modem.modulate(&burst);
         let layout = self.layout(level, ncw);
         let expected = layout.symbols() * self.params().symbol_len();
         if audio.len() != expected {
             return Err(AnatomyError::AudioLength { samples: audio.len(), expected });
         }
+        let ofdm = &self.modem.ofdm;
+        let first = layout.leader + 2;
+        let part = |coded: Coded, first_symbol: usize, modulation: Modulation| {
+            let bps = modulation.bits_per_symbol();
+            let places = coded.slot.iter().map(|&s| place(first_symbol, &ofdm.data_idx, bps, s)).collect();
+            Part { coded, modulation, places }
+        };
+        let header = part(bits::header(&burst.header.pack()), first, Modulation::Bpsk);
+        let modulation = LEVELS[usize::from(level)].modulation;
+        let payload = part(bits::payload(level, &burst.payload), first + layout.header, modulation);
+        let (cell_bits, ideal) = points(ofdm, &layout, &[&header, &payload]);
+        let equalised = self.equalised(&audio, &layout).ok_or(AnatomyError::Unreadable)?;
         Ok(BurstAnatomy {
             level,
             ncw,
             layout,
-            roles: roles(&self.modem.ofdm, &layout),
+            roles: roles(ofdm, &layout),
             magnitude_db: self.cell_db(&audio),
             stft: self.stft(&audio),
             samples: audio.len(),
+            cell_bits,
+            ideal,
+            equalised,
+            header,
+            payload,
         })
+    }
+
+    /// The equalised point of every header and payload cell, read from `audio`; NaN
+    /// in every other cell.
+    fn equalised(&self, audio: &[f32], layout: &Layout) -> Option<Vec<Complex32>> {
+        let ofdm = &self.modem.ofdm;
+        let p = &ofdm.p;
+        let nc = p.num_carriers;
+        let first = layout.leader + 2;
+        // Preamble B's body starts one cyclic prefix into the symbol after preamble A.
+        let b_start = (layout.leader + 1) * p.symbol_len() + p.ncp;
+        let frame = ofdm.demodulate(audio, b_start, layout.header + layout.payload)?;
+        let mut out = vec![Complex32::new(f32::NAN, f32::NAN); layout.symbols() * nc];
+        for (i, symbol) in frame.symbols.iter().enumerate() {
+            for (&k, &y) in ofdm.data_idx.iter().zip(symbol) {
+                out[(first + i) * nc + k] = y;
+            }
+        }
+        Some(out)
     }
 
     /// Each carrier's magnitude in the FFT of each whole symbol's body, dB.
@@ -265,6 +343,28 @@ fn payload_burst(level: u8, ncw: u8) -> Burst {
     let payload: Vec<Vec<u8>> = (0..ncw).map(|_| text.by_ref().take(size).collect()).collect();
     let header = Header { kind: Kind::Data, level, ncw, ..Header::default() };
     Burst { header, payload }
+}
+
+/// Every cell's sent bits and ideal point, from the places of `parts`' coded bits,
+/// each part mapped with its modulation. Cells of no part send 0 and NaN.
+fn points(ofdm: &Ofdm, layout: &Layout, parts: &[&Part]) -> (Vec<u8>, Vec<Complex32>) {
+    let nc = ofdm.p.num_carriers;
+    let cells = layout.symbols() * nc;
+    let mut cell_bits = vec![0u8; cells];
+    let mut ideal = vec![Complex32::new(f32::NAN, f32::NAN); cells];
+    for part in parts {
+        let bps = part.bits_per_point();
+        for (&b, at) in part.coded.coded.iter().zip(&part.places) {
+            cell_bits[at.symbol * nc + at.carrier] |= b << (bps - 1 - at.bit);
+        }
+        let mut bits = vec![0u8; bps];
+        for at in part.places.iter().filter(|at| at.bit == 0) {
+            let cell = at.symbol * nc + at.carrier;
+            bits.iter_mut().enumerate().for_each(|(i, b)| *b = (cell_bits[cell] >> (bps - 1 - i)) & 1);
+            ideal[cell] = part.modulation.map(&bits);
+        }
+    }
+    (cell_bits, ideal)
 }
 
 /// The role of every cell of a burst laid out as `layout`, symbol by symbol.
@@ -450,6 +550,108 @@ mod tests {
             let band = mean(p.first_bin..p.first_bin + p.num_carriers);
             let below = mean(0..p.first_bin - 1);
             assert!(band > below + 10.0, "{mode}: {band} dB in the band, {below} dB below it");
+        }
+    }
+
+    /// The header and payload cells' ideal points, as the data-carrier values `Ofdm` takes.
+    fn carrier_values(ofdm: &Ofdm, b: &BurstAnatomy) -> Vec<Vec<Complex32>> {
+        let nc = ofdm.p.num_carriers;
+        let first = b.layout.leader + 2;
+        (first..b.layout.symbols()).map(|s| ofdm.data_idx.iter().map(|&k| b.ideal[s * nc + k]).collect()).collect()
+    }
+
+    #[test]
+    fn the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample() {
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let modem = &anatomy.modem;
+            for level in 0..LEVELS.len() as u8 {
+                let max = anatomy.max_ncw(level).unwrap();
+                let mut counts: Vec<usize> = [1, 2, 3, max].into_iter().filter(|&n| n <= max).collect();
+                counts.sort_unstable();
+                counts.dedup();
+                for ncw in counts {
+                    let b = anatomy.burst(level, ncw).unwrap();
+                    let ours = modem.ofdm.modulate_with_leader_rms(
+                        &carrier_values(&modem.ofdm, &b),
+                        modem.txdelay,
+                        modem.tx_rms(level),
+                    );
+                    let theirs = modem.modulate(&payload_burst(level, ncw as u8));
+                    assert!(ours == theirs, "{mode} level {level}, {ncw} codewords: the copy drifted from vardeFM");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_traced_byte_is_its_text_s_8_bits_sent_on_payload_cells() {
+        let anatomy = Anatomy::new("narrow").unwrap();
+        let nc = anatomy.params().num_carriers;
+        for level in [0u8, 3, 6] {
+            let b = anatomy.burst(level, 2).unwrap();
+            let p = &b.payload;
+            let (k, n, bps) = (p.coded.k, p.coded.n, p.bits_per_point());
+            let size = Modem::payload_bytes(level);
+            assert_eq!(k, 8 * (size + 4));
+            // Byte 5 of codeword 1 is the text's byte `size + 5`.
+            let (j, byte) = (1, 5);
+            let want = TEXT.as_bytes()[size + byte];
+            for i in 0..8 {
+                let d = j * k + 8 * byte + i;
+                assert_eq!(p.coded.data[d], (want >> (7 - i)) & 1, "level {level} bit {i}");
+                let c = j * n + 8 * byte + i;
+                let sent = p.coded.data[d] ^ p.coded.scramble[d];
+                assert_eq!(p.coded.coded[c], sent);
+                let at = p.places[c];
+                let cell = at.symbol * nc + at.carrier;
+                assert_eq!(b.roles[cell], Role::Payload);
+                assert_eq!((b.cell_bits[cell] >> (bps - 1 - at.bit)) & 1, sent, "level {level} bit {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_header_and_payload_slot_is_one_bit_of_one_cell_of_its_part() {
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let nc = anatomy.params().num_carriers;
+            let b = anatomy.burst(5, 3).unwrap();
+            for (part, role) in [(&b.header, Role::Header), (&b.payload, Role::Payload)] {
+                let bps = part.bits_per_point();
+                let mut seen = vec![0u8; b.roles.len()];
+                for at in &part.places {
+                    let cell = at.symbol * nc + at.carrier;
+                    assert_eq!(b.roles[cell], role, "{mode}");
+                    assert!(at.bit < bps);
+                    assert_eq!(seen[cell] & (1 << at.bit), 0, "{mode}: a slot sent twice");
+                    seen[cell] |= 1 << at.bit;
+                }
+                let cells = b.roles.iter().filter(|&&r| r == role).count();
+                assert_eq!(part.places.len(), cells * bps, "{mode} {role:?}");
+            }
+            let data = |r: Role| r == Role::Header || r == Role::Payload;
+            for (i, r) in b.roles.iter().enumerate() {
+                assert_eq!(b.ideal[i].re.is_nan(), !data(*r), "{mode} cell {i}");
+                assert_eq!(b.equalised[i].re.is_nan(), !data(*r), "{mode} cell {i}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_burst_that_does_not_clip_reads_back_nearest_the_points_it_sent() {
+        let anatomy = Anatomy::new("narrow").unwrap();
+        for level in 0..LEVELS.len() as u8 {
+            let b = anatomy.burst(level, 1).unwrap();
+            let worst = b
+                .ideal
+                .iter()
+                .zip(&b.equalised)
+                .filter(|(x, _)| !x.re.is_nan())
+                .map(|(x, y)| (x - y).norm())
+                .fold(0.0f32, f32::max);
+            // 64QAM's nearest neighbour is 2/sqrt(42) = 0.31 away.
+            assert!(worst < 0.15, "level {level}: an equalised point lies {worst} from its ideal point");
         }
     }
 

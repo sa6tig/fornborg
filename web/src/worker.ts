@@ -80,10 +80,17 @@ const burst = (id: number, r: BurstRequest) => {
       roles: b.roles(),
       magnitudeDb: b.magnitude_db(),
       stftDb: b.stft_db(),
+      cellBits: b.cell_bits(),
+      ideal: b.ideal(),
+      equalised: b.equalised(),
+      dataBits: b.data_bits(),
+      scrambleBits: b.scramble_bits(),
+      bitCells: b.bit_cells(),
       buildMs: built ? t1 - t0 : 0,
       ms: performance.now() - t1,
     };
-    post({ id, kind: "burst", burst: data }, [data.roles.buffer, data.magnitudeDb.buffer, data.stftDb.buffer]);
+    const arrays = [data.roles, data.magnitudeDb, data.stftDb, data.cellBits, data.ideal, data.equalised, data.dataBits, data.scrambleBits, data.bitCells];
+    post({ id, kind: "burst", burst: data }, arrays.map((a) => a.buffer));
   } finally {
     b.free();
   }

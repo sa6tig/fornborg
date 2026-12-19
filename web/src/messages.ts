@@ -59,6 +59,12 @@ export type LevelInfo = { name: string; maxNcw: number };
 /// `f * hop` to `f * hop + window`; bin `b` is at `b * binHz`.
 export type StftInfo = { hop: number; window: number; frames: number; bins: number };
 
+/// Mirrors `JsCoding` in `crates/fornborg-wasm/src/lib.rs`: how the header or the
+/// payload is coded. Each codeword sends `codeBits` bits: its `infoBits` scrambled
+/// information bits first, then parity. `dataBytes`: the payload's data bytes per
+/// codeword, before its CRC-32; the header's 12 packed bytes.
+export type CodingInfo = { codewords: number; infoBits: number; dataBytes: number; codeBits: number; bitsPerPoint: number };
+
 /// Mirrors `JsBurstMeta` in `crates/fornborg-wasm/src/lib.rs`. Frequencies in Hz,
 /// lengths in samples at `fs`, symbol counts per part in the order sent: leader,
 /// preamble A, preamble B, header, payload.
@@ -80,6 +86,8 @@ export type BurstMeta = {
   payloadSymbols: number;
   samples: number;
   stft: StftInfo;
+  header: CodingInfo;
+  payload: CodingInfo;
 };
 
 /// The roles a cell can play: the names of `Role` in `crates/fornborg-core/src/anatomy.rs`.
@@ -89,6 +97,14 @@ export type Role = "leader" | "preamble-a" | "preamble-a-empty" | "preamble-b" |
 /// symbol by symbol, `meta.numCarriers` per symbol; `stftDb` holds `meta.stft.bins`
 /// values per frame. Levels in dB, 0 dB being a carrier of value 1 as vardeFM's OFDM
 /// scales carriers: a sine of peak 2/sqrt(nfft) in the audio, where full scale is 1.
+/// For header and payload cells, `cellBits` holds the bits a cell sends, its point's
+/// first bit in the highest of `bitsPerPoint` places; `ideal` the point it sends and
+/// `equalised` the point read back from the clean audio, two values per cell, I then
+/// Q, NaN in other cells. `dataBits` and `scrambleBits` hold the information bits
+/// before scrambling and what scrambling XORs onto them, `infoBits` per codeword;
+/// `bitCells` where each coded bit is sent, `codeBits` per codeword, as
+/// `cell * 8 + bit`, `bit` counting from the point's first. All three hold the
+/// header's codeword, then the payload's.
 /// `buildMs`: real milliseconds spent building the mode's modem for this request,
 /// 0 once built; `ms`: real milliseconds building and measuring the burst, after the modem.
 export type BurstData = {
@@ -96,6 +112,12 @@ export type BurstData = {
   roles: Uint8Array;
   magnitudeDb: Float32Array;
   stftDb: Float32Array;
+  cellBits: Uint8Array;
+  ideal: Float32Array;
+  equalised: Float32Array;
+  dataBits: Uint8Array;
+  scrambleBits: Uint8Array;
+  bitCells: Uint32Array;
   buildMs: number;
   ms: number;
 };

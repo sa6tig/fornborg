@@ -9,6 +9,8 @@ repository.workspace = true
 # Ofdm: carrier layout of a mode, for the roles of a burst's cells.
 vardefm-dsp.workspace = true
 vardefm-engine.workspace = true
+# LDPC, scrambling and interleaving, for the copy of a burst's bit layout in bits.rs.
+vardefm-fec.workspace = true
 vardefm-link.workspace = true
 vardefm-modem.workspace = true
 vardefm-sim.workspace = true

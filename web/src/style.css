@@ -44,6 +44,8 @@
   --burst-payload: #2aa198;
   --burst-outline: #eee8d5;
   --burst-hatch: #002b36;
+  /* Traced cells and points; also told apart by dimming everything else, and by size. */
+  --burst-trace: #cb4b16;
   /* Colour map for levels, low to high: viridis, perceptually even and readable
      without hue. Leaves Solarized on purpose; the same in both schemes. #rrggbb only. */
   --cmap-0: #440154;
@@ -111,6 +113,7 @@
     --burst-payload: #3fb3aa;
     --burst-outline: #073642;
     --burst-hatch: #fdf6e3;
+    --burst-trace: #cb4b16;
   }
 }
 
@@ -591,6 +594,13 @@ input[type="checkbox"] {
   height: 100%;
 }
 
+.burst-grid .burst-layer,
+.constellation-plot .burst-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .burst-grid .burst-overlay {
   position: absolute;
   inset: 0;
@@ -618,8 +628,16 @@ input[type="checkbox"] {
   background: var(--surface);
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
-  min-height: 1.5em;
+  line-height: 1.5;
+  /* Room for a 64QAM cell's two lines and six bits, so the grid below never moves
+     under the pointer. */
+  min-height: calc(8 * 1.5em + 2 * var(--space-1));
   padding: var(--space-1);
+}
+
+.burst .inspect ul {
+  margin: 0;
+  padding-left: var(--space-4);
 }
 
 .burst .status {
@@ -666,6 +684,109 @@ input[type="checkbox"] {
     var(--cmap-5),
     var(--cmap-6)
   );
+}
+
+/* Trace picker and constellation, side by side below the grid. */
+.burst-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.trace {
+  flex: 1 1 420px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.trace .hint {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+}
+
+.trace .codewords {
+  max-height: 320px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.trace button.trace-pick {
+  min-height: 0;
+  padding: 0 var(--space-2);
+}
+
+.trace button.byte {
+  min-height: 0;
+  padding: 0 1px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+  cursor: pointer;
+}
+
+.trace button.byte.crc {
+  color: var(--text-muted);
+  padding: 0 3px;
+}
+
+.trace button:hover {
+  background: var(--surface-raised);
+}
+
+.trace button[aria-pressed="true"] {
+  outline: 2px solid var(--burst-trace);
+  outline-offset: -1px;
+  font-weight: 700;
+  background: var(--surface-raised);
+}
+
+.trace-bits {
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: var(--fs-mono);
+}
+
+.trace-bits th,
+.trace-bits td {
+  padding: 0 var(--space-2);
+  text-align: right;
+}
+
+.trace-bits th {
+  font-family: var(--font);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.constellation {
+  flex: 0 1 304px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.constellation-plot {
+  position: relative;
+  width: 280px;
+  height: 280px;
+}
+
+.constellation canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.constellation figcaption {
+  font-size: var(--fs-small);
+  color: var(--text-muted);
 }
 
 .explainer {
