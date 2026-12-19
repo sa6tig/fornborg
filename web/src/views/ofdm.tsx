@@ -541,7 +541,7 @@ function Legend({ layer }: { layer: Layer }) {
     return (
       <p class="legend">
         <span class="cmap">measured level, {DB_TEXT}; lowest colour at or below</span>
-        {layer === "spectrogram" ? <small>Hann window of one symbol body, hop a sixteenth of it, 4 bins per carrier</small> : null}
+        {layer === "spectrogram" ? <small>Hann window of one symbol body, hop a sixteenth of it, 8 bins per carrier</small> : null}
       </p>
     );
   }

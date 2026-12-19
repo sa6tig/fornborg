@@ -13,7 +13,7 @@ const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, 
     leaderSymbols: leader,
     headerSymbols: header,
     payloadSymbols: 24,
-    stft: { hop: nfft / 16, window: nfft, frames: 0, bins: 4 * (firstBin + numCarriers + 8), binHz: 48000 / nfft / 4 },
+    stft: { hop: nfft / 16, window: nfft, frames: 0, bins: 8 * (firstBin + numCarriers + 8), binHz: 48000 / nfft / 8 },
   } as unknown as BurstMeta;
   m.samples = symbolCount(m) * m.symbolLen;
   return m;
