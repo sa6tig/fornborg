@@ -37,8 +37,9 @@ export function Ofdm() {
   /// The level table of each mode answered so far, to bound the codeword picker.
   const levels = useSignal<Record<string, LevelInfo[]>>({});
   const hover = useSignal<Cell | undefined>(undefined);
-  /// Counts requests, so an answer that a later request overtook is dropped.
-  const asked = useRef(0);
+  /// At most one request is in flight; a change meanwhile asks again, for the latest values, when it returns.
+  const inFlight = useRef(false);
+  const again = useRef(false);
   const live = useRef(true);
 
   useEffect(() => {
@@ -48,27 +49,40 @@ export function Ofdm() {
     };
   }, []);
 
-  useEffect(() => {
-    const n = ++asked.current;
+  const ask = () => {
+    if (inFlight.current) {
+      again.current = true;
+      return;
+    }
+    inFlight.current = true;
+    again.current = false;
     busy.value = true;
     error.value = undefined;
     const request = { mode: mode.value, level: level.value, ncw: ncw.value };
+    const done = () => {
+      inFlight.current = false;
+      if (!live.current) return;
+      if (again.current) ask();
+      else busy.value = false;
+    };
     engine.burst(request).then(
       (b) => {
-        if (!live.current || n !== asked.current) return;
-        if (b.buildMs > 0) builds.value = { ...builds.value, [b.meta.mode]: b.buildMs };
-        levels.value = { ...levels.value, [b.meta.mode]: b.meta.levels };
-        data.value = b;
-        hover.value = undefined;
-        busy.value = false;
+        if (live.current) {
+          if (b.buildMs > 0) builds.value = { ...builds.value, [b.meta.mode]: b.buildMs };
+          levels.value = { ...levels.value, [b.meta.mode]: b.meta.levels };
+          data.value = b;
+          hover.value = undefined;
+        }
+        done();
       },
       (err: unknown) => {
-        if (!live.current || n !== asked.current) return;
-        error.value = err instanceof Error ? err.message : String(err);
-        busy.value = false;
+        if (live.current) error.value = err instanceof Error ? err.message : String(err);
+        done();
       },
     );
-  }, [mode.value, level.value, ncw.value]);
+  };
+
+  useEffect(ask, [mode.value, level.value, ncw.value]);
 
   /// The codeword picker's top for `m` at `l`; unknown until the mode has answered once.
   const maxNcw = (m: string, l: number) => levels.value[m]?.[l]?.maxNcw;
@@ -84,7 +98,8 @@ export function Ofdm() {
     level.value = l;
   };
 
-  const table = levels.value[mode.value];
+  /// Level names are the same in every mode, so a mode not yet answered borrows another's.
+  const table = levels.value[mode.value] ?? Object.values(levels.value).at(0);
   const max = maxNcw(mode.value, level.value) ?? ncw.value;
   const b = data.value;
 
@@ -106,7 +121,7 @@ export function Ofdm() {
         <label>
           Speed level
           <select value={level} onChange={(e) => pickLevel(Number(e.currentTarget.value))}>
-            {(table ?? [{ name: "BPSK 1/2", maxNcw: 1 }]).map((l, i) => (
+            {(table ?? []).map((l, i) => (
               <option key={i} value={i}>
                 {i}: {l.name}
               </option>
@@ -162,7 +177,7 @@ export function Ofdm() {
         </div>
       </div>
       <figure class="card burst">
-        <Inspect data={b} at={hover.value} />
+        <Inspect data={b} at={hover.value} showLeader={showLeader.value} />
         {b ? (
           <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} />
         ) : (
@@ -189,7 +204,7 @@ function status(m: BurstMeta, builds: Record<string, number>, ms: number, busy: 
   const built = builds[m.mode];
   return (
     `${m.mode}, level ${m.level} (${m.levelName}), ${m.ncw} codeword${m.ncw > 1 ? "s" : ""}: ` +
-    `${symbols} symbols × ${m.numCarriers} carriers, ${(m.samples / m.fs).toFixed(2)} s. ` +
+    `${symbols} symbols × ${m.numCarriers} carriers, ${(m.samples / m.fsHz).toFixed(2)} s. ` +
     (built === undefined ? "" : `Modem built in ${built.toFixed(0)} ms on first use; `) +
     `burst measured in ${ms.toFixed(0)} ms.${busy ? " Updating..." : ""}`
   );
@@ -242,14 +257,14 @@ function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Laye
 }
 
 /// The measured values of the cell under the pointer.
-function Inspect({ data, at }: { data: BurstData | undefined; at: Cell | undefined }) {
+function Inspect({ data, at, showLeader }: { data: BurstData | undefined; at: Cell | undefined; showLeader: boolean }) {
   if (!data || !at) return <p class="inspect">Point at a cell to inspect it.</p>;
   const m = data.meta;
   const i = at.symbol * m.numCarriers + at.carrier;
   const role = ROLES[data.roles[i]];
   const part = regions(m).find((r) => at.symbol >= r.from && at.symbol < r.to);
   const within = part && part.to - part.from > 1 ? `, ${at.symbol - part.from + 1} of ${part.to - part.from} in the ${part.label}` : "";
-  const leader = !m.leaderSymbols || at.symbol >= m.leaderSymbols ? "" : " (leader collapsed; its first symbol)";
+  const leader = showLeader || at.symbol >= m.leaderSymbols ? "" : " (leader collapsed; its first symbol)";
   const hz = (m.firstBin + at.carrier) * m.binHz;
   return (
     <p class="inspect">
@@ -291,11 +306,10 @@ function Explainer() {
         <h2>The grid</h2>
         <p>
           vardeFM is OFDM: many subcarriers side by side, each carrying one value per symbol. One symbol is a
-          short stretch of sound, 24 ms in narrow mode and 12 ms in wide, made of a cyclic prefix and a body.
+          short stretch of sound made of a cyclic prefix and a body.
           The page takes the FFT of each body in the transmitted audio and reads how strong each subcarrier
-          is. Narrow mode has 49 subcarriers from about 420 Hz to 2.7 kHz, for any radio's microphone input;
-          wide mode has 62 from about 280 Hz to 6 kHz, tilted up towards the top, for a radio's flat data
-          port.
+          is. Narrow mode keeps its subcarriers within any radio's microphone input; wide mode spreads them
+          wider, tilted up towards the top, for a radio's flat data port.
         </p>
       </section>
       <section>
@@ -310,8 +324,7 @@ function Explainer() {
       <section>
         <h2>Pilots</h2>
         <p>
-          In every symbol after the preambles, the same subcarriers carry pilots: known values, every sixth
-          subcarrier and the last one. They sit on fixed carriers, which shows as vertical columns. The
+          In every symbol after the preambles, the same subcarriers carry pilots: known values. They sit on fixed carriers, which shows as vertical columns. The
           receiver compares them with what it expected and so follows the channel's gain, phase and timing
           as they drift through the burst.
         </p>
@@ -319,10 +332,10 @@ function Explainer() {
       <section>
         <h2>Header and payload</h2>
         <p>
-          The header names the burst's kind, speed level and codeword count. It is LDPC coded to 400 bits and
+          The header names the burst's kind, speed level and codeword count. It is LDPC coded and
           sent as BPSK, the most robust way, so a receiver can read it before it knows the level. The
-          payload follows at the chosen level: from BPSK, one bit per subcarrier, to 64QAM, six. Each
-          codeword is 2400 coded bits; a faster level packs it into fewer symbols, and the burst grows by
+          payload follows at the chosen level: from BPSK, one bit per subcarrier, to 64QAM, six. Every
+          codeword has the same number of coded bits; a faster level packs it into fewer symbols, and the burst grows by
           that many symbols per codeword.
         </p>
         <p>

@@ -32,7 +32,8 @@
   --tl-busy: #b58900;
 
   /* Burst grid (components/burst-draw.ts), read by the canvas through getComputedStyle.
-     Roles differ in lightness as well as hue: pilots brightest, the leader dimmest. */
+     Roles differ in lightness as well as hue: pilots brightest, the leader dimmest. The
+     leader, and the light scheme's header and payload, leave Solarized to keep those steps. */
   --burst-plot: #002b36;
   --burst-leader: #4a5f66;
   --burst-preamble-a: #6c71c4;
@@ -616,11 +617,10 @@ input[type="checkbox"] {
   top: 0;
   z-index: 1;
   background: var(--surface);
-  padding-block: var(--space-1);
   font-family: var(--font-mono);
   font-size: var(--fs-mono);
   min-height: 1.5em;
-  padding: 0 var(--space-1);
+  padding: var(--space-1);
 }
 
 .burst .status {

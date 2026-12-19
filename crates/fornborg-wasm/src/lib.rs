@@ -258,9 +258,7 @@ struct JsBurstMeta {
     ncw: usize,
     /// Every level of the mode, by index.
     levels: Vec<JsLevel>,
-    fs: f32,
-    nfft: usize,
-    ncp: usize,
+    fs_hz: f32,
     first_bin: usize,
     num_carriers: usize,
     bin_hz: f32,
@@ -269,8 +267,6 @@ struct JsBurstMeta {
     header_symbols: usize,
     payload_symbols: usize,
     samples: usize,
-    tx_lowpass_hz: f32,
-    min_db: f32,
     stft: JsStft,
 }
 
@@ -284,9 +280,7 @@ fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> JsBurstMeta {
         levels: (0..LEVELS.len() as u8)
             .map(|l| JsLevel { name: LEVELS[usize::from(l)].name, max_ncw: anatomy.modem().max_ncw(l) })
             .collect(),
-        fs: p.fs,
-        nfft: p.nfft,
-        ncp: p.ncp,
+        fs_hz: p.fs,
         first_bin: p.first_bin,
         num_carriers: p.num_carriers,
         bin_hz: p.bin_hz(),
@@ -295,8 +289,6 @@ fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> JsBurstMeta {
         header_symbols: b.layout.header,
         payload_symbols: b.layout.payload,
         samples: b.samples,
-        tx_lowpass_hz: anatomy.ofdm().tx_lowpass_hz(),
-        min_db: fornborg_core::MIN_DB,
         stft: JsStft { hop: b.stft.hop, window: b.stft.window, frames: b.stft.frames, bins: b.stft.bins },
     }
 }

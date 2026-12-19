@@ -218,6 +218,7 @@ afterEach(async () => {
   // would post into the next test's scope.
   for (const id of opened) await send({ kind: "close", id });
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("worker", () => {
@@ -515,6 +516,9 @@ describe("worker", () => {
   });
 
   it("builds each mode's modem once, for the first burst of that mode", async () => {
+    // Every reading of the clock is 1 ms after the last, so even a cached modem takes time to prepare.
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => ++now);
     await send({ kind: "burst", id: 1, request: request("narrow") });
     await send({ kind: "burst", id: 2, request: request("narrow", 1) });
     await send({ kind: "burst", id: 3, request: request("wide") });
@@ -522,6 +526,8 @@ describe("worker", () => {
     expect(wasm.anatomies.length).toBe(1);
     expect(wasm.anatomies[0].built).toEqual(["narrow", "wide"]);
     expect(bursts().map((m) => m.id)).toEqual([1, 2, 3]);
+    // Only the burst that built its mode's modem reports a build time.
+    expect(bursts().map((m) => m.burst.buildMs)).toEqual([1, 0, 1]);
   });
 
   it("reports a burst the wasm refuses, and answers the next", async () => {

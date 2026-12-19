@@ -71,7 +71,7 @@ let anatomy: Anatomy | undefined;
 const burst = (id: number, r: BurstRequest) => {
   anatomy ??= new Anatomy();
   const t0 = performance.now();
-  anatomy.prepare(r.mode);
+  const built = anatomy.prepare(r.mode);
   const t1 = performance.now();
   const b = anatomy.burst(r.mode, r.level, r.ncw);
   try {
@@ -80,8 +80,8 @@ const burst = (id: number, r: BurstRequest) => {
       roles: b.roles(),
       magnitudeDb: b.magnitude_db(),
       stftDb: b.stft_db(),
-      buildMs: t1 - t0,
-      ms: performance.now() - t0,
+      buildMs: built ? t1 - t0 : 0,
+      ms: performance.now() - t1,
     };
     post({ id, kind: "burst", burst: data }, [data.roles.buffer, data.magnitudeDb.buffer, data.stftDb.buffer]);
   } finally {

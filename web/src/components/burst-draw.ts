@@ -126,10 +126,10 @@ type Palette = {
   cmap: [number, number, number][];
 };
 
-/// Parses `#rrggbb`, the form every colour-map stop in `style.css` takes.
-function rgb(hex: string): [number, number, number] {
+/// Parses `#rrggbb`, the form every colour-map stop in `style.css` takes; undefined for any other.
+function rgb(hex: string): [number, number, number] | undefined {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
-  if (!m) return [255, 0, 255];
+  if (!m) return undefined;
   return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
 }
 
@@ -138,7 +138,10 @@ export function readPalette(el: Element): Palette {
   const v = (name: string) => css.getPropertyValue(name).trim();
   const roles = Object.fromEntries(ROLES.map((r) => [r, v(`--burst-${r}`)])) as Record<Role, string>;
   const cmap: [number, number, number][] = [];
-  for (let i = 0; v(`--cmap-${i}`) !== ""; i++) cmap.push(rgb(v(`--cmap-${i}`)));
+  for (let i = 0; v(`--cmap-${i}`) !== ""; i++) {
+    const stop = rgb(v(`--cmap-${i}`));
+    if (stop) cmap.push(stop);
+  }
   return {
     roles,
     plot: v("--burst-plot"),
@@ -151,9 +154,8 @@ export function readPalette(el: Element): Palette {
   };
 }
 
-/// The colour map at `db`, as RGB.
+/// The colour map at `db`, as RGB. Needs at least two stops.
 export function colourAt(cmap: [number, number, number][], db: number): [number, number, number] {
-  if (cmap.length === 0) return [0, 0, 0];
   const t = Math.min(Math.max((db - DB_RANGE[0]) / (DB_RANGE[1] - DB_RANGE[0]), 0), 1) * (cmap.length - 1);
   const i = Math.min(Math.floor(t), cmap.length - 2);
   const f = t - i;
@@ -195,7 +197,9 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   ctx.fillStyle = pal.plot;
   ctx.fillRect(g.left, g.top, g.right - g.left, g.bottom - g.top);
 
-  if (layer === "spectrogram") drawStft(ctx, g, data, pal);
+  // Without a colour map to read, the level layers draw only the outlines.
+  const mapped = pal.cmap.length >= 2;
+  if (layer === "spectrogram" && mapped) drawStft(ctx, g, data, pal);
 
   // Cell edges are rounded outwards, so 2 px tall cells leave no seams between them.
   const cell = (s: number, k: number, fill: string) => {
@@ -215,7 +219,7 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
     }
   } else {
     if (g.collapsed) for (let k = 0; k < nc; k++) cell(0, k, pal.roles.leader);
-    if (layer === "magnitude") for (let s = first; s < symbols; s++) {
+    if (layer === "magnitude" && mapped) for (let s = first; s < symbols; s++) {
       for (let k = 0; k < nc; k++) cell(s, k, css(colourAt(pal.cmap, data.magnitudeDb[s * nc + k])));
     }
   }
@@ -320,11 +324,11 @@ function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, p
   // Time from the start of the burst, down the right edge.
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  const t0 = g.sample0 / meta.fs;
-  const t1 = meta.samples / meta.fs;
+  const t0 = g.sample0 / meta.fsHz;
+  const t1 = meta.samples / meta.fsHz;
   const every = t1 - t0 > 2 ? 0.5 : t1 - t0 > 0.6 ? 0.2 : 0.1;
   for (let t = Math.ceil(t0 / every) * every; t <= t1 + 1e-9; t += every) {
-    const y = yOf(g, t * meta.fs);
+    const y = yOf(g, t * meta.fsHz);
     ctx.beginPath();
     ctx.moveTo(g.right, y);
     ctx.lineTo(g.right + 4, y);

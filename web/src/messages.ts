@@ -68,9 +68,7 @@ export type BurstMeta = {
   levelName: string;
   ncw: number;
   levels: LevelInfo[];
-  fs: number;
-  nfft: number;
-  ncp: number;
+  fsHz: number;
   firstBin: number;
   numCarriers: number;
   binHz: number;
@@ -79,8 +77,6 @@ export type BurstMeta = {
   headerSymbols: number;
   payloadSymbols: number;
   samples: number;
-  txLowpassHz: number;
-  minDb: number;
   stft: StftInfo;
 };
 
@@ -93,7 +89,7 @@ export type Role = (typeof ROLES)[number];
 /// symbol by symbol, `meta.numCarriers` per symbol; `stftDb` holds `meta.stft.bins`
 /// values per frame. Levels in dB, 0 dB being a carrier of value 1 at full scale.
 /// `buildMs`: real milliseconds spent building the mode's modem for this request,
-/// 0 once built; `ms`: real milliseconds building and measuring the burst.
+/// 0 once built; `ms`: real milliseconds building and measuring the burst, after the modem.
 export type BurstData = {
   meta: BurstMeta;
   roles: Uint8Array;
