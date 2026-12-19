@@ -46,15 +46,15 @@
   --burst-hatch: #002b36;
   /* Traced cells and points; also told apart by dimming everything else, and by size. */
   --burst-trace: #cb4b16;
-  /* Colour map for levels, low to high: viridis, perceptually even and readable
+  /* Colour map for levels, low to high: plasma, perceptually even and readable
      without hue. Leaves Solarized on purpose; the same in both schemes. #rrggbb only. */
-  --cmap-0: #440154;
-  --cmap-1: #443983;
-  --cmap-2: #31688e;
-  --cmap-3: #21918c;
-  --cmap-4: #35b779;
-  --cmap-5: #90d743;
-  --cmap-6: #fde725;
+  --cmap-0: #0d0887;
+  --cmap-1: #5c01a6;
+  --cmap-2: #9c179e;
+  --cmap-3: #cc4778;
+  --cmap-4: #ed7953;
+  --cmap-5: #fdb42f;
+  --cmap-6: #f0f921;
 
   --font: system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
