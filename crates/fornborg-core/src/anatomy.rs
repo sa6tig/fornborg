@@ -4,7 +4,8 @@
 //!
 //! `roles` copies vardeFM's frame layout: the order of the parts, preamble A on the
 //! even absolute bins only, and pilots in every header and payload symbol. vardeFM keeps
-//! that layout private to `Ofdm`, so this copy is a stopgap until vardeFM exposes it.
+//! that layout private to `Ofdm`, so this copy is a stopgap until vardeFM exposes it
+//! (<https://github.com/notepid/vardeFM/issues/128>).
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
