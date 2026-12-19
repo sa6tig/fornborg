@@ -114,11 +114,13 @@ export function regions(meta: BurstMeta): { name: string; label: string; from: n
 }
 
 /// The canvas colours, read from `style.css`: a canvas cannot use the stylesheet's classes.
-type Palette = {
+export type Palette = {
   roles: Record<Role, string>;
   plot: string;
   outline: string;
   hatch: string;
+  /// Traced cells and points.
+  trace: string;
   axis: string;
   text: string;
   font: string;
@@ -133,26 +135,63 @@ function rgb(hex: string): [number, number, number] | undefined {
   return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)];
 }
 
-/// The palette for the roles in `roles`.
-export function readPalette(el: Element, roles: Role[]): Palette {
-  const css = getComputedStyle(el);
-  const v = (name: string) => css.getPropertyValue(name).trim();
-  const colours = Object.fromEntries(roles.map((r) => [r, v(`--burst-${r}`)])) as Record<Role, string>;
+/// Roles the canvas never fills, so they need no colour.
+const UNFILLED: Role[] = ["preamble-a-empty"];
+
+/// The palette for the roles in `roles`, from `v`, which reads a custom property; or
+/// what is wrong with the properties, naming the first that is missing or unreadable.
+/// A canvas ignores an empty colour and keeps drawing in the one before, so no
+/// palette is better than one with a gap.
+export function parsePalette(v: (name: string) => string, roles: Role[]): Palette | string {
+  const names: Record<string, string> = {
+    plot: "--burst-plot",
+    outline: "--burst-outline",
+    hatch: "--burst-hatch",
+    trace: "--burst-trace",
+    axis: "--tl-axis",
+    text: "--text-muted",
+    size: "--fs-chart",
+    family: "--font",
+  };
+  const filled = roles.filter((r) => !UNFILLED.includes(r));
+  for (const name of [...Object.values(names), ...filled.map((r) => `--burst-${r}`)]) {
+    if (v(name) === "") return `the canvas colour ${name} is not set in style.css`;
+  }
   const cmap: [number, number, number][] = [];
   for (let i = 0; v(`--cmap-${i}`) !== ""; i++) {
     const stop = rgb(v(`--cmap-${i}`));
-    if (stop) cmap.push(stop);
+    if (!stop) return `the colour-map stop --cmap-${i} in style.css is not #rrggbb`;
+    cmap.push(stop);
   }
+  if (cmap.length < 2) return "style.css sets fewer than two colour-map stops (--cmap-0, --cmap-1, ...)";
+  const c = (key: string) => v(names[key]);
   return {
-    roles: colours,
-    plot: v("--burst-plot"),
-    outline: v("--burst-outline"),
-    hatch: v("--burst-hatch"),
-    axis: v("--tl-axis"),
-    text: v("--text-muted"),
-    font: `${v("--fs-chart")} ${v("--font")}`,
+    roles: Object.fromEntries(filled.map((r) => [r, v(`--burst-${r}`)])) as Record<Role, string>,
+    plot: c("plot"),
+    outline: c("outline"),
+    hatch: c("hatch"),
+    trace: c("trace"),
+    axis: c("axis"),
+    text: c("text"),
+    font: `${c("size")} ${c("family")}`,
     cmap,
   };
+}
+
+/// Problems already logged, so a redraw does not repeat them.
+const logged = new Set<string>();
+
+/// The palette for the roles in `roles`, read from the custom properties `el` sees;
+/// undefined, and the problem logged once, if any is missing or unreadable.
+export function readPalette(el: Element, roles: Role[]): Palette | undefined {
+  const css = getComputedStyle(el);
+  const p = parsePalette((name) => css.getPropertyValue(name).trim(), roles);
+  if (typeof p !== "string") return p;
+  if (!logged.has(p)) {
+    logged.add(p);
+    console.error(p);
+  }
+  return undefined;
 }
 
 /// The colour map at `db`, as RGB. Needs at least two stops.
@@ -179,8 +218,8 @@ function stripes(ctx: CanvasRenderingContext2D, ink: string, angle: number): Can
   return p;
 }
 
-/// Draws the whole burst into `canvas`, sized to its CSS box.
-export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, showLeader: boolean, pal: Palette) {
+/// Draws the whole burst into `canvas`, sized to its CSS box; nothing without a palette.
+export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, showLeader: boolean, pal: Palette | undefined) {
   const { meta } = data;
   const width = canvas.clientWidth || 800;
   const height = canvas.clientHeight || canvasHeight(meta, showLeader);
@@ -188,7 +227,7 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx || !pal) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
   const g = geometry(meta, width, height, showLeader);
@@ -198,9 +237,7 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   ctx.fillStyle = pal.plot;
   ctx.fillRect(g.left, g.top, g.right - g.left, g.bottom - g.top);
 
-  // Without a colour map to read, the level layers draw only the outlines.
-  const mapped = pal.cmap.length >= 2;
-  if (layer === "spectrogram" && mapped) drawStft(ctx, g, data, pal);
+  if (layer === "spectrogram") drawStft(ctx, g, data, pal);
 
   // Cell edges are rounded outwards, so 2 px tall cells leave no seams between them.
   const cell = (s: number, k: number, fill: string) => {
@@ -220,7 +257,7 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
     }
   } else {
     if (g.collapsed) for (let k = 0; k < nc; k++) cell(0, k, pal.roles.leader);
-    if (layer === "magnitude" && mapped) for (let s = first; s < symbols; s++) {
+    if (layer === "magnitude") for (let s = first; s < symbols; s++) {
       for (let k = 0; k < nc; k++) cell(s, k, css(colourAt(pal.cmap, data.magnitudeDb[s * nc + k])));
     }
   }
@@ -356,13 +393,20 @@ function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, p
   }
 }
 
-/// Outlines the cell at (`symbol`, `carrier`) on the overlay `canvas`, clearing what was there.
-export function drawHover(
+/// Up to this many traced cells are also outlined one by one, so a byte's 8 cells,
+/// about 3 px each, can be found.
+const OUTLINED = 64;
+
+/// Draws on the overlay `canvas`, clearing what was there: with `traced` cells (indexes
+/// into the grid), dims every other cell and outlines the traced ones if they are few;
+/// then outlines the cell at `at`.
+export function drawOverlay(
   canvas: HTMLCanvasElement,
   meta: BurstMeta,
   showLeader: boolean,
-  pal: Palette,
+  pal: Palette | undefined,
   at: { symbol: number; carrier: number } | undefined,
+  traced: number[],
 ) {
   const width = canvas.clientWidth || 800;
   const height = canvas.clientHeight || canvasHeight(meta, showLeader);
@@ -370,9 +414,33 @@ export function drawHover(
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   const ctx = canvas.getContext("2d");
-  if (!ctx || !at) return;
+  if (!ctx || !pal) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const g = geometry(meta, width, height, showLeader);
+  const nc = meta.numCarriers;
+  if (traced.length > 0) {
+    const [bandLeft] = carrierX(g, meta, 0);
+    const [, bandRight] = carrierX(g, meta, nc - 1);
+    ctx.globalAlpha = 0.75;
+    ctx.fillStyle = pal.plot;
+    ctx.fillRect(bandLeft, g.top, bandRight - bandLeft, g.bottom - g.top);
+    ctx.globalAlpha = 1;
+    const rect = (cell: number): [number, number, number, number] => {
+      const [x0, x1] = carrierX(g, meta, cell % nc);
+      const [y0, y1] = symbolY(g, meta, Math.floor(cell / nc));
+      return [Math.floor(x0), Math.floor(y0), Math.ceil(x1) - Math.floor(x0), Math.ceil(y1) - Math.floor(y0)];
+    };
+    for (const cell of traced) ctx.clearRect(...rect(cell));
+    if (traced.length <= OUTLINED) {
+      ctx.strokeStyle = pal.trace;
+      ctx.lineWidth = 2;
+      for (const cell of traced) {
+        const [x, y, w, h] = rect(cell);
+        ctx.strokeRect(x - 2, y - 2, w + 4, h + 4);
+      }
+    }
+  }
+  if (!at) return;
   const [x0, x1] = carrierX(g, meta, at.carrier);
   const [y0, y1] = symbolY(g, meta, at.symbol);
   ctx.strokeStyle = pal.outline;

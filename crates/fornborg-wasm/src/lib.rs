@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 use fornborg_core::{
-    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Role, Session, State, CHANNELS, LEVELS,
+    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Part, Role, Session, State, CHANNELS, LEVELS,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -246,6 +246,28 @@ struct JsStft {
     bins: usize,
 }
 
+/// The coding of the header or the payload. Mirrored by `CodingInfo` in `web/src/messages.ts`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsCoding {
+    codewords: usize,
+    /// Information bits per codeword: data bytes, then for the payload a CRC-32.
+    info_bits: usize,
+    code_bits: usize,
+    bits_per_point: usize,
+}
+
+impl From<&Part> for JsCoding {
+    fn from(p: &Part) -> Self {
+        Self {
+            codewords: p.coded.coded.len() / p.coded.n,
+            info_bits: p.coded.k,
+            code_bits: p.coded.n,
+            bits_per_point: p.bits_per_point,
+        }
+    }
+}
+
 /// What the page needs to lay out the grids of a [`JsBurst`]. Mirrored by `BurstMeta`
 /// in `web/src/messages.ts`. Symbol counts are per part, in the order sent; the grids
 /// hold `num_carriers` values per symbol.
@@ -270,6 +292,8 @@ struct JsBurstMeta {
     payload_symbols: usize,
     samples: usize,
     stft: JsStft,
+    header: JsCoding,
+    payload: JsCoding,
 }
 
 fn role_names() -> Vec<&'static str> {
@@ -301,6 +325,8 @@ fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> Result<JsBurstMeta, String> {
         payload_symbols: b.layout.payload,
         samples: b.samples,
         stft: JsStft { hop: b.stft.hop, window: b.stft.window, frames: b.stft.frames, bins: b.stft.bins },
+        header: (&b.header).into(),
+        payload: (&b.payload).into(),
     })
 }
 
@@ -332,11 +358,25 @@ impl JsAnatomy {
         let b = anatomy.burst(level, ncw as usize).map_err(|e| e.to_string())?;
         // invariant: the meta holds only strings and finite numbers, which always serialize.
         let meta = serde_json::to_string(&meta(anatomy, &b)?).expect("burst meta serializes");
+        let nc = anatomy.params().num_carriers;
+        let parts = [&b.header, &b.payload];
+        let xy = |v: &[fornborg_core::Complex32]| v.iter().flat_map(|c| [c.re, c.im]).collect();
         Ok(JsBurst {
             meta,
             roles: b.roles.iter().map(|&r| r as u8).collect(),
             magnitude_db: b.magnitude_db,
             stft_db: b.stft.db,
+            cell_bits: b.cell_bits,
+            ideal: xy(&b.ideal),
+            equalised: xy(&b.equalised),
+            data_bits: parts.iter().flat_map(|p| p.coded.data.iter().copied()).collect(),
+            scramble_bits: parts.iter().flat_map(|p| p.coded.scramble.iter().copied()).collect(),
+            bit_cells: parts
+                .iter()
+                .flat_map(|p| p.places.iter())
+                .map(|at| u32::try_from((at.symbol * nc + at.carrier) * 8 + at.bit))
+                .collect::<Result<_, _>>()
+                .map_err(|_| "the burst has too many cells to index".to_string())?,
         })
     }
 }
@@ -369,6 +409,12 @@ pub struct JsBurst {
     roles: Vec<u8>,
     magnitude_db: Vec<f32>,
     stft_db: Vec<f32>,
+    cell_bits: Vec<u8>,
+    ideal: Vec<f32>,
+    equalised: Vec<f32>,
+    data_bits: Vec<u8>,
+    scramble_bits: Vec<u8>,
+    bit_cells: Vec<u32>,
 }
 
 #[wasm_bindgen(js_class = Burst)]
@@ -392,6 +438,43 @@ impl JsBurst {
     /// The spectrogram, dB, frame by frame (`stft.bins` per frame), as a `Float32Array`.
     pub fn stft_db(&self) -> Vec<f32> {
         self.stft_db.clone()
+    }
+
+    /// The bits each header and payload cell sends, in the order of `roles()`, as a
+    /// `Uint8Array`: a point's first bit in the highest of its part's `bitsPerPoint`
+    /// places; 0 in other cells.
+    pub fn cell_bits(&self) -> Vec<u8> {
+        self.cell_bits.clone()
+    }
+
+    /// The point each header and payload cell sends, I then Q, in the order of
+    /// `roles()`, as a `Float32Array`; NaN in other cells.
+    pub fn ideal(&self) -> Vec<f32> {
+        self.ideal.clone()
+    }
+
+    /// The point read back from the burst's own audio, equalised, laid out as `ideal()`.
+    pub fn equalised(&self) -> Vec<f32> {
+        self.equalised.clone()
+    }
+
+    /// Information bits before scrambling, as a `Uint8Array`: the header's, then the
+    /// payload's codeword by codeword, `infoBits` per codeword.
+    pub fn data_bits(&self) -> Vec<u8> {
+        self.data_bits.clone()
+    }
+
+    /// What scrambling XORs onto each bit of `data_bits()`, laid out the same.
+    pub fn scramble_bits(&self) -> Vec<u8> {
+        self.scramble_bits.clone()
+    }
+
+    /// Where each coded bit is sent, as a `Uint32Array`: the header's, then the
+    /// payload's codeword by codeword, `codeBits` per codeword, each as `cell * 8 + bit`,
+    /// `cell` indexing `roles()` and `bit` counting from the point's first bit. A
+    /// codeword's first `infoBits` coded bits are its scrambled information bits.
+    pub fn bit_cells(&self) -> Vec<u32> {
+        self.bit_cells.clone()
     }
 }
 
@@ -541,6 +624,19 @@ mod tests {
             }
             assert!(b.roles.iter().all(|&r| usize::from(r) < names.len()));
             assert!(m["levels"].as_array().unwrap().iter().all(|l| l["maxNcw"].as_u64().unwrap() >= 1));
+            let cells = b.roles.len();
+            assert_eq!((b.cell_bits.len(), b.ideal.len(), b.equalised.len()), (cells, 2 * cells, 2 * cells));
+            let (h, p) = (&m["header"], &m["payload"]);
+            let c = |v: &Value, k: &str| v[k].as_u64().unwrap() as usize;
+            assert_eq!((c(h, "codewords"), c(h, "infoBits"), c(h, "codeBits"), c(h, "bitsPerPoint")), (1, 96, 400, 1));
+            assert_eq!(
+                (c(p, "codewords"), c(p, "infoBits"), c(p, "codeBits"), c(p, "bitsPerPoint")),
+                (2, 1800, 2400, 2)
+            );
+            assert_eq!(b.data_bits.len(), 96 + 2 * 1800);
+            assert_eq!(b.scramble_bits.len(), b.data_bits.len());
+            assert_eq!(b.bit_cells.len(), 400 + 2 * 2400);
+            assert!(b.bit_cells.iter().all(|&x| (x / 8) < cells as u32 && x % 8 < 2));
         }
         assert_eq!(anatomy.modes.len(), 2);
     }

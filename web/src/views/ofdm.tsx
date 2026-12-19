@@ -1,6 +1,8 @@
 import { type Signal, useSignal } from "@preact/signals";
-import { useEffect, useRef } from "preact/hooks";
-import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import { useEffect, useMemo, useRef } from "preact/hooks";
+import { canvasHeight, cellAt, DB_RANGE, draw, drawOverlay, frameAt, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import { drawConstellation } from "../components/constellation-draw";
+import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, type Trace, tracedBits } from "../components/trace";
 import * as engine from "../engine";
 import type { BurstData, BurstMeta, LevelInfo, Role } from "../messages";
 
@@ -38,6 +40,7 @@ export function Ofdm() {
   /// The level table of each mode answered so far, to bound the codeword picker.
   const levels = useSignal<Record<string, LevelInfo[]>>({});
   const hover = useSignal<Cell | undefined>(undefined);
+  const trace = useSignal<Trace | undefined>(undefined);
   /// At most one request is in flight; a change meanwhile asks again, for the latest values, when it returns.
   const inFlight = useRef(false);
   const again = useRef(false);
@@ -73,6 +76,7 @@ export function Ofdm() {
           levels.value = { ...levels.value, [b.meta.mode]: b.meta.levels };
           data.value = b;
           hover.value = undefined;
+          if (!traceFits(trace.value, b.meta)) trace.value = undefined;
         }
         done();
       },
@@ -103,6 +107,9 @@ export function Ofdm() {
   const table = levels.value[mode.value] ?? Object.values(levels.value).at(0);
   const max = maxNcw(mode.value, level.value) ?? ncw.value;
   const b = data.value;
+  const traced = useMemo(() => (b && trace.value ? cellsOf(b, tracedBits(b.meta, trace.value)) : []), [b, trace.value]);
+  const h = hover.value;
+  const hoverCell = b && h ? h.symbol * b.meta.numCarriers + h.carrier : undefined;
 
   return (
     <>
@@ -180,7 +187,7 @@ export function Ofdm() {
       <figure class="card burst">
         <Inspect data={b} at={hover.value} layer={layer.value} showLeader={showLeader.value} />
         {b ? (
-          <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} />
+          <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} traced={traced} />
         ) : (
           <div class="burst-empty">{error.value ? "" : "Building the modem..."}</div>
         )}
@@ -195,6 +202,12 @@ export function Ofdm() {
           </p>
         </figcaption>
       </figure>
+      {b ? (
+        <div class="burst-detail">
+          <TracePicker data={b} trace={trace} />
+          <Constellation data={b} traced={traced} hover={hoverCell} />
+        </div>
+      ) : null}
       <Explainer />
     </>
   );
@@ -211,34 +224,60 @@ function status(m: BurstMeta, builds: Record<string, number>, ms: number, busy: 
   );
 }
 
-/// The canvas grid and its hover overlay. Redraws on a new burst, a new layer, a resize
-/// and a change of colour scheme, whose colours it reads from `style.css`.
-function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Layer; showLeader: boolean; hover: Signal<Cell | undefined> }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const overlay = useRef<HTMLCanvasElement>(null);
-  const scheme = useSignal(0);
+/// Whether `trace` still names bits of a burst laid out as `m`.
+function traceFits(trace: Trace | undefined, m: BurstMeta): boolean {
+  if (!trace || trace.kind === "header") return true;
+  return trace.codeword < m.payload.codewords && (trace.kind === "codeword" || trace.byte < m.payload.infoBits / 8);
+}
 
+/// A count that goes up on a resize of `el` and on a change of colour scheme, for a
+/// drawing that reads its size and its colours to redraw on.
+function useRedraw(el: { current: Element | null }): number {
+  const scheme = useSignal(0);
   useEffect(() => {
     const media = matchMedia("(prefers-color-scheme: light)");
     const changed = () => scheme.value++;
     media.addEventListener("change", changed);
     const resize = new ResizeObserver(changed);
-    if (canvas.current) resize.observe(canvas.current);
+    if (el.current) resize.observe(el.current);
     return () => {
       media.removeEventListener("change", changed);
       resize.disconnect();
     };
   }, []);
+  return scheme.value;
+}
+
+/// The canvas grid and its overlay of the hovered and traced cells. Redraws on a new
+/// burst, a new layer, a resize and a change of colour scheme, whose colours it reads
+/// from `style.css`.
+function Grid({
+  data,
+  layer,
+  showLeader,
+  hover,
+  traced,
+}: {
+  data: BurstData;
+  layer: Layer;
+  showLeader: boolean;
+  hover: Signal<Cell | undefined>;
+  traced: number[];
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const overlay = useRef<HTMLCanvasElement>(null);
+  const redraw = useRedraw(canvas);
 
   useEffect(() => {
     if (!canvas.current) return;
     draw(canvas.current, data, layer, showLeader, readPalette(canvas.current, data.meta.roles));
-  }, [data, layer, showLeader, scheme.value]);
+  }, [data, layer, showLeader, redraw]);
 
   useEffect(() => {
     if (!overlay.current) return;
-    drawHover(overlay.current, data.meta, showLeader, readPalette(overlay.current, data.meta.roles), hover.value);
-  }, [data, showLeader, hover.value, scheme.value]);
+    const pal = readPalette(overlay.current, data.meta.roles);
+    drawOverlay(overlay.current, data.meta, showLeader, pal, hover.value, traced);
+  }, [data, showLeader, hover.value, traced, redraw]);
 
   const move = (e: MouseEvent) => {
     const el = e.currentTarget as HTMLCanvasElement;
@@ -260,9 +299,12 @@ function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Laye
   );
 }
 
-/// The measured values of the cell under the pointer; in the spectrogram, also the level of the pixel there.
+/// The measured values of the cell under the pointer; in the spectrogram, also the
+/// level of the pixel there. A header or payload cell also shows the point it sends,
+/// the point read back, and where each of its bits comes from.
 function Inspect({ data, at, layer, showLeader }: { data: BurstData | undefined; at: Cell | undefined; layer: Layer; showLeader: boolean }) {
-  if (!data || !at) return <p class="inspect">Point at a cell to inspect it.</p>;
+  const byCell = useMemo(() => data && bitsByCell(data), [data]);
+  if (!data || !at || !byCell) return <div class="inspect">Point at a cell to inspect it.</div>;
   const m = data.meta;
   const i = at.symbol * m.numCarriers + at.carrier;
   const role = m.roles[data.roles[i]];
@@ -277,12 +319,203 @@ function Inspect({ data, at, layer, showLeader }: { data: BurstData | undefined;
       ? `measured ${cell}`
       : `spectrogram ${data.stftDb[f * m.stft.bins + m.firstBin + at.carrier].toFixed(1)} dB at ` +
         `${((f * m.stft.hop + m.stft.window / 2) / m.fsHz).toFixed(3)} s (cell ${cell})`;
+  const sends = role === "header" || role === "payload";
   return (
-    <p class="inspect">
-      <b>{ROLE_NAMES[role]}</b>: symbol {at.symbol}
-      {within}
-      {leader}; carrier {at.carrier} at {hz.toFixed(0)} Hz; {level}
-    </p>
+    <div class="inspect">
+      <p>
+        <b>{ROLE_NAMES[role]}</b>: symbol {at.symbol}
+        {within}
+        {leader}; carrier {at.carrier} at {hz.toFixed(0)} Hz; {level}
+      </p>
+      {sends ? <CellBits data={data} cell={i} byCell={byCell} /> : null}
+    </div>
+  );
+}
+
+/// `v` to 3 decimals with its sign; a value that rounds to zero reads +0.000.
+const signed = (v: number) => `${v <= -0.0005 ? "−" : "+"}${Math.abs(v).toFixed(3)}`;
+const point = (xy: Float32Array, cell: number) => `I ${signed(xy[2 * cell])}, Q ${signed(xy[2 * cell + 1])}`;
+
+/// The point a header or payload cell sends and each of its bits: which codeword's
+/// coded bit it is and, for an information bit, the scramble step that made it.
+function CellBits({ data, cell, byCell }: { data: BurstData; cell: number; byCell: Int32Array }) {
+  const bits = [0, 1, 2, 3, 4, 5, 6, 7].map((b) => byCell[cell * 8 + b]).filter((g) => g >= 0);
+  const coded = bits.map((g) => codedBit(data, g));
+  const perAxis = coded.length === 1 ? 1 : coded.length / 2;
+  const payload = data.meta.payload;
+  return (
+    <>
+      <p>
+        sends bits {coded.map((c) => c.sent).join("")} as {point(data.ideal, cell)}; read back as {point(data.equalised, cell)}
+      </p>
+      <ul class="cell-bits">
+        {coded.map((c) => {
+          const axis = c.bit < perAxis ? "I" : "Q";
+          const of = c.part === "header" ? "header codeword" : `payload codeword ${c.codeword}`;
+          const byte = Math.floor(c.index / 8);
+          const crc = c.part === "payload" && byte >= payload.infoBits / 8 - 4;
+          const what =
+            c.data === undefined
+              ? `parity bit ${c.index}: sent ${c.sent}`
+              : `byte ${byte}${crc ? " (CRC)" : ""}, bit ${c.index % 8}: data ${c.data} ⊕ scramble ${c.scramble} = sent ${c.sent}`;
+          return (
+            <li key={c.bit}>
+              bit {c.bit} ({axis}): {of}, {what}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/// Picks what to trace: the header, a payload codeword, or one byte of the text that
+/// fills the codewords, CRC bytes included. Shows the scramble step of a traced byte's bits.
+function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | undefined> }) {
+  const m = data.meta;
+  const t = trace.value;
+  const pick = (next: Trace) => {
+    const same = t && JSON.stringify(t) === JSON.stringify(next);
+    trace.value = same ? undefined : next;
+  };
+  // One handler for every byte and codeword button, which name themselves in data attributes.
+  const click = (e: MouseEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-cw]");
+    if (!el) return;
+    const codeword = Number(el.dataset.cw);
+    pick(el.dataset.byte === undefined ? { kind: "codeword", codeword } : { kind: "byte", codeword, byte: Number(el.dataset.byte) });
+  };
+  const textBytes = m.payload.infoBits / 8 - 4;
+  return (
+    <section class="card trace">
+      <h2>Trace</h2>
+      <p class="hint">
+        Pick a byte of the text to light up the 8 cells that send its bits, a codeword to light up all{" "}
+        {m.payload.codeBits} of its coded bits, or the header for its {m.header.codeBits}. Pick it again to clear.
+      </p>
+      <p>
+        <button type="button" class="trace-pick" aria-pressed={t?.kind === "header"} onClick={() => pick({ kind: "header" })}>
+          header: {m.header.infoBits} bits coded to {m.header.codeBits}
+        </button>
+      </p>
+      <div class="codewords" onClick={click}>
+        {Array.from({ length: m.payload.codewords }, (_, j) => {
+          const bytes = codewordBytes(data, j);
+          const on = (b?: number) => t?.kind !== "header" && t?.codeword === j && (b === undefined ? t.kind === "codeword" : t.kind === "byte" && t.byte === b);
+          return (
+            <p key={j}>
+              <button type="button" class="trace-pick" data-cw={j} aria-pressed={on()}>
+                codeword {j}
+              </button>{" "}
+              {bytes.map((v, b) => (
+                <button key={b} type="button" class={b < textBytes ? "byte" : "byte crc"} data-cw={j} data-byte={b} aria-pressed={on(b)} title={`codeword ${j}, byte ${b}`}>
+                  {b < textBytes ? char(v) : v.toString(16).padStart(2, "0")}
+                </button>
+              ))}
+            </p>
+          );
+        })}
+      </div>
+      <TraceDetail data={data} trace={t} />
+    </section>
+  );
+}
+
+/// A text byte as it reads; a space as a visible gap of the same width, anything not printable as a dot.
+const char = (v: number) => (v === 32 ? "\u00a0" : v > 32 && v < 127 ? String.fromCharCode(v) : "·");
+
+function TraceDetail({ data, trace }: { data: BurstData; trace: Trace | undefined }) {
+  if (!trace) return null;
+  const m = data.meta;
+  const bits = tracedBits(m, trace);
+  const cells = cellsOf(data, bits).length;
+  if (trace.kind !== "byte") {
+    const c = trace.kind === "header" ? m.header : m.payload;
+    const name = trace.kind === "header" ? "The header's codeword" : `Codeword ${trace.codeword}`;
+    return (
+      <p>
+        {name}: {c.infoBits} scrambled information bits, then {c.codeBits - c.infoBits} parity bits, sent on {cells} cells
+        {c.bitsPerPoint > 1 ? `, which also carry other codewords' bits` : ""}.
+      </p>
+    );
+  }
+  const coded = bits.map((g) => codedBit(data, g));
+  const nc = m.numCarriers;
+  const v = codewordBytes(data, trace.codeword)[trace.byte];
+  const crc = trace.byte >= m.payload.infoBits / 8 - 4;
+  return (
+    <>
+      <p>
+        Codeword {trace.codeword}, byte {trace.byte}
+        {crc ? " (CRC)" : v === 32 ? " (a space)" : ` "${char(v)}"`}: 0x{v.toString(16).padStart(2, "0")}, its bits sent on {cells} cells.
+      </p>
+      <table class="trace-bits">
+        <thead>
+          <tr>
+            <th>bit</th>
+            <th>data</th>
+            <th>⊕ scramble</th>
+            <th>= sent</th>
+            <th>symbol</th>
+            <th>carrier</th>
+            <th>point's bits</th>
+          </tr>
+        </thead>
+        <tbody>
+          {coded.map((c, i) => (
+            <tr key={i}>
+              <td>{i}</td>
+              <td>{c.data}</td>
+              <td>{c.scramble}</td>
+              <td>{c.sent}</td>
+              <td>{Math.floor(c.cell / nc)}</td>
+              <td>{c.cell % nc}</td>
+              <td>
+                <PointBits bits={data.cellBits[c.cell]} bps={m.payload.bitsPerPoint} mark={c.bit} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+/// A point's `bps` bits, first first, the one at `mark` underlined and bold.
+function PointBits({ bits, bps, mark }: { bits: number; bps: number; mark: number }) {
+  return (
+    <>
+      {Array.from({ length: bps }, (_, i) => (i === mark ? <b key={i}><u>{pointBit(bits, bps, i)}</u></b> : pointBit(bits, bps, i)))}
+    </>
+  );
+}
+
+/// Every payload cell's point read back from the clean audio, over the points the level
+/// sends. Redraws on a new burst, trace or hovered cell, a resize and a change of colour scheme.
+function Constellation({ data, traced, hover }: { data: BurstData; traced: number[]; hover: number | undefined }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const redraw = useRedraw(canvas);
+  const payloadRole = data.meta.roles.indexOf("payload");
+  const cells = useMemo(() => {
+    const out: number[] = [];
+    data.roles.forEach((r, i) => r === payloadRole && out.push(i));
+    return out;
+  }, [data]);
+  const marked = useMemo(() => traced.filter((c) => data.roles[c] === payloadRole), [data, traced]);
+  const shown = hover !== undefined && data.roles[hover] === payloadRole ? hover : undefined;
+  useEffect(() => {
+    if (!canvas.current) return;
+    drawConstellation(canvas.current, data, cells, marked, shown, readPalette(canvas.current, data.meta.roles));
+  }, [data, cells, marked, shown, redraw]);
+  return (
+    <figure class="card constellation">
+      <canvas ref={canvas} aria-label="Constellation: received payload points over the ideal grid" />
+      <figcaption>
+        {data.meta.levelName}: each payload cell's point as a receiver reads it back from this clean burst (dots), over
+        the points the level sends (crosses). I across, Q up. Traced cells are drawn larger and outlined; the cell
+        under the pointer is ringed. Spread comes only from the transmitter's clipping and low-pass.
+      </figcaption>
+    </figure>
   );
 }
 
@@ -350,13 +583,48 @@ function Explainer() {
           that many symbols per codeword.
         </p>
         <p>
-          Before coding, the data bits are scrambled, so a long run of equal bytes does not give a repeating
-          pattern on air. After coding they are interleaved over the whole payload, so a fade or a click that
-          hits a few neighbouring cells spreads its damage over many codewords' bits, which the LDPC decoder
-          can repair. The cell magnitude view shows the levels. In narrow mode, BPSK and QPSK cells along one
-          subcarrier all measure alike, while 16QAM and 64QAM cells vary with the point they carry. Wide mode
-          sends its three most robust levels loud enough to clip, and the clipping spreads their cells too,
-          most on the weak low subcarriers.
+          The cell magnitude view shows the levels. In narrow mode, BPSK and QPSK cells along one subcarrier
+          all measure alike, while 16QAM and 64QAM cells vary with the point they carry. Wide mode sends its
+          three most robust levels loud enough to clip, and the clipping spreads their cells too, most on the
+          weak low subcarriers. The constellation shows the same spread as points that leave their crosses.
+        </p>
+      </section>
+      <section>
+        <h2>Scrambling, coding and interleaving</h2>
+        <p>
+          Each payload codeword starts as a slice of the text plus a CRC-32 of that slice, so the receiver can
+          tell a codeword it decoded right from one it did not. These information bits are first scrambled:
+          XORed with a fixed pseudo-random sequence, a different one for each codeword, so a long run of equal
+          bytes does not give a repeating pattern on air.
+        </p>
+        <p>
+          LDPC coding then adds parity bits until the codeword is 2400 bits long. The code is systematic: the
+          codeword is the scrambled information bits, unchanged, followed by the parity bits. Each parity bit
+          is a sum of many information bits, which lets the decoder repair bits that arrive wrong. A faster
+          level keeps more information bits and fewer parity bits, from half the codeword at rate 1/2 to five
+          sixths at rate 5/6. The header is coded the same way, 96 bits to 400, with its own code.
+        </p>
+        <p>
+          Last, an interleaver shuffles the coded bits of all the burst's codewords together and deals them
+          out over every payload cell, a point's bits first, then the next carrier, then the next symbol. A
+          fade or a click that hits a few neighbouring cells so damages a few bits of many codewords, which
+          the decoder can repair, instead of many bits of one. At 16QAM and 64QAM one point often carries
+          bits of several codewords. The header has its own interleaver over its 400 bits.
+        </p>
+      </section>
+      <section>
+        <h2>What the trace shows</h2>
+        <p>
+          Picking a byte lights up the cells that send its 8 bits. Because the code is systematic, a byte's
+          bits are sent as they are after scrambling, so the table shows each bit before scrambling, the
+          scramble bit, and the bit on air, with the cell and the bit of its point that carries it. Hover a
+          cell to see the same for every bit of its point. A byte's 8 bits land far apart in the burst: that
+          is the interleaver at work.
+        </p>
+        <p>
+          Parity bits belong to no single byte, so they are not traced byte by byte. Picking a whole codeword
+          lights up all 2400 of its coded bits, parity included; picking the header lights up its 400, which
+          fill every header cell.
         </p>
       </section>
     </div>
