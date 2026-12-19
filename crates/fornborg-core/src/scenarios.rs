@@ -9,9 +9,9 @@ use vardefm_sim::Fading;
 #[derive(Default)]
 pub struct Marginal(Clean);
 
-// The CNR and seeds of Marginal and FastCar come from runs over seeds 1 to 40: the
-// lowest CNR at which none of them failed. That close to the failing CNR only some
-// seeds lose bursts, so the default seed is one that does.
+// The CNR and seeds of Marginal and the fading scenarios come from runs over seeds
+// 1 to 40: the lowest CNR at which none of them failed. That close to the failing
+// CNR only some seeds lose bursts, so the default seed is one that does.
 impl Marginal {
     pub const CNR_DB: f32 = 5.5;
     pub const SEED: u64 = 2;
@@ -40,39 +40,82 @@ retries and resends until B has it all; then A disconnects."
     }
 }
 
-/// The clean call from a fast car.
-#[derive(Default)]
-pub struct FastCar(Clean);
-
-impl FastCar {
-    /// Mean CNR, dB: without the fading, the call loses no burst at this CNR.
-    pub const CNR_DB: f32 = 14.0;
-    /// 100 km/h on 70 cm: 27.8 m/s over a 0.69 m wavelength is 40 Hz.
-    pub const FADING: Fading = Fading { doppler_hz: 40.0, k_factor: 0.0 };
-    pub const SEED: u64 = 3;
+/// The clean call from a moving station, through Rayleigh fading. Each constructor
+/// gives a mean CNR at which, without the fading, the call loses no burst.
+pub struct Faded {
+    name: &'static str,
+    description: &'static str,
+    cnr_db: f32,
+    fading: Fading,
+    seed: u64,
+    clean: Clean,
 }
 
-impl Scenario for FastCar {
+impl Faded {
+    fn new(name: &'static str, description: &'static str, cnr_db: f32, doppler_hz: f32, seed: u64) -> Self {
+        let fading = Fading { doppler_hz, k_factor: 0.0 };
+        Self { name, description, cnr_db, fading, seed, clean: Clean::default() }
+    }
+
+    /// 5 km/h on 70 cm: 1.39 m/s over a 0.69 m wavelength is 2 Hz.
+    pub fn walking() -> Self {
+        Self::new(
+            "walking",
+            "A calls B while walking at about 5 km/h on 70 cm, sends a text and disconnects: Rayleigh fading \
+at 2 Hz Doppler. The signal fades a couple of times a second, slowly next to a burst, so a burst either \
+misses the fades or is hit by one, and the link layer resends what a fade took.",
+            9.5,
+            2.0,
+            1,
+        )
+    }
+
+    /// 30 km/h on 70 cm: 8.3 m/s over a 0.69 m wavelength is 12 Hz.
+    pub fn town_car() -> Self {
+        Self::new(
+            "town-car",
+            "A calls B from a car at about 30 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
+12 Hz Doppler, the picket fencing of a mobile in town. The signal fades about a dozen times a second, \
+a few times within a burst, and some bursts get lost.",
+            12.0,
+            12.0,
+            1,
+        )
+    }
+
+    /// 100 km/h on 70 cm: 27.8 m/s over a 0.69 m wavelength is 40 Hz.
+    pub fn fast_car() -> Self {
+        Self::new(
+            "fast-car",
+            "A calls B from a car at about 100 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
+40 Hz Doppler. The signal fades tens of times a second, many times within every burst, so every burst \
+arrives weaker than the mean CNR suggests and some get lost.",
+            14.0,
+            40.0,
+            3,
+        )
+    }
+}
+
+impl Scenario for Faded {
     fn name(&self) -> &'static str {
-        "fast-car"
+        self.name
     }
 
     fn description(&self) -> &'static str {
-        "A calls B from a car at about 100 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
-40 Hz Doppler. The signal fades tens of times a second, many times within every burst, so every burst \
-arrives weaker than the mean CNR suggests and some get lost."
+        self.description
     }
 
     fn defaults(&self) -> PairConfig {
-        PairConfig { cnr_db: Some(Self::CNR_DB), fading: Some(Self::FADING), seed: Self::SEED, ..PairConfig::default() }
+        PairConfig { cnr_db: Some(self.cnr_db), fading: Some(self.fading), seed: self.seed, ..PairConfig::default() }
     }
 
     fn start(&mut self, pair: &mut Pair) {
-        self.0.call(pair);
+        self.clean.call(pair);
     }
 
     fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
-        self.0.follow(pair, events)
+        self.clean.follow(pair, events)
     }
 }
 
