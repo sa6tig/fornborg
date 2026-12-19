@@ -81,7 +81,7 @@ fn a_session_without_a_scenario_runs_on_host_input() {
 }
 
 /// The page's timeline finds the busy detector's state by matching the end of these
-/// log lines (`BUSY_LINE` in `web/src/components/timeline-draw.ts`).
+/// log lines (`busySpans` in `web/src/components/timeline-draw.ts`).
 #[test]
 fn each_station_logs_busy_on_and_off_as_the_timeline_expects() {
     let (_, log) = run(&PairConfig::default());

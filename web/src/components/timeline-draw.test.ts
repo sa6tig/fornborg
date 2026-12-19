@@ -43,4 +43,12 @@ describe("busySpans", () => {
       [3, 5.5],
     ]);
   });
+
+  it("drops every span that one of the station's own bursts covers", () => {
+    const events = [busy(1, 0, true), tx(1.5, 0, 3), busy(2, 0, false), busy(3, 0, true), busy(4, 0, false), busy(5, 0, true)];
+    expect(busySpans(events, 0, 6)).toEqual([
+      [1, 1.5],
+      [5, 6],
+    ]);
+  });
 });
