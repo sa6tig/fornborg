@@ -18,13 +18,14 @@ const ENTRIES: Entry[] = [
         </p>
         <p>
           SNR, the signal-to-noise ratio, is measured on the audio after demodulation. The SNR in
-          the log is the modem's own estimate, taken on the subcarriers of each burst it receives.
+          the log and on the timeline is the modem's own estimate, taken from the pilot subcarriers
+          of each burst it receives.
         </p>
         <p>
           With FM, SNR and CNR can differ significantly. Above the FM threshold, around 10 dB CNR,
-          FM trades bandwidth for quality, and the audio SNR comes out better than the CNR. Below
-          the threshold the audio SNR collapses much faster than the CNR falls. That is why a few dB
-          of CNR can be the difference between a clean link and none.
+          the SNR follows the CNR roughly dB for dB. Below the threshold the SNR collapses much
+          faster than the CNR falls. That is why a few dB of CNR can be the difference between a
+          clean link and none.
         </p>
       </>
     ),
