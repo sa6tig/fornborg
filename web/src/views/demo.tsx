@@ -248,10 +248,8 @@ export function Demo() {
   return (
     <>
       <p class="intro">
-        Two vardeFM stations over a simulated FM channel play a scenario. Picking one sets the controls to its
-        defaults, which can then be changed. The speed and the sound can change while it runs. The sound is what a
-        receiver on the channel hears, at 1x and 2x only; 2x plays at twice the pitch. In stereo, A's transmissions
-        are mostly on the left and B's on the right. While the sound plays, the timeline and the log follow it.
+        Two vardeFM stations play a scenario over a simulated FM channel. Picking a scenario loads its
+        defaults. The sound is what a receiver on the channel hears; in stereo, A is left and B is right.
       </p>
       <div class="controls">
         <div class="scenario">
