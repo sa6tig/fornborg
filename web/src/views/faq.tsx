@@ -83,14 +83,25 @@ const ENTRIES: Entry[] = [
   {
     q: "What are the preambles?",
     a: (
-      <p>
-        Two known symbols follow the leader. Preamble A fills only every other subcarrier, so its body
-        repeats itself twice. The Schmidl-Cox detector finds the start of a burst by looking for that
-        repetition in the audio, then confirms it against preamble B; the matched-filter detector looks
-        for the known shape of both preambles instead. Preamble B fills every subcarrier with known
-        values. It pins down the timing and gives the receiver its first measurement of the channel,
-        which it needs to read the header.
-      </p>
+      <>
+        <p>
+          Two known symbols follow the leader. Each subcarrier completes a whole number of cycles over
+          a symbol's body. Preamble A fills only the subcarriers that complete an even number, so each
+          of them also completes a whole number in half the body. The sum of them therefore repeats
+          after half a body: the body's second half is an exact copy of its first.
+        </p>
+        <p>
+          The radios' filters and a slow fade change both halves alike, so they still match on arrival,
+          apart from noise. The receiver can therefore find a burst before it knows anything about the
+          channel: it compares the audio with itself half a body later, and a burst starts where the
+          two halves match. The Schmidl-Cox detector does this, then confirms against preamble B; the
+          matched-filter detector looks for the known shape of both preambles instead.
+        </p>
+        <p>
+          Preamble B fills every subcarrier with known values. It pins down the timing and gives the
+          receiver its first measurement of the channel, which it needs to read the header.
+        </p>
+      </>
     ),
   },
   {
