@@ -36,8 +36,8 @@ impl From<&Event> for JsEvent {
 
 /// A scenario's defaults as the page reads them. Mirrored by `ScenarioDefaults` in
 /// `web/src/messages.ts`. `fading` is written as [`JsSession::new`] takes it.
-/// `cnr_db` is never noiseless: the page's CNR control cannot say so. `seed` fits
-/// the `u32` that [`JsSession::new`] takes.
+/// `cnr_db` is never noiseless: the page's CNR control cannot say so. `seed` is a
+/// whole number that fits a `u32`, as [`JsSession::new`] requires.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct JsDefaults {
@@ -91,16 +91,31 @@ fn list() -> Result<String, String> {
     Ok(serde_json::to_string(&list).expect("scenarios serialize"))
 }
 
+/// `x` as the integer type `T`, or a refusal naming the argument `name` unless `x` is a
+/// whole number in `T`'s range. Exported functions take integers from the page as `f64`
+/// and convert them here: an integer parameter would make wasm-bindgen truncate and wrap
+/// the number instead, so 2.7 would arrive as 2 and -1 as `u32::MAX`.
+fn whole<T: TryFrom<i64>>(name: &str, x: f64) -> Result<T, String> {
+    // Number.MAX_SAFE_INTEGER; beyond it a number may not be the integer the page meant.
+    const SAFE: f64 = 9_007_199_254_740_991.0;
+    let refuse = || format!("{name} must be a whole number that fits a {}, not {x}", std::any::type_name::<T>());
+    if !(x.fract() == 0.0 && x.abs() <= SAFE) {
+        return Err(refuse());
+    }
+    T::try_from(x as i64).map_err(|_| refuse())
+}
+
 /// Validated arguments of [`JsSession::new`]; refusals as messages, since a
 /// `JsError` cannot be made outside wasm.
 fn build(
     mode: &str,
-    seed: u32,
+    seed: f64,
     cnr_db: f32,
     fading: Option<&str>,
     detector: &str,
     scenario: Option<&str>,
 ) -> Result<Session, String> {
+    let seed: u32 = whole("seed", seed)?;
     let fading = fading.map(str::parse::<Fading>).transpose()?;
     let detector: Detector = detector.parse()?;
     let scenario = match scenario {
@@ -112,9 +127,9 @@ fn build(
 }
 
 /// Station index of `station` as the page numbers it: 0 is A, 1 is B.
-fn station_index(station: u32) -> Result<usize, String> {
-    match station {
-        0 | 1 => Ok(station as usize),
+fn station_index(station: f64) -> Result<usize, String> {
+    match whole::<u32>("station", station) {
+        Ok(s @ (0 | 1)) => Ok(s as usize),
         _ => Err(format!("no station {station}: must be 0 (A) or 1 (B)")),
     }
 }
@@ -134,7 +149,7 @@ impl JsSession {
     #[wasm_bindgen(constructor)]
     pub fn new(
         mode: &str,
-        seed: u32,
+        seed: f64,
         cnr_db: f32,
         fading: Option<String>,
         detector: &str,
@@ -146,21 +161,27 @@ impl JsSession {
     }
 
     /// A command line from the host of `station` (0 is A, 1 is B).
-    pub fn host_line(&mut self, station: u32, line: &str) -> Result<(), JsError> {
+    pub fn host_line(&mut self, station: f64, line: &str) -> Result<(), JsError> {
         let i = station_index(station).map_err(|e| JsError::new(&e))?;
         self.0.host_line(i, line);
         Ok(())
     }
 
     /// Data from the host of `station` (0 is A, 1 is B).
-    pub fn host_data(&mut self, station: u32, data: &[u8]) -> Result<(), JsError> {
+    pub fn host_data(&mut self, station: f64, data: &[u8]) -> Result<(), JsError> {
         let i = station_index(station).map_err(|e| JsError::new(&e))?;
         self.0.host_data(i, data);
         Ok(())
     }
 
     /// Runs up to `steps` steps of 10 ms; returns their events as a JSON array.
-    pub fn step(&mut self, steps: u32) -> String {
+    pub fn step(&mut self, steps: f64) -> Result<String, JsError> {
+        self.run(steps).map_err(|e| JsError::new(&e))
+    }
+
+    /// [`Self::step`], with its refusal as a message, since a `JsError` cannot be made outside wasm.
+    fn run(&mut self, steps: f64) -> Result<String, String> {
+        let steps: u32 = whole("steps", steps)?;
         let mut events = Vec::new();
         for _ in 0..steps {
             if self.0.state() != State::Running {
@@ -169,7 +190,7 @@ impl JsSession {
             events.extend(self.0.step().iter().map(JsEvent::from));
         }
         // invariant: JsEvent holds only strings and finite-or-null numbers, which always serialize.
-        serde_json::to_string(&events).expect("events serialize")
+        Ok(serde_json::to_string(&events).expect("events serialize"))
     }
 
     /// "running", "done" or "failed". Always "running" without a scenario.
@@ -214,10 +235,10 @@ mod tests {
 
     #[test]
     fn every_burst_is_one_tx_and_one_rx_in_the_json() {
-        let mut demo = JsSession(build("narrow", 1, 20.0, None, "sc", Some("clean")).unwrap());
+        let mut demo = JsSession(build("narrow", 1.0, 20.0, None, "sc", Some("clean")).unwrap());
         let mut events: Vec<Value> = Vec::new();
         while demo.0.state() == State::Running {
-            events.extend(serde_json::from_str::<Vec<Value>>(&demo.step(100)).unwrap());
+            events.extend(serde_json::from_str::<Vec<Value>>(&demo.run(100.0).unwrap()).unwrap());
         }
         let of = |kind: &str| events.iter().filter(|e| e["kind"] == kind).collect::<Vec<_>>();
         let (tx, rx) = (of("tx"), of("rx"));
@@ -246,26 +267,26 @@ mod tests {
 
     #[test]
     fn a_session_is_built_with_or_without_a_scenario() {
-        assert_eq!(build("narrow", 1, 4.0, None, "mf", Some("clean")).unwrap().state(), State::Running);
-        assert_eq!(build("wide", 1, 4.0, None, "sc", None).unwrap().state(), State::Running);
+        assert_eq!(build("narrow", 1.0, 4.0, None, "mf", Some("clean")).unwrap().state(), State::Running);
+        assert_eq!(build("wide", 1.0, 4.0, None, "sc", None).unwrap().state(), State::Running);
     }
 
     #[test]
     fn bad_arguments_are_refused_with_a_message() {
         let err = |r: Result<Session, String>| r.err().unwrap();
-        assert_eq!(err(build("narrow", 1, 4.0, None, "sc", Some("bogus"))), "unknown scenario \"bogus\"");
-        assert!(err(build("bogus", 1, 4.0, None, "sc", None)).contains("unknown mode"));
-        assert!(err(build("narrow", 1, f32::NAN, None, "sc", None)).contains("CNR"));
-        assert!(err(build("narrow", 1, 4.0, None, "bogus", None)).contains("bogus"));
+        assert_eq!(err(build("narrow", 1.0, 4.0, None, "sc", Some("bogus"))), "unknown scenario \"bogus\"");
+        assert!(err(build("bogus", 1.0, 4.0, None, "sc", None)).contains("unknown mode"));
+        assert!(err(build("narrow", 1.0, f32::NAN, None, "sc", None)).contains("CNR"));
+        assert!(err(build("narrow", 1.0, 4.0, None, "bogus", None)).contains("bogus"));
     }
 
     #[test]
     fn host_input_reaches_only_the_station_it_names() {
-        for (station, call, other) in [(0, "LA1AAA", "LA2BBB"), (1, "LA2BBB", "LA1AAA")] {
-            let mut session = JsSession(build("narrow", 1, 20.0, None, "sc", None).unwrap());
+        for (station, call, other) in [(0.0, "LA1AAA", "LA2BBB"), (1.0, "LA2BBB", "LA1AAA")] {
+            let mut session = JsSession(build("narrow", 1.0, 20.0, None, "sc", None).unwrap());
             assert!(session.host_line(station, &format!("MYCALL {call}")).is_ok());
             assert!(session.host_line(station, &format!("CONNECT {call} {other}")).is_ok());
-            let events: Vec<Value> = serde_json::from_str(&session.step(200)).unwrap();
+            let events: Vec<Value> = serde_json::from_str(&session.run(200.0).unwrap()).unwrap();
             let keyed: Vec<&Value> = events.iter().filter(|e| e["kind"] == "tx").map(|e| &e["station"]).collect();
             assert!(!keyed.is_empty(), "station {station} never keyed up");
             assert!(keyed.iter().all(|&s| *s == station), "station {station}: {keyed:?}");
@@ -274,9 +295,9 @@ mod tests {
 
     #[test]
     fn a_fading_spec_is_parsed_and_a_bad_one_refused() {
-        assert!(build("narrow", 1, 10.0, Some("rayleigh:10"), "sc", None).is_ok());
-        assert!(build("narrow", 1, 10.0, Some("rician:10:6"), "sc", None).is_ok());
-        let err = |f: &str| build("narrow", 1, 10.0, Some(f), "sc", None).err().unwrap();
+        assert!(build("narrow", 1.0, 10.0, Some("rayleigh:10"), "sc", None).is_ok());
+        assert!(build("narrow", 1.0, 10.0, Some("rician:10:6"), "sc", None).is_ok());
+        let err = |f: &str| build("narrow", 1.0, 10.0, Some(f), "sc", None).err().unwrap();
         assert!(err("bogus").contains("fading"));
         assert!(err("rayleigh:-1").contains("Doppler"));
         assert!(err("rayleigh:24000").contains("below"));
@@ -311,7 +332,7 @@ mod tests {
             assert!(s["description"].as_str().is_some_and(|t| !t.is_empty()), "{name}");
             let session = build(
                 d["mode"].as_str().unwrap(),
-                d["seed"].as_u64().unwrap().try_into().unwrap(),
+                d["seed"].as_f64().unwrap(),
                 d["cnrDb"].as_f64().unwrap() as f32,
                 d["fading"].as_str(),
                 d["detector"].as_str().unwrap(),
@@ -328,8 +349,57 @@ mod tests {
 
     #[test]
     fn only_stations_0_and_1_exist() {
-        assert_eq!(station_index(0), Ok(0));
-        assert_eq!(station_index(1), Ok(1));
-        assert!(station_index(2).is_err());
+        assert_eq!(station_index(0.0), Ok(0));
+        assert_eq!(station_index(1.0), Ok(1));
+        assert!(station_index(2.0).is_err());
+    }
+
+    /// Numbers that wasm-bindgen would truncate or wrap into a valid `u32`.
+    const NOT_U32: [f64; 7] = [2.7, -1.0, 4_294_967_296.0, 4_294_967_297.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+
+    #[test]
+    fn whole_takes_only_whole_numbers_in_range() {
+        assert_eq!(whole::<u32>("n", 0.0), Ok(0));
+        assert_eq!(whole::<u32>("n", -0.0), Ok(0));
+        assert_eq!(whole::<u32>("n", 4_294_967_295.0), Ok(u32::MAX));
+        assert_eq!(whole::<u8>("n", 255.0), Ok(255));
+        assert!(whole::<u8>("n", 256.0).is_err());
+        assert_eq!(whole::<i64>("n", 9_007_199_254_740_991.0), Ok(9_007_199_254_740_991));
+        assert!(whole::<i64>("n", 9_007_199_254_740_992.0).is_err());
+        assert!(whole::<i64>("n", 1e300).is_err());
+        for x in NOT_U32 {
+            let e = whole::<u32>("seed", x).unwrap_err();
+            assert!(e.starts_with("seed must be a whole number that fits a u32"), "{x}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_seed_that_is_not_a_whole_u32_is_refused() {
+        for x in NOT_U32 {
+            let e = build("narrow", x, 4.0, None, "sc", None).err().unwrap();
+            assert!(e.starts_with("seed must be"), "{x}: {e}");
+        }
+    }
+
+    #[test]
+    fn a_station_that_is_not_a_whole_number_is_refused() {
+        // host_line and host_data both take their station through station_index.
+        for x in NOT_U32.into_iter().chain([0.5, 2.0]) {
+            let e = station_index(x).unwrap_err();
+            assert_eq!(e, format!("no station {x}: must be 0 (A) or 1 (B)"));
+        }
+        assert_eq!(station_index(1.0), Ok(1));
+    }
+
+    #[test]
+    fn a_step_count_that_is_not_a_whole_u32_is_refused() {
+        let mut session = JsSession(build("narrow", 1.0, 20.0, None, "sc", None).unwrap());
+        for x in NOT_U32 {
+            let e = session.run(x).unwrap_err();
+            assert!(e.starts_with("steps must be"), "{x}: {e}");
+        }
+        assert_eq!(session.now(), 0.0);
+        assert!(session.run(3.0).is_ok());
+        assert!(session.now() > 0.0);
     }
 }
