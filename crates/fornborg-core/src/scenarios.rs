@@ -1,4 +1,4 @@
-//! The call of [`Clean`] under harder conditions.
+//! The call of [`Clean`] under harder conditions, or with more data.
 
 use crate::clean::Clean;
 use crate::pair::{Event, Pair, PairConfig};
