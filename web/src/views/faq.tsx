@@ -8,6 +8,28 @@ interface Entry {
 
 const ENTRIES: Entry[] = [
   {
+    q: "What is CNR, and how is it different from SNR?",
+    a: (
+      <>
+        <p>
+          CNR, the carrier-to-noise ratio, is measured on the radio signal before the receiver
+          demodulates it, in the receiver's IF bandwidth: 11 kHz in narrow mode, 16 kHz in wide. It
+          says how strong the signal is on the air. The CNR control sets it.
+        </p>
+        <p>
+          SNR, the signal-to-noise ratio, is measured on the audio after demodulation. The SNR in
+          the log is the modem's own estimate, taken on the subcarriers of each burst it receives.
+        </p>
+        <p>
+          With FM, SNR and CNR can differ significantly. Above the FM threshold, around 10 dB CNR,
+          FM trades bandwidth for quality, and the audio SNR comes out better than the CNR. Below
+          the threshold the audio SNR collapses much faster than the CNR falls. That is why a few dB
+          of CNR can be the difference between a clean link and none.
+        </p>
+      </>
+    ),
+  },
+  {
     q: "Why do I hear crackling inside bursts when the CNR is low?",
     a: (
       <>
