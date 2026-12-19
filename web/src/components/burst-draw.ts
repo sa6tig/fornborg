@@ -69,7 +69,7 @@ export function geometry(meta: BurstMeta, width: number, height: number, showLea
     y0,
     pxPerSample: Math.max(bottom - y0, 1) / (meta.samples - sample0),
     fLow: -0.5 * meta.binHz,
-    fHigh: (meta.stft.bins - 0.5) * meta.binHz,
+    fHigh: (meta.stft.bins - 0.5) * meta.stft.binHz,
   };
 }
 
@@ -320,17 +320,40 @@ export function frameAt(g: Geometry, meta: BurstMeta, y: number): number | undef
   return r.f0 + Math.floor(((y - r.y0) / (r.y1 - r.y0)) * (meta.stft.frames - r.f0));
 }
 
+/// Frames `f0` onwards of `db` (`bins` per frame, dB), fitted to at most `rows` rows:
+/// each row is the mean power of the frames that fall on it. With no more frames than
+/// rows, the frames come back as they are.
+export function fitRows(db: Float32Array, bins: number, f0: number, rows: number): { rows: number; db: Float32Array } {
+  const frames = db.length / bins - f0;
+  if (frames <= rows) return { rows: frames, db: db.subarray(f0 * bins) };
+  const out = new Float32Array(rows * bins);
+  const power = new Float64Array(bins);
+  for (let row = 0; row < rows; row++) {
+    const from = f0 + Math.floor((row * frames) / rows);
+    const to = f0 + Math.floor(((row + 1) * frames) / rows);
+    power.fill(0);
+    for (let f = from; f < to; f++) {
+      for (let b = 0; b < bins; b++) power[b] += 10 ** (db[f * bins + b] / 10);
+    }
+    for (let b = 0; b < bins; b++) out[row * bins + b] = 10 * Math.log10(power[b] / (to - from));
+  }
+  return { rows, db: out };
+}
+
 function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, pal: Palette) {
   const { stft } = data.meta;
   const r = stftRect(g, data.meta);
   if (!r) return;
-  const { f0 } = r;
-  const frames = stft.frames - f0;
-  // One image row per frame, one column per bin: time down, frequency across.
+  // Without smoothing, drawImage would drop the frames between device pixel rows,
+  // and the ones it keeps alias into streaks.
+  const deviceRows = Math.max(1, Math.round((r.y1 - r.y0) * ctx.getTransform().d));
+  const fit = fitRows(data.stftDb, stft.bins, r.f0, deviceRows);
+  const frames = fit.rows;
+  // One image row per fitted row, one column per bin: time down, frequency across.
   const img = new ImageData(stft.bins, frames);
   for (let f = 0; f < frames; f++) {
     for (let b = 0; b < stft.bins; b++) {
-      const [r, gr, bl] = colourAt(pal.cmap, data.stftDb[(f0 + f) * stft.bins + b]);
+      const [r, gr, bl] = colourAt(pal.cmap, fit.db[f * stft.bins + b]);
       const i = (f * stft.bins + b) * 4;
       img.data[i] = r;
       img.data[i + 1] = gr;

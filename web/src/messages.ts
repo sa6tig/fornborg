@@ -56,8 +56,9 @@ export type BurstRequest = { mode: string; level: number; ncw: number };
 export type LevelInfo = { name: string; maxNcw: number };
 
 /// Mirrors `JsStft` in `crates/fornborg-wasm/src/lib.rs`. Frame `f` covers samples
-/// `f * hop` to `f * hop + window`; bin `b` is at `b * binHz`.
-export type StftInfo = { hop: number; window: number; frames: number; bins: number };
+/// `f * hop` to `f * hop + window`; bin `b` is at `b * binHz`, a finer spacing than the
+/// carriers' `BurstMeta.binHz`.
+export type StftInfo = { hop: number; window: number; frames: number; bins: number; binHz: number };
 
 /// Mirrors `JsCoding` in `crates/fornborg-wasm/src/lib.rs`: how the header or the
 /// payload is coded. Each codeword sends `codeBits` bits: its `infoBits` scrambled

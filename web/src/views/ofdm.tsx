@@ -320,7 +320,7 @@ function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | und
   const level =
     f === undefined
       ? `measured ${cell}`
-      : `spectrogram ${data.stftDb[f * m.stft.bins + m.firstBin + at.carrier].toFixed(1)} dB at ` +
+      : `spectrogram ${data.stftDb[f * m.stft.bins + Math.round(hz / m.stft.binHz)].toFixed(1)} dB at ` +
         `${((f * m.stft.hop + m.stft.window / 2) / m.fsHz).toFixed(3)} s (cell ${cell})`;
   const sends = role === "header" || role === "payload";
   return (
@@ -541,7 +541,7 @@ function Legend({ layer }: { layer: Layer }) {
     return (
       <p class="legend">
         <span class="cmap">measured level, {DB_TEXT}; lowest colour at or below</span>
-        {layer === "spectrogram" ? <small>Hann window of one symbol body, hop a quarter of it</small> : null}
+        {layer === "spectrogram" ? <small>Hann window of one symbol body, hop a sixteenth of it, 4 bins per carrier</small> : null}
       </p>
     );
   }

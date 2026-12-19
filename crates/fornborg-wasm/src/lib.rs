@@ -239,11 +239,13 @@ struct JsLevel {
 
 /// The size of [`fornborg_core::Stft`]. Mirrored by `StftInfo` in `web/src/messages.ts`.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct JsStft {
     hop: usize,
     window: usize,
     frames: usize,
     bins: usize,
+    bin_hz: f32,
 }
 
 /// The coding of the header or the payload. Mirrored by `CodingInfo` in `web/src/messages.ts`.
@@ -327,7 +329,13 @@ fn meta(anatomy: &Anatomy, b: &BurstAnatomy) -> Result<JsBurstMeta, String> {
         header_symbols: b.layout.header,
         payload_symbols: b.layout.payload,
         samples: b.samples,
-        stft: JsStft { hop: b.stft.hop, window: b.stft.window, frames: b.stft.frames, bins: b.stft.bins },
+        stft: JsStft {
+            hop: b.stft.hop,
+            window: b.stft.window,
+            frames: b.stft.frames,
+            bins: b.stft.bins,
+            bin_hz: b.stft.bin_hz,
+        },
         header: (&b.header).into(),
         payload: (&b.payload).into(),
     })

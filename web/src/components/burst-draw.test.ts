@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BurstMeta } from "../messages";
-import { canvasHeight, cellAt, frameAt, geometry, parsePalette, symbolCount } from "./burst-draw";
+import { canvasHeight, cellAt, fitRows, frameAt, geometry, parsePalette, symbolCount } from "./burst-draw";
 
 /// The parts of a burst's meta the geometry reads, for a mode at 48 kHz.
 const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, leader: number, header: number): BurstMeta => {
@@ -13,7 +13,7 @@ const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, 
     leaderSymbols: leader,
     headerSymbols: header,
     payloadSymbols: 24,
-    stft: { hop: nfft / 4, window: nfft, frames: 0, bins: firstBin + numCarriers + 8 },
+    stft: { hop: nfft / 16, window: nfft, frames: 0, bins: 4 * (firstBin + numCarriers + 8), binHz: 48000 / nfft / 4 },
   } as unknown as BurstMeta;
   m.samples = symbolCount(m) * m.symbolLen;
   return m;
@@ -92,6 +92,32 @@ describe("spectrogram frames", () => {
       expect(Math.abs(centre - (s + 0.5) * m.symbolLen)).toBeLessThan(m.stft.hop);
     });
   }
+});
+
+describe("spectrogram rows", () => {
+  const bins = 2;
+  // Frame f reads f dB in bin 0 and -f dB in bin 1.
+  const db = Float32Array.from({ length: 10 * bins }, (_, i) => (i % 2 === 0 ? 1 : -1) * Math.floor(i / bins));
+
+  it("keeps the frames as they are when they fit", () => {
+    const fit = fitRows(db, bins, 3, 7);
+    expect(fit.rows).toBe(7);
+    expect(Array.from(fit.db)).toEqual(Array.from(db.subarray(3 * bins)));
+  });
+
+  it("gives each row the mean power of its frames, every frame used once", () => {
+    const fit = fitRows(db, bins, 1, 3);
+    expect(fit.rows).toBe(3);
+    // Frames 1 to 9 into 3 rows: 1-3, 4-6, 7-9.
+    const mean = (fs: number[], sign: number) => 10 * Math.log10(fs.reduce((s, f) => s + 10 ** ((sign * f) / 10), 0) / fs.length);
+    const want = [[1, 2, 3], [4, 5, 6], [7, 8, 9]].flatMap((fs) => [mean(fs, 1), mean(fs, -1)]);
+    fit.db.forEach((d, i) => expect(d).toBeCloseTo(want[i], 4));
+  });
+
+  it("reads a steady level the same after fitting", () => {
+    const flat = new Float32Array(40 * bins).fill(-12);
+    fitRows(flat, bins, 0, 6).db.forEach((d) => expect(d).toBeCloseTo(-12, 4));
+  });
 });
 
 describe("burst palette", () => {

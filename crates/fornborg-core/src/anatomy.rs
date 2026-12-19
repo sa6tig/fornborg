@@ -122,8 +122,16 @@ impl std::fmt::Display for AnatomyError {
 
 impl std::error::Error for AnatomyError {}
 
+/// Frames per symbol body in the spectrogram.
+const STFT_HOPS_PER_WINDOW: usize = 16;
+/// Spectrogram bins per carrier. The frames are zero-padded to this many times `nfft`,
+/// which draws the window's lobes between carriers but resolves nothing finer: a Hann
+/// window one symbol body long is 4 carriers wide at its first nulls.
+const STFT_OVERSAMPLE: usize = 4;
+
 /// A short-time spectrum of the burst's audio: Hann window of the mode's `nfft`,
-/// hop `nfft / 4`, bins from 0 Hz to just above the TX low-pass.
+/// hop `nfft / 16`, zero-padded to 4 bins per carrier, from 0 Hz to just above the TX
+/// low-pass.
 #[derive(Clone, Debug)]
 pub struct Stft {
     /// Samples between frames. Frame `f` covers samples `f * hop .. f * hop + window`.
@@ -132,6 +140,8 @@ pub struct Stft {
     pub frames: usize,
     /// Bins per frame, from bin 0; bin `b` is at `b * bin_hz`.
     pub bins: usize,
+    /// Spacing of the bins, Hz: a quarter of the carrier spacing.
+    pub bin_hz: f32,
     /// Frame by frame, `frames * bins` values, dB, scaled so that a band of carriers
     /// with random values, such as a burst's payload, reads on average as in
     /// [`BurstAnatomy::magnitude_db`]. A steady tone reads 1.76 dB lower than there,
@@ -192,6 +202,7 @@ impl Part {
 pub struct Anatomy {
     modem: Modem,
     fft: std::sync::Arc<dyn Fft<f32>>,
+    stft_fft: std::sync::Arc<dyn Fft<f32>>,
 }
 
 impl Anatomy {
@@ -200,10 +211,12 @@ impl Anatomy {
 
     pub fn new(mode: &str) -> Result<Self, AnatomyError> {
         let params = OfdmParams::by_name(mode).ok_or_else(|| AnatomyError::UnknownMode(mode.into()))?;
-        let fft = FftPlanner::new().plan_fft_forward(params.nfft);
+        let mut planner = FftPlanner::new();
+        let fft = planner.plan_fft_forward(params.nfft);
+        let stft_fft = planner.plan_fft_forward(params.nfft * STFT_OVERSAMPLE);
         // Now rather than in the first burst, so the cost counts as building the modem.
         bits::prepare();
-        Ok(Self { modem: Modem::new(params, TXDELAY_S), fft })
+        Ok(Self { modem: Modem::new(params, TXDELAY_S), fft, stft_fft })
     }
 
     pub fn params(&self) -> &OfdmParams {
@@ -306,23 +319,27 @@ impl Anatomy {
     fn stft(&self, audio: &[f32]) -> Stft {
         let p = self.params();
         let n = p.nfft;
-        let hop = n / 4;
-        let bins = ((self.modem.ofdm.tx_lowpass_hz() / p.bin_hz()).ceil() as usize + 1).min(n / 2);
+        let hop = n / STFT_HOPS_PER_WINDOW;
+        let padded = n * STFT_OVERSAMPLE;
+        let bin_hz = p.bin_hz() / STFT_OVERSAMPLE as f32;
+        let bins = ((self.modem.ofdm.tx_lowpass_hz() / bin_hz).ceil() as usize + 1).min(padded / 2);
         let frames = if audio.len() >= n { (audio.len() - n) / hop + 1 } else { 0 };
         let window: Vec<f32> =
             (0..n).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / n as f32).cos()).collect();
         // `cell_db` scales its rectangular window by 1/sqrt(n), which keeps the power of
         // random carrier values; the Hann window keeps it when scaled by 1/sqrt(sum w^2).
+        // Zero-padding changes no value at a carrier's own bin.
         let scale = 1.0 / window.iter().map(|w| w * w).sum::<f32>().sqrt();
         let mut db_out = Vec::with_capacity(frames * bins);
-        let mut x = vec![Complex32::new(0.0, 0.0); n];
+        let mut x = vec![Complex32::new(0.0, 0.0); padded];
         for f in 0..frames {
             let frame = &audio[f * hop..f * hop + n];
-            x.iter_mut().zip(frame.iter().zip(&window)).for_each(|(c, (&v, &w))| *c = Complex32::new(v * w, 0.0));
-            self.fft.process(&mut x);
+            x[..n].iter_mut().zip(frame.iter().zip(&window)).for_each(|(c, (&v, &w))| *c = Complex32::new(v * w, 0.0));
+            x[n..].fill(Complex32::new(0.0, 0.0));
+            self.stft_fft.process(&mut x);
             db_out.extend(x[..bins].iter().map(|c| db(c.norm() * scale)));
         }
-        Stft { hop, window: n, frames, bins, db: db_out }
+        Stft { hop, window: n, frames, bins, bin_hz, db: db_out }
     }
 }
 
@@ -463,10 +480,11 @@ mod tests {
             let p = anatomy.params();
             let b = anatomy.burst(1, 2).unwrap();
             let s = &b.stft;
-            assert_eq!((s.window, s.hop), (p.nfft, p.nfft / 4));
+            assert_eq!((s.window, s.hop), (p.nfft, p.nfft / 16));
+            assert_eq!(s.bin_hz, p.bin_hz() / 4.0);
             assert_eq!(s.db.len(), s.frames * s.bins);
             assert!((s.frames - 1) * s.hop + s.window <= b.samples && s.frames * s.hop + s.window > b.samples);
-            assert!((s.bins - 1) as f32 * p.bin_hz() >= anatomy.modem.ofdm.tx_lowpass_hz(), "{mode}");
+            assert!((s.bins - 1) as f32 * s.bin_hz >= anatomy.modem.ofdm.tx_lowpass_hz(), "{mode}");
             assert!(s.db.iter().all(|d| d.is_finite() && *d >= MIN_DB));
         }
     }
@@ -501,11 +519,39 @@ mod tests {
             let grid = anatomy.cell_db(&tone);
             let stft = anatomy.stft(&tone);
             let in_grid = grid[3 * p.num_carriers + k];
-            let in_stft = stft.db[(stft.frames / 2) * stft.bins + p.first_bin + k];
+            let in_stft = stft.db[(stft.frames / 2) * stft.bins + STFT_OVERSAMPLE * (p.first_bin + k)];
             assert!(in_grid.abs() < 0.1, "{mode}: {in_grid} dB in the grid");
             // Hann's noise bandwidth: n * sum(w^2) / sum(w)^2 = 1.5 bins.
             let expected = in_grid - 10.0 * 1.5f32.log10();
             assert!((in_stft - expected).abs() < 0.1, "{mode}: {in_stft} dB in the spectrogram, {in_grid} in the grid");
+        }
+    }
+
+    #[test]
+    fn a_steady_carrier_falls_away_smoothly_to_the_hann_window_s_first_null() {
+        for mode in ["narrow", "wide"] {
+            let anatomy = Anatomy::new(mode).unwrap();
+            let p = anatomy.params().clone();
+            let n = p.nfft as f32;
+            let bin = p.first_bin + p.num_carriers / 2;
+            let tone: Vec<f32> = (0..8 * p.symbol_len())
+                .map(|t| (2.0 * std::f32::consts::PI * bin as f32 * t as f32 / n).cos())
+                .collect();
+            let s = anatomy.stft(&tone);
+            let row = &s.db[(s.frames / 2) * s.bins..][..s.bins];
+            let centre = STFT_OVERSAMPLE * bin;
+            // The first nulls of a Hann window are two carriers away on either side.
+            let reach = 2 * STFT_OVERSAMPLE;
+            for side in [-1isize, 1] {
+                let at = |i: usize| row[(centre as isize + side * i as isize) as usize];
+                for i in 0..reach - 1 {
+                    assert!(at(i + 1) < at(i), "{mode}: bin {i} to {} rises on side {side}", i + 1);
+                }
+                assert!(at(reach) < at(0) - 60.0, "{mode}: {} dB at the null, {} dB at the peak", at(reach), at(0));
+            }
+            // Half a bin off the peak, Hann reads 20 log10(sinc(1/2) / (1 - 1/4)) = -1.42 dB.
+            let half = row[centre + STFT_OVERSAMPLE / 2] - row[centre];
+            assert!((half + 1.42).abs() < 0.1, "{mode}: {half} dB half a carrier off the peak");
         }
     }
 
@@ -528,7 +574,8 @@ mod tests {
             let s = &b.stft;
             let frames = (0..s.frames).filter(|f| f * s.hop >= start);
             let band = p.first_bin..p.first_bin + nc;
-            let stft = mean_db(&mut frames.flat_map(|f| band.clone().map(move |k| s.db[f * s.bins + k])));
+            let stft =
+                mean_db(&mut frames.flat_map(|f| band.clone().map(move |k| s.db[f * s.bins + STFT_OVERSAMPLE * k])));
             assert!(
                 (stft - grid).abs() < 0.5,
                 "{mode}: payload at {grid:.2} dB in the grid, {stft:.2} dB in the spectrogram"
@@ -547,8 +594,8 @@ mod tests {
                 let n = (s.frames * bins.len()) as f32;
                 (0..s.frames).flat_map(|f| bins.clone().map(move |i| s.db[f * s.bins + i])).sum::<f32>() / n
             };
-            let band = mean(p.first_bin..p.first_bin + p.num_carriers);
-            let below = mean(0..p.first_bin - 1);
+            let band = mean(STFT_OVERSAMPLE * p.first_bin..STFT_OVERSAMPLE * (p.first_bin + p.num_carriers));
+            let below = mean(0..STFT_OVERSAMPLE * (p.first_bin - 1));
             assert!(band > below + 10.0, "{mode}: {band} dB in the band, {below} dB below it");
         }
     }
