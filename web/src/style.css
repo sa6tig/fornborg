@@ -55,6 +55,8 @@
   --rail-pad: 20px;
   /* Width of the current-page bar; other links are indented by it so text lines up. */
   --rail-mark: 3px;
+  /* Longest comfortable line of running text. */
+  --measure: 760px;
 }
 
 @media (prefers-color-scheme: light) {
@@ -168,6 +170,11 @@ input[type="checkbox"] {
 .rail {
   flex: none;
   width: var(--rail-w);
+  /* Sticky, so the credits at its foot stay in view beside a long view. */
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
   background: var(--surface);
   padding: var(--rail-pad) 0;
   display: flex;
@@ -192,19 +199,35 @@ input[type="checkbox"] {
   color: var(--text-muted);
 }
 
-.rail a {
+.views {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.views a {
   display: block;
   padding: var(--space-3) var(--rail-pad) var(--space-3) calc(var(--rail-pad) + var(--rail-mark));
   color: var(--text);
   text-decoration: none;
 }
 
-.rail a[aria-current="page"] {
+.views a[aria-current="page"] {
   padding-left: var(--rail-pad);
   border-left: var(--rail-mark) solid var(--accent);
   background: var(--surface-raised);
   color: var(--text-strong);
   font-weight: 600;
+}
+
+.credits {
+  margin-top: auto;
+  padding: var(--space-4) var(--rail-pad) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--fs-caption);
+  color: var(--text-muted);
 }
 
 .view {
@@ -222,6 +245,8 @@ input[type="checkbox"] {
   }
 
   .rail {
+    position: static;
+    height: auto;
     width: auto;
     flex-direction: row;
     align-items: center;
@@ -229,19 +254,26 @@ input[type="checkbox"] {
     padding: var(--space-2) 0;
   }
 
+  .views {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
   .wordmark {
     padding-bottom: 0;
   }
 
-  .wordmark span {
+  /* No room in the top bar; the About view carries the same. */
+  .wordmark span,
+  .credits {
     display: none;
   }
 
-  .rail a {
+  .views a {
     padding: var(--space-3) var(--rail-pad);
   }
 
-  .rail a[aria-current="page"] {
+  .views a[aria-current="page"] {
     border-left: 0;
     border-bottom: var(--rail-mark) solid var(--accent);
     padding-bottom: calc(var(--space-3) - var(--rail-mark));
@@ -253,7 +285,19 @@ input[type="checkbox"] {
 }
 
 .intro {
-  max-width: 760px;
+  max-width: var(--measure);
+}
+
+.about {
+  max-width: var(--measure);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.about ul {
+  margin: 0;
+  padding-left: var(--space-5);
 }
 
 .controls {
@@ -283,7 +327,7 @@ input[type="checkbox"] {
 }
 
 .controls .description {
-  max-width: 760px;
+  max-width: var(--measure);
   color: var(--text-muted);
   font-size: var(--fs-small);
 }
