@@ -323,7 +323,9 @@ impl JsAnatomy {
         Ok((&self.modes[i], built))
     }
 
-    fn build(&mut self, mode: &str, level: u8, ncw: u32) -> Result<JsBurst, String> {
+    fn build(&mut self, mode: &str, level: f64, ncw: f64) -> Result<JsBurst, String> {
+        let level: u8 = whole("level", level)?;
+        let ncw: u32 = whole("ncw", ncw)?;
         let (anatomy, _) = self.get(mode)?;
         let b = anatomy.burst(level, ncw as usize).map_err(|e| e.to_string())?;
         // invariant: the meta holds only strings and finite numbers, which always serialize.
@@ -353,7 +355,7 @@ impl JsAnatomy {
     /// The burst of `ncw` codewords of fixed text at `level` (0 to 6) in `mode`, as
     /// sent, with its cells' roles and measured magnitudes. `ncw` runs from 1 to the
     /// level's `maxNcw` in the meta.
-    pub fn burst(&mut self, mode: &str, level: u8, ncw: u32) -> Result<JsBurst, JsError> {
+    pub fn burst(&mut self, mode: &str, level: f64, ncw: f64) -> Result<JsBurst, JsError> {
         self.build(mode, level, ncw).map_err(|e| JsError::new(&e))
     }
 }
@@ -517,7 +519,7 @@ mod tests {
         for mode in ["narrow", "wide"] {
             assert!(anatomy.get(mode).unwrap().1, "{mode} built on first use");
             assert!(!anatomy.get(mode).unwrap().1, "{mode} kept");
-            let b = anatomy.build(mode, 2, 2).unwrap();
+            let b = anatomy.build(mode, 2.0, 2.0).unwrap();
             let m: Value = serde_json::from_str(&b.meta).unwrap();
             let n = |k: &str| m[k].as_u64().unwrap() as usize;
             let symbols = n("leaderSymbols") + 2 + n("headerSymbols") + n("payloadSymbols");
@@ -544,10 +546,24 @@ mod tests {
     #[test]
     fn a_bad_burst_request_is_refused_with_a_message() {
         let mut anatomy = JsAnatomy::default();
-        assert!(anatomy.build("bogus", 0, 1).err().unwrap().contains("unknown mode"));
-        assert!(anatomy.build("narrow", 9, 1).err().unwrap().contains("no level 9"));
-        assert!(anatomy.build("narrow", 0, 0).err().unwrap().contains("must be 1 to"));
+        assert!(anatomy.build("bogus", 0.0, 1.0).err().unwrap().contains("unknown mode"));
+        assert!(anatomy.build("narrow", 9.0, 1.0).err().unwrap().contains("no level 9"));
+        assert!(anatomy.build("narrow", 0.0, 0.0).err().unwrap().contains("must be 1 to"));
         assert!(anatomy.modes.iter().all(|a| a.params().name == "narrow"));
+    }
+
+    #[test]
+    fn a_burst_level_or_ncw_that_is_not_a_whole_number_is_refused_before_any_modem_is_built() {
+        let mut anatomy = JsAnatomy::default();
+        for x in NOT_U32.into_iter().chain([256.0, 262.0]) {
+            let e = anatomy.build("wide", x, 1.0).err().unwrap();
+            assert!(e.starts_with("level must be a whole number that fits a u8"), "{x}: {e}");
+        }
+        for x in NOT_U32 {
+            let e = anatomy.build("wide", 0.0, x).err().unwrap();
+            assert!(e.starts_with("ncw must be a whole number that fits a u32"), "{x}: {e}");
+        }
+        assert!(anatomy.modes.is_empty());
     }
 
     #[test]
