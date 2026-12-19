@@ -29,6 +29,7 @@
   --tl-hatch-on-ack: #002b36;
   --tl-lane: #1c4b57;
   --tl-axis: #586e75;
+  --tl-busy: #b58900;
 
   --font: system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
@@ -420,7 +421,7 @@ input[type="checkbox"] {
 .legend .busy::before {
   height: 4px;
   vertical-align: middle;
-  background: var(--accent);
+  background: var(--tl-busy);
 }
 
 .legend .failed::before,
@@ -463,7 +464,7 @@ input[type="checkbox"] {
 }
 
 .timeline .busy {
-  fill: var(--accent);
+  fill: var(--tl-busy);
 }
 
 .timeline .axis {
