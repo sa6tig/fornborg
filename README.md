@@ -1,6 +1,6 @@
 # fornborg
 
-vardeFM in the browser. Two stations, A and B, run over vardeFM's simulated FM channel in a Web Worker and play a scenario: A calls B, sends a text and disconnects, over a clean channel, a marginal one or a fading one at walking, town and highway speed, with 10 KiB instead of a short text, or to a B that does not answer. The page draws each burst on a timeline and prints the log.
+vardeFM in the browser. Two stations, A and B, run over vardeFM's simulated FM channel in a Web Worker and play a scenario: A calls B, sends a text and disconnects, over a clean channel, a marginal one or a fading one at walking, town and highway speed, with 10 KiB instead of a short text, or to a B that does not answer. The page draws each burst on a timeline, with a strip above each station's lane where its busy detector hears the channel busy (left out under its own bursts, when its receiver does not run), and prints the log.
 
 | Path | What |
 |---|---|

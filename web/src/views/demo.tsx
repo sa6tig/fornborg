@@ -378,6 +378,7 @@ export function Demo() {
           <span class="control">control</span>
           <span class="data">data</span>
           <span class="ack">ack</span>
+          <span class="busy">thin strip above a lane: that station hears the channel busy</span>
           <span class="failed">solid outline, hatched: header decoded, codewords failed</span>
           <span class="missed">dashed outline, hollow mark: missed (not detected, or its header failed)</span>
         </figcaption>
