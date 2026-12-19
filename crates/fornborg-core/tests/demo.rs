@@ -100,7 +100,7 @@ fn unknown_mode_is_an_error() {
 
 #[test]
 fn a_doppler_at_half_the_sample_rate_is_an_error_not_a_panic() {
-    let fading = Some(Fading { doppler_hz: 24000.0, k_factor: 0.0 });
+    let fading = Some(Fading { doppler_hz: (FS / 2.0) as f32, k_factor: 0.0 });
     let cfg = PairConfig { fading, ..PairConfig::default() };
     assert!(matches!(Session::new(&cfg, None).err(), Some(ConfigError::Channel(_))));
 }

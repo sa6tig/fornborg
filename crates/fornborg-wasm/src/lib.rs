@@ -220,9 +220,10 @@ mod tests {
         assert!(!tx.is_empty());
         // At the default 20 dB every burst decodes, so each one is received once, by the other station.
         assert_eq!(tx.len(), rx.len());
-        // The receiver returns a burst up to ncp/2 (64 samples in narrow) before its last
-        // sample, and an rx is stamped at the start of the step that found it.
-        let early_s = (fornborg_core::STEP + 64) as f64 / 48_000.0;
+        // The receiver returns a burst up to ncp/2 before its last sample, and an rx is
+        // stamped at the start of the step that found it.
+        let p = vardefm_modem::OfdmParams::by_name("narrow").unwrap();
+        let early_s = (fornborg_core::STEP + p.ncp / 2) as f64 / f64::from(p.fs);
         for (t, r) in tx.iter().zip(&rx) {
             assert_eq!(t["burst"], r["burst"]);
             assert_eq!(t["ncw"], r["ncw"]);
