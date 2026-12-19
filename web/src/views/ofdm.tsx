@@ -1,6 +1,6 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { cellAt, DB_RANGE, draw, drawHover, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
+import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, geometry, type Layer, readPalette, regions } from "../components/burst-draw";
 import * as engine from "../engine";
 import { type BurstData, type BurstMeta, type LevelInfo, ROLES, type Role } from "../messages";
 
@@ -91,9 +91,9 @@ export function Ofdm() {
   return (
     <>
       <p class="intro">
-        One vardeFM burst as the transmitter sends it, laid out like an audio waterfall frozen in time: time
-        runs across, frequency up. Each column is one OFDM symbol and each row one subcarrier. The page
-        builds the burst from a fixed English text and measures the audio it would key up with.
+        One vardeFM burst as the transmitter sends it, laid out like an audio waterfall frozen in time:
+        frequency runs across and time runs down. Each row is one OFDM symbol and each column one
+        subcarrier. The page builds the burst from a fixed English text and measures the audio it would key up with.
       </p>
       <div class="controls">
         <label>
@@ -162,13 +162,13 @@ export function Ofdm() {
         </div>
       </div>
       <figure class="card burst">
+        <Inspect data={b} at={hover.value} />
         {b ? (
           <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} />
         ) : (
           <div class="burst-empty">{error.value ? "" : "Building the modem..."}</div>
         )}
         <figcaption>
-          <Inspect data={b} at={hover.value} />
           <Legend layer={layer.value} />
           <p class="status">
             {error.value
@@ -234,8 +234,8 @@ function Grid({ data, layer, showLeader, hover }: { data: BurstData; layer: Laye
   };
 
   return (
-    <div class="burst-grid">
-      <canvas ref={canvas} aria-label="Burst grid: OFDM symbols across, subcarriers up" />
+    <div class="burst-grid" style={{ height: `${canvasHeight(data.meta, showLeader)}px` }}>
+      <canvas ref={canvas} aria-label="Burst grid: subcarriers across, OFDM symbols down" />
       <canvas ref={overlay} class="burst-overlay" onMouseMove={move} onMouseLeave={() => (hover.value = undefined)} />
     </div>
   );
@@ -311,7 +311,7 @@ function Explainer() {
         <h2>Pilots</h2>
         <p>
           In every symbol after the preambles, the same subcarriers carry pilots: known values, every sixth
-          subcarrier and the last one. They sit on fixed carriers, which shows as horizontal rows. The
+          subcarrier and the last one. They sit on fixed carriers, which shows as vertical columns. The
           receiver compares them with what it expected and so follows the channel's gain, phase and timing
           as they drift through the burst.
         </p>

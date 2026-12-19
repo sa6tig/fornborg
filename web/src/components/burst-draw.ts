@@ -10,13 +10,28 @@ export type Layer = "roles" | "magnitude" | "spectrogram";
 /// fall below the range.
 export const DB_RANGE: [number, number] = [-36, 6];
 
-const MARGIN = { left: 44, right: 8, top: 18, bottom: 22 };
-/// Width of the leader when it is collapsed into one column, CSS pixels.
-const STUB_PX = 18;
+const MARGIN = { left: 56, right: 44, top: 8, bottom: 22 };
+/// Height of the leader when it is collapsed into one row, CSS pixels.
+const STUB_PX = 14;
 /// Gap between the collapsed leader and the rest, CSS pixels.
 const STUB_GAP = 4;
+/// Height per symbol the canvas aims for, CSS pixels, within the bounds below.
+const SYMBOL_PX = 3;
+const MIN_PLOT_PX = 300;
+const MAX_PLOT_PX = 900;
 
-/// Where everything lands on the canvas, in CSS pixels.
+export const symbolCount = (m: BurstMeta) => m.leaderSymbols + 2 + m.headerSymbols + m.payloadSymbols;
+
+const collapsedFor = (meta: BurstMeta, showLeader: boolean) => !showLeader && meta.leaderSymbols > 0;
+
+/// The canvas height for `meta`, CSS pixels: the burst grows downwards with its symbols.
+export function canvasHeight(meta: BurstMeta, showLeader: boolean): number {
+  const rows = symbolCount(meta) - (collapsedFor(meta, showLeader) ? meta.leaderSymbols : 0);
+  const plot = Math.min(Math.max(rows * SYMBOL_PX, MIN_PLOT_PX), MAX_PLOT_PX);
+  return MARGIN.top + MARGIN.bottom + plot;
+}
+
+/// Where everything lands on the canvas, in CSS pixels. Frequency runs across, time down.
 export type Geometry = {
   width: number;
   height: number;
@@ -25,64 +40,62 @@ export type Geometry = {
   top: number;
   right: number;
   bottom: number;
-  /// Whether the leader is drawn collapsed, as one narrow column left of the rest.
+  /// Whether the leader is drawn collapsed, as one short row above the rest.
   collapsed: boolean;
   /// The first sample drawn to scale, and where it lands.
   sample0: number;
-  x0: number;
+  y0: number;
   pxPerSample: number;
-  /// Frequency range of the vertical axis, Hz: from below bin 0 to the top of the spectrogram's last bin.
+  /// Frequency range of the horizontal axis, Hz: from below bin 0 to the top of the spectrogram's last bin.
   fLow: number;
   fHigh: number;
 };
 
 export function geometry(meta: BurstMeta, width: number, height: number, showLeader: boolean): Geometry {
-  const collapsed = !showLeader && meta.leaderSymbols > 0;
-  const left = MARGIN.left;
-  const right = width - MARGIN.right;
-  const x0 = collapsed ? left + STUB_PX + STUB_GAP : left;
+  const collapsed = collapsedFor(meta, showLeader);
+  const top = MARGIN.top;
+  const bottom = height - MARGIN.bottom;
+  const y0 = collapsed ? top + STUB_PX + STUB_GAP : top;
   const sample0 = collapsed ? meta.leaderSymbols * meta.symbolLen : 0;
   return {
     width,
     height,
-    left,
-    top: MARGIN.top,
-    right,
-    bottom: height - MARGIN.bottom,
+    left: MARGIN.left,
+    top,
+    right: width - MARGIN.right,
+    bottom,
     collapsed,
     sample0,
-    x0,
-    pxPerSample: Math.max(right - x0, 1) / (meta.samples - sample0),
+    y0,
+    pxPerSample: Math.max(bottom - y0, 1) / (meta.samples - sample0),
     fLow: -0.5 * meta.binHz,
     fHigh: (meta.stft.bins - 0.5) * meta.binHz,
   };
 }
 
-const xOf = (g: Geometry, sample: number) => g.x0 + (sample - g.sample0) * g.pxPerSample;
-const yOf = (g: Geometry, hz: number) => g.bottom - ((hz - g.fLow) / (g.fHigh - g.fLow)) * (g.bottom - g.top);
+const yOf = (g: Geometry, sample: number) => g.y0 + (sample - g.sample0) * g.pxPerSample;
+const xOf = (g: Geometry, hz: number) => g.left + ((hz - g.fLow) / (g.fHigh - g.fLow)) * (g.right - g.left);
 
-/// Horizontal extent of symbol `s`: the collapsed leader shares one column.
-function symbolX(g: Geometry, meta: BurstMeta, s: number): [number, number] {
-  if (g.collapsed && s < meta.leaderSymbols) return [g.left, g.left + STUB_PX];
-  return [xOf(g, s * meta.symbolLen), xOf(g, (s + 1) * meta.symbolLen)];
+/// Vertical extent of symbol `s`, top first: the collapsed leader shares one row.
+function symbolY(g: Geometry, meta: BurstMeta, s: number): [number, number] {
+  if (g.collapsed && s < meta.leaderSymbols) return [g.top, g.top + STUB_PX];
+  return [yOf(g, s * meta.symbolLen), yOf(g, (s + 1) * meta.symbolLen)];
 }
 
-/// Vertical extent of carrier `k`, top first.
-function carrierY(g: Geometry, meta: BurstMeta, k: number): [number, number] {
+/// Horizontal extent of carrier `k`, left first.
+function carrierX(g: Geometry, meta: BurstMeta, k: number): [number, number] {
   const bin = meta.firstBin + k;
-  return [yOf(g, (bin + 0.5) * meta.binHz), yOf(g, (bin - 0.5) * meta.binHz)];
+  return [xOf(g, (bin - 0.5) * meta.binHz), xOf(g, (bin + 0.5) * meta.binHz)];
 }
-
-export const symbolCount = (m: BurstMeta) => m.leaderSymbols + 2 + m.headerSymbols + m.payloadSymbols;
 
 /// The cell under canvas point (`x`, `y`), CSS pixels; in the collapsed leader, its first symbol.
 export function cellAt(g: Geometry, meta: BurstMeta, x: number, y: number): { symbol: number; carrier: number } | undefined {
   if (y < g.top || y > g.bottom || x < g.left || x > g.right) return undefined;
-  const hz = g.fLow + ((g.bottom - y) / (g.bottom - g.top)) * (g.fHigh - g.fLow);
+  const hz = g.fLow + ((x - g.left) / (g.right - g.left)) * (g.fHigh - g.fLow);
   const carrier = Math.round(hz / meta.binHz) - meta.firstBin;
   if (carrier < 0 || carrier >= meta.numCarriers) return undefined;
-  if (g.collapsed && x <= g.left + STUB_PX) return { symbol: 0, carrier };
-  const symbol = Math.floor((g.sample0 + (x - g.x0) / g.pxPerSample) / meta.symbolLen);
+  if (g.collapsed && y <= g.top + STUB_PX) return { symbol: 0, carrier };
+  const symbol = Math.floor((g.sample0 + (y - g.y0) / g.pxPerSample) / meta.symbolLen);
   if (symbol < (g.collapsed ? meta.leaderSymbols : 0) || symbol >= symbolCount(meta)) return undefined;
   return { symbol, carrier };
 }
@@ -167,7 +180,7 @@ function stripes(ctx: CanvasRenderingContext2D, ink: string, angle: number): Can
 export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, showLeader: boolean, pal: Palette) {
   const { meta } = data;
   const width = canvas.clientWidth || 800;
-  const height = canvas.clientHeight || 360;
+  const height = canvas.clientHeight || canvasHeight(meta, showLeader);
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
@@ -184,10 +197,10 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
 
   if (layer === "spectrogram") drawStft(ctx, g, data, pal);
 
-  // Cell edges are rounded outwards, so 3 px wide cells leave no seams between them.
+  // Cell edges are rounded outwards, so 2 px tall cells leave no seams between them.
   const cell = (s: number, k: number, fill: string) => {
-    const [x0, x1] = symbolX(g, meta, s);
-    const [y0, y1] = carrierY(g, meta, k);
+    const [x0, x1] = carrierX(g, meta, k);
+    const [y0, y1] = symbolY(g, meta, s);
     ctx.fillStyle = fill;
     ctx.fillRect(Math.floor(x0), Math.floor(y0), Math.ceil(x1) - Math.floor(x0), Math.ceil(y1) - Math.floor(y0));
   };
@@ -207,9 +220,9 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
     }
   }
 
-  const [bandTop] = carrierY(g, meta, nc - 1);
-  const [, bandBottom] = carrierY(g, meta, 0);
-  const span = (from: number, to: number): [number, number] => [symbolX(g, meta, from)[0], symbolX(g, meta, to - 1)[1]];
+  const [bandLeft] = carrierX(g, meta, 0);
+  const [, bandRight] = carrierX(g, meta, nc - 1);
+  const span = (from: number, to: number): [number, number] => [symbolY(g, meta, from)[0], symbolY(g, meta, to - 1)[1]];
 
   // Roles never rest on hue alone: the leader is cross-hatched and the header hatched,
   // preamble A shows its empty carriers, and every part is outlined and named.
@@ -218,11 +231,11 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
       const angle = r.name === "leader" ? -45 : r.name === "header" ? 45 : undefined;
       const pattern = angle === undefined ? null : stripes(ctx, pal.hatch, angle);
       if (!pattern) continue;
-      const [x0, x1] = span(r.from, r.to);
+      const [y0, y1] = span(r.from, r.to);
       ctx.fillStyle = pattern;
-      ctx.fillRect(x0, bandTop, x1 - x0, bandBottom - bandTop);
+      ctx.fillRect(bandLeft, y0, bandRight - bandLeft, y1 - y0);
     }
-    // Pilot rows stay solid through the header's hatching.
+    // Pilot columns stay solid through the header's hatching.
     const h = regions(meta).find((r) => r.name === "header");
     if (h) for (let s = h.from; s < h.to; s++) for (let k = 0; k < nc; k++) {
       if (ROLES[data.roles[s * nc + k]] === "pilot") cell(s, k, pal.roles.pilot);
@@ -230,24 +243,23 @@ export function draw(canvas: HTMLCanvasElement, data: BurstData, layer: Layer, s
   }
 
   ctx.font = pal.font;
-  ctx.textBaseline = "alphabetic";
-  ctx.textAlign = "center";
-  // A name may overhang its part, as long as it clears the name before it.
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "right";
+  // A name may hang below its part, as long as it clears the name above it.
+  const lineH = 12;
   let named = -Infinity;
   for (const r of regions(meta)) {
-    const [x0, x1] = span(r.from, r.to);
+    const [y0, y1] = span(r.from, r.to);
     ctx.strokeStyle = pal.outline;
     ctx.lineWidth = 1.5;
     ctx.setLineDash(r.name === "leader" ? [4, 3] : []);
-    ctx.strokeRect(x0, bandTop, x1 - x0, bandBottom - bandTop);
+    ctx.strokeRect(bandLeft, y0, bandRight - bandLeft, y1 - y0);
     ctx.setLineDash([]);
-    const label = r.name === "leader" && g.collapsed ? "L" : r.label;
-    const half = ctx.measureText(label).width / 2;
-    const at = Math.max((x0 + x1) / 2, named + 3 + half);
-    if (at + half <= g.right) {
+    const at = Math.max((y0 + y1) / 2, named + lineH);
+    if (at <= g.bottom) {
       ctx.fillStyle = pal.text;
-      ctx.fillText(label, at, g.top - 5);
-      named = at + half;
+      ctx.fillText(r.label, g.left - 6, at);
+      named = at;
     }
   }
 
@@ -260,11 +272,12 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
   const f0 = Math.max(0, Math.ceil((g.sample0 - stft.window / 2) / stft.hop));
   const frames = stft.frames - f0;
   if (frames <= 0 || stft.bins === 0) return;
-  const img = new ImageData(frames, stft.bins);
+  // One image row per frame, one column per bin: time down, frequency across.
+  const img = new ImageData(stft.bins, frames);
   for (let f = 0; f < frames; f++) {
     for (let b = 0; b < stft.bins; b++) {
       const [r, gr, bl] = colourAt(pal.cmap, data.stftDb[(f0 + f) * stft.bins + b]);
-      const i = ((stft.bins - 1 - b) * frames + f) * 4;
+      const i = (f * stft.bins + b) * 4;
       img.data[i] = r;
       img.data[i + 1] = gr;
       img.data[i + 2] = bl;
@@ -272,14 +285,14 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
     }
   }
   const tile = document.createElement("canvas");
-  tile.width = frames;
-  tile.height = stft.bins;
+  tile.width = stft.bins;
+  tile.height = frames;
   tile.getContext("2d")?.putImageData(img, 0, 0);
   const centre = (f: number) => f * stft.hop + stft.window / 2;
-  const x0 = Math.max(xOf(g, centre(f0) - stft.hop / 2), g.x0);
-  const x1 = Math.min(xOf(g, centre(stft.frames - 1) + stft.hop / 2), g.right);
+  const y0 = Math.max(yOf(g, centre(f0) - stft.hop / 2), g.y0);
+  const y1 = Math.min(yOf(g, centre(stft.frames - 1) + stft.hop / 2), g.bottom);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(tile, x0, g.top, x1 - x0, g.bottom - g.top);
+  ctx.drawImage(tile, g.left, y0, g.right - g.left, y1 - y0);
 }
 
 function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, pal: Palette) {
@@ -287,37 +300,37 @@ function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, p
   ctx.fillStyle = pal.text;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(g.left, g.top);
-  ctx.lineTo(g.left, g.bottom);
+  ctx.moveTo(g.left, g.bottom);
   ctx.lineTo(g.right, g.bottom);
+  ctx.lineTo(g.right, g.top);
   ctx.stroke();
 
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  for (let hz = 0; hz <= g.fHigh; hz += 500) {
-    const y = yOf(g, hz);
-    ctx.beginPath();
-    ctx.moveTo(g.left - 4, y);
-    ctx.lineTo(g.left, y);
-    ctx.stroke();
-    ctx.fillText(`${(hz / 1000).toFixed(1)}k`, g.left - 6, y);
-  }
-
-  // Time from the start of the burst; ticks every 100 ms, or 500 ms on a long burst.
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  const t0 = g.sample0 / meta.fs;
-  const t1 = meta.samples / meta.fs;
-  const every = t1 - t0 > 2 ? 0.5 : t1 - t0 > 0.6 ? 0.2 : 0.1;
-  for (let t = Math.ceil(t0 / every) * every; t <= t1 + 1e-9; t += every) {
-    const x = xOf(g, t * meta.fs);
+  const step = g.fHigh > 4000 ? 1000 : 500;
+  for (let hz = 0; hz <= g.fHigh; hz += step) {
+    const x = xOf(g, hz);
     ctx.beginPath();
     ctx.moveTo(x, g.bottom);
     ctx.lineTo(x, g.bottom + 4);
     ctx.stroke();
-    ctx.fillText(`${t.toFixed(1)} s`, x, g.bottom + 6);
+    ctx.fillText(`${(hz / 1000).toFixed(1)} kHz`, x, g.bottom + 6);
   }
-  if (g.collapsed) ctx.fillText("leader", g.left + STUB_PX / 2, g.bottom + 6);
+
+  // Time from the start of the burst, down the right edge.
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  const t0 = g.sample0 / meta.fs;
+  const t1 = meta.samples / meta.fs;
+  const every = t1 - t0 > 2 ? 0.5 : t1 - t0 > 0.6 ? 0.2 : 0.1;
+  for (let t = Math.ceil(t0 / every) * every; t <= t1 + 1e-9; t += every) {
+    const y = yOf(g, t * meta.fs);
+    ctx.beginPath();
+    ctx.moveTo(g.right, y);
+    ctx.lineTo(g.right + 4, y);
+    ctx.stroke();
+    ctx.fillText(`${t.toFixed(1)} s`, g.right + 6, y);
+  }
 }
 
 /// Outlines the cell at (`symbol`, `carrier`) on the overlay `canvas`, clearing what was there.
@@ -329,7 +342,7 @@ export function drawHover(
   at: { symbol: number; carrier: number } | undefined,
 ) {
   const width = canvas.clientWidth || 800;
-  const height = canvas.clientHeight || 360;
+  const height = canvas.clientHeight || canvasHeight(meta, showLeader);
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
@@ -337,8 +350,8 @@ export function drawHover(
   if (!ctx || !at) return;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const g = geometry(meta, width, height, showLeader);
-  const [x0, x1] = symbolX(g, meta, at.symbol);
-  const [y0, y1] = carrierY(g, meta, at.carrier);
+  const [x0, x1] = carrierX(g, meta, at.carrier);
+  const [y0, y1] = symbolY(g, meta, at.symbol);
   ctx.strokeStyle = pal.outline;
   ctx.lineWidth = 2;
   ctx.strokeRect(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2);
