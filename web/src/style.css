@@ -29,6 +29,7 @@
   --tl-hatch-on-ack: #002b36;
   --tl-lane: #1c4b57;
   --tl-axis: #586e75;
+  --tl-busy: #b58900;
 
   --font: system-ui, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
@@ -417,6 +418,12 @@ input[type="checkbox"] {
   background: var(--tl-ack);
 }
 
+.legend .busy::before {
+  height: 4px;
+  vertical-align: middle;
+  background: var(--tl-busy);
+}
+
 .legend .failed::before,
 .legend .missed::before {
   background: repeating-linear-gradient(45deg, transparent 0 2px, var(--fail) 2px 3px);
@@ -454,6 +461,10 @@ input[type="checkbox"] {
 
 .timeline .lane {
   stroke: var(--tl-lane);
+}
+
+.timeline .busy {
+  fill: var(--tl-busy);
 }
 
 .timeline .axis {

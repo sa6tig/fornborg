@@ -10,12 +10,17 @@ const STEP_S = 0.01;
 /// The axis shows at least this much, and grows once the session is longer.
 const MIN_SPAN_S = 5;
 
-const LANE_Y = [16, 70];
+const LANE_Y = [16, 82];
 const LANE_H = 26;
+/// The busy strip sits this far above its lane.
+const BUSY_GAP = 2;
+const BUSY_H = 4;
 const LEFT = 24;
 const RIGHT = 10;
-const AXIS_Y = 122;
-const HEIGHT = 140;
+/// Below B's lane: room for its decode marks and notes.
+const AXIS_Y = LANE_Y[1] + LANE_H + 26;
+/// Room for the tick labels under the axis.
+export const HEIGHT = AXIS_Y + 18;
 
 /// The CSS class of a burst's bar; `style.css` colours it.
 const kind = (tx: Tx) => {
@@ -36,6 +41,42 @@ const decodeOf = (tx: Tx, rxs: Rx[]) => {
   );
 };
 
+type Span = [number, number];
+
+/// The time spans in which `station`'s busy detector reported the channel busy, from
+/// its `BUSY ON` / `BUSY OFF` host lines; a span still open ends at `now`. The parts
+/// under the station's own bursts are cut out: while it transmits, its receiver does
+/// not run and the reported state is only the last one before keying up.
+export function busySpans(events: JsEvent[], station: number, now: number): Span[] {
+  const busy: Span[] = [];
+  const own: Span[] = [];
+  let since: number | undefined;
+  for (const e of events) {
+    if (e.station !== station) continue;
+    if (e.kind === "tx") own.push([e.t, e.t + e.seconds]);
+    if (e.kind !== "host") continue;
+    if (e.text.endsWith(" BUSY ON")) since ??= e.t;
+    else if (e.text.endsWith(" BUSY OFF") && since !== undefined) {
+      busy.push([since, e.t]);
+      since = undefined;
+    }
+  }
+  if (since !== undefined && now > since) busy.push([since, now]);
+
+  // Both lists are in time order and neither overlaps itself, so one sweep cuts them.
+  const out: Span[] = [];
+  let j = 0;
+  for (let [a, b] of busy) {
+    while (j < own.length && own[j][1] <= a) j++;
+    for (let k = j; k < own.length && own[k][0] < b; k++) {
+      if (own[k][0] > a) out.push([a, own[k][0]]);
+      a = Math.max(a, own[k][1]);
+    }
+    if (b > a) out.push([a, b]);
+  }
+  return out;
+}
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 /// Draws the whole session so far into `svg`, scaled to fit its width.
@@ -55,6 +96,13 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
       `<text class="name" x="4" y="${LANE_Y[i] + 18}">${STATION_NAMES[i]}</text>`,
       `<line class="lane" x1="${LEFT}" x2="${width - RIGHT}" y1="${LANE_Y[i] + LANE_H / 2}" y2="${LANE_Y[i] + LANE_H / 2}"/>`,
     );
+    const busyY = LANE_Y[i] - BUSY_GAP - BUSY_H;
+    for (const [t0, t1] of busySpans(events, i, now)) {
+      parts.push(
+        `<rect class="busy" x="${x(t0)}" y="${busyY}" width="${Math.max(x(t1) - x(t0), 1)}" height="${BUSY_H}">` +
+          `<title>${STATION_NAMES[i]} hears the channel busy</title></rect>`,
+      );
+    }
   }
 
   for (const tx of txs) {
