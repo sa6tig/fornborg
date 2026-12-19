@@ -1,8 +1,9 @@
 //! Each scenario at its own defaults reaches the outcome it is meant to show.
 //!
 //! Marginal and the fading scenarios run close to the CNR at which the call fails,
-//! and their default seeds are ones that lose bursts. A vardeFM change can move either edge:
-//! then the scenario needs retuning, which is not a regression of the modem.
+//! and their default seeds are ones that lose bursts. A vardeFM change can move that
+//! edge for any of them: then the scenario needs retuning, which is not a regression
+//! of the modem.
 
 mod common;
 
@@ -120,11 +121,14 @@ fn fast_car_gets_through_on_every_seed() {
 
 #[test]
 fn fading_scenarios_describe_their_own_doppler() {
+    let mut checked = 0;
     for s in fornborg_core::scenarios() {
         let Some(fading) = s.defaults().fading else { continue };
         let doppler = format!("{} Hz Doppler", fading.doppler_hz);
         assert!(s.description().contains(&doppler), "no {doppler:?} in the description of {}", s.name());
+        checked += 1;
     }
+    assert_eq!(checked, 3, "fading scenarios checked");
 }
 
 #[test]

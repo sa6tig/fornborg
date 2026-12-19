@@ -206,6 +206,7 @@ impl JsSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fornborg_core::Scenario as _;
     use serde_json::Value;
 
     #[test]
@@ -311,7 +312,10 @@ mod tests {
             assert!(session.is_ok(), "{name}: {:?}", session.err());
         }
         let fast_car = list.iter().find(|s| s["name"] == "fast-car").unwrap();
-        assert_eq!(fast_car["defaults"]["fading"], fornborg_core::FastCar::FADING.to_string());
+        assert_eq!(
+            fast_car["defaults"]["fading"],
+            fornborg_core::Faded::fast_car().defaults().fading.unwrap().to_string()
+        );
     }
 
     #[test]
