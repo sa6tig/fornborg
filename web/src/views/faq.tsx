@@ -86,9 +86,10 @@ const ENTRIES: Entry[] = [
       <p>
         Two known symbols follow the leader. Preamble A fills only every other subcarrier, so its body
         repeats itself twice. The Schmidl-Cox detector finds the start of a burst by looking for that
-        repetition in the audio; the matched-filter detector looks for the known shape of both
-        preambles instead. Preamble B fills every subcarrier with known values. It pins down the timing and gives
-        the receiver its first measurement of the channel, which it needs to read the header.
+        repetition in the audio, then confirms it against preamble B; the matched-filter detector looks
+        for the known shape of both preambles instead. Preamble B fills every subcarrier with known
+        values. It pins down the timing and gives the receiver its first measurement of the channel,
+        which it needs to read the header.
       </p>
     ),
   },
@@ -99,12 +100,12 @@ const ENTRIES: Entry[] = [
         <p>
           A codeword is the unit of error correction. The payload is cut into pieces, each piece gets a
           CRC-32, and an LDPC code adds check bits until every codeword is 2400 bits long. How many of
-          those bits are data depends on the speed level's code rate: half at rate 1/2, five sixths at
-          rate 5/6.
+          those bits are data and CRC depends on the speed level's code rate: half at rate 1/2, five
+          sixths at rate 5/6. A faster level packs a codeword into fewer symbols.
         </p>
         <p>
-          The receiver decodes each codeword on its own and checks its CRC, so one burst can deliver
-          some codewords and lose others. The header says how many codewords the burst carries.
+          The receiver decodes each codeword and checks its CRC, so one burst can deliver some
+          codewords and lose others. The header says how many codewords the burst carries.
         </p>
       </>
     ),

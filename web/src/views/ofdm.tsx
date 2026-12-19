@@ -328,7 +328,7 @@ function Explainer() {
         <p>
           A burst opens with a leader of filler symbols that covers the radio's key-up, collapsed here by
           default. Preamble A fills only every other subcarrier, so its body repeats itself twice; the
-          receiver finds a burst by that repetition. Preamble B fills every subcarrier with known values,
+          Schmidl-Cox detector finds a burst by that repetition. Preamble B fills every subcarrier with known values,
           which fixes the timing and gives the receiver its first measurement of the channel.
         </p>
       </section>
