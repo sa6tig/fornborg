@@ -2,8 +2,7 @@
 //!
 //! The stepping follows `vardefm-tnc/src/simpair.rs` (sim-pair) for a plain pair,
 //! without its TCP ports, thread, pacing and recording. Seeds are derived as sim-pair
-//! derives them. [`max_doppler_hz`] is a stopgap copy of the fading Doppler limit that
-//! vardeFM asserts (notepid/vardeFM#126).
+//! derives them.
 
 use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};
@@ -38,8 +37,7 @@ pub struct PairConfig {
     /// Carrier-to-noise ratio in dB; None = noiseless. With fading, the mean CNR.
     pub cnr_db: Option<f32>,
     /// Flat fading of the carrier, the same on both directions; None = a static channel.
-    /// Each burst fades independently of the others. vardeFM panics on a Doppler at or
-    /// above [`max_doppler_hz`].
+    /// Each burst fades independently of the others.
     pub fading: Option<Fading>,
     pub seed: u64,
     /// How both receivers find bursts.
@@ -52,24 +50,25 @@ impl Default for PairConfig {
     }
 }
 
-/// The fading Doppler of `mode` must stay below this, Hz: half the channel's sample rate,
-/// where `vardefm_sim::Fading::gains` asserts. None for an unknown mode. A stopgap until
-/// vardeFM refuses such a Doppler with an error (notepid/vardeFM#126).
-pub fn max_doppler_hz(mode: &str) -> Option<f32> {
-    FmChannelConfig::by_name(mode).map(|c| c.fs / 2.0)
+/// A `PairConfig` the pair cannot run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfigError {
+    /// `PairConfig::mode` names no vardeFM mode.
+    UnknownMode(String),
+    /// The channel the config gives refuses `FmChannelConfig::check`; its message.
+    Channel(String),
 }
 
-/// `PairConfig::mode` names no vardeFM mode.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UnknownMode(pub String);
-
-impl std::fmt::Display for UnknownMode {
+impl std::fmt::Display for ConfigError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "unknown mode {:?}: must be narrow or wide", self.0)
+        match self {
+            Self::UnknownMode(mode) => write!(f, "unknown mode {mode:?}: must be narrow or wide"),
+            Self::Channel(msg) => f.write_str(msg),
+        }
     }
 }
 
-impl std::error::Error for UnknownMode {}
+impl std::error::Error for ConfigError {}
 
 /// Radio key-up delay, seconds (sim-pair's default). The receiving squelch stays
 /// closed this long after a carrier starts.
@@ -131,11 +130,22 @@ pub struct Pair {
 }
 
 impl Pair {
-    /// Builds the modem, which takes a while: it constructs the LDPC codes.
-    pub fn new(cfg: &PairConfig) -> Result<Self, UnknownMode> {
-        let unknown = || UnknownMode(cfg.mode.clone());
+    /// Builds the modem, which takes a while: it constructs the LDPC codes. The config is
+    /// checked first, since `transmit` panics on a channel that `FmChannelConfig::check`
+    /// refuses.
+    pub fn new(cfg: &PairConfig) -> Result<Self, ConfigError> {
+        let unknown = || ConfigError::UnknownMode(cfg.mode.clone());
         let params = OfdmParams::by_name(&cfg.mode).ok_or_else(unknown)?;
         let channel = FmChannelConfig::by_name(&cfg.mode).ok_or_else(unknown)?;
+        let channel = FmChannelConfig {
+            cnr_db: cfg.cnr_db,
+            fading: cfg.fading,
+            clock_offset_ppm: 0.0,
+            keyup_delay_s: KEYUP_S,
+            lead_silence_s: 0.0,
+            ..channel
+        };
+        channel.check().map_err(ConfigError::Channel)?;
         let modem = Arc::new(Modem::new(params, TXDELAY_S).with_detector(cfg.detector));
         let link = LinkConfig::default();
         let seed = (cfg.seed as u32).wrapping_mul(2);
@@ -144,14 +154,7 @@ impl Pair {
                 Station::new("A", modem.clone(), link.clone(), seed.wrapping_add(1)),
                 Station::new("B", modem, link, seed.wrapping_add(2)),
             ],
-            channel: FmChannelConfig {
-                cnr_db: cfg.cnr_db,
-                fading: cfg.fading,
-                clock_offset_ppm: 0.0,
-                keyup_delay_s: KEYUP_S,
-                lead_silence_s: 0.0,
-                ..channel
-            },
+            channel,
             incoming: [Vec::new(), Vec::new()],
             tx_end: [None; 2],
             t: 0,
