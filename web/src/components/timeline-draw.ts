@@ -13,7 +13,7 @@ const ROUNDING_S = 1e-6;
 /// The axis shows at least this much, so the first bursts do not fill the whole width.
 const MIN_SPAN_S = 4;
 /// Past the minimum the axis keeps this much room right of `now`, so it rescales
-/// continuously and a quiet stretch still shows movement instead of a stalled playhead.
+/// continuously and a quiet stretch still shows the axis moving instead of a frozen one.
 const HEADROOM_S = 1;
 
 const LANE_Y = [16, 82];
