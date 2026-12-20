@@ -576,6 +576,25 @@ describe("worker", () => {
   const request = (mode = "narrow", ncw = 2): BurstRequest => ({ mode, level: 3, ncw });
   const bursts = () => posted.flatMap((m) => (m.kind === "burst" ? [m] : []));
 
+  it("transfers a buffer that two of a burst's arrays share once", async () => {
+    const shared = new ArrayBuffer(10);
+    const data = vi
+      .spyOn(FakeBurst.prototype, "data_bits")
+      .mockReturnValue(new Uint8Array(shared, 0, 5));
+    const scramble = vi
+      .spyOn(FakeBurst.prototype, "scramble_bits")
+      .mockReturnValue(new Uint8Array(shared, 5, 5));
+    try {
+      await send({ kind: "burst", id: 1, request: request() });
+      expect(bursts()).toHaveLength(1);
+      expect(transfers[0].filter((t) => t === shared)).toHaveLength(1);
+      expect(transfers[0]).toHaveLength(8);
+    } finally {
+      data.mockRestore();
+      scramble.mockRestore();
+    }
+  });
+
   it("answers a burst request under its id, with its arrays transferred", async () => {
     await send({ kind: "burst", id: 1, request: request() });
 

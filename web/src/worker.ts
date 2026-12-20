@@ -88,9 +88,11 @@ const burst = (id: number, r: BurstRequest) => {
       buildMs: built ? t1 - t0 : 0,
       ms: performance.now() - t1,
     };
-    // Each array is a copy out of wasm memory with its own buffer.
-    const buffers = Object.values(data).flatMap((v) => (ArrayBuffer.isView(v) ? [v.buffer] : []));
-    post({ id, kind: "burst", burst: data }, buffers);
+    // A buffer listed twice makes postMessage throw, so arrays that share one list it once.
+    const buffers = new Set(
+      Object.values(data).flatMap((v) => (ArrayBuffer.isView(v) ? [v.buffer] : [])),
+    );
+    post({ id, kind: "burst", burst: data }, [...buffers]);
   } finally {
     b.free();
   }
