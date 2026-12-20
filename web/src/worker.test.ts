@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BurstRequest, FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
+import type {
+  BurstRequest,
+  FromWorker,
+  JsEvent,
+  ScenarioInfo,
+  SessionConfig,
+  ToWorker,
+} from "./messages";
 
 /// Frames per 10 ms step at 48 kHz.
 const STEP = 480;
@@ -36,7 +43,9 @@ class FakeSession {
     const k = this.scenario === null ? n >>> 0 : Math.min(n >>> 0, wasm.steps - this.steps);
     this.steps += k;
     if (this.audioCalls.at(-1)) this.untaken += k;
-    return "[]";
+    const events = wasm.events;
+    wasm.events = [];
+    return JSON.stringify(events);
   }
   set_audio(on: boolean) {
     // As the real one: only a change drops what was not taken.
@@ -133,6 +142,8 @@ const wasm = vi.hoisted(() => ({
   steps: 0,
   stepThrows: false,
   listThrows: false,
+  /// What the next `step` call returns.
+  events: [] as JsEvent[],
   sessions: [] as FakeSession[],
   anatomies: [] as FakeAnatomy[],
   bursts: [] as FakeBurst[],
@@ -156,6 +167,16 @@ const SCENARIOS: ScenarioInfo[] = [
     name: "fast-car",
     description: "Fades.",
     defaults: { mode: "narrow", seed: 1, cnrDb: 10, fading: "rayleigh:10", detector: "sc" },
+    // A chain A - D - B, listed along the chain.
+    stations: {
+      names: ["A", "B", "D"],
+      hears: [
+        [false, false, true],
+        [false, false, true],
+        [true, true, false],
+      ],
+      order: [0, 2, 1],
+    },
   },
 ];
 
@@ -216,6 +237,7 @@ beforeEach(async () => {
   wasm.steps = 300;
   wasm.stepThrows = false;
   wasm.listThrows = false;
+  wasm.events = [];
   wasm.sessions = [];
   wasm.anatomies = [];
   wasm.bursts = [];
@@ -252,6 +274,25 @@ describe("worker", () => {
   it("builds the session with the fading it names", async () => {
     await send({ kind: "open", id: 1, config: { ...config(0), fading: "rayleigh:10" } });
     expect(wasm.sessions[0].fading).toBe("rayleigh:10");
+  });
+
+  it("passes a repeat burst on as the wasm reports it", async () => {
+    const repeat: JsEvent = {
+      kind: "tx",
+      t: 1,
+      station: 2,
+      burst: "Data",
+      level: 0,
+      ncw: 1,
+      seconds: 0.5,
+      repeat: true,
+      text: "    1.00 s D tx    Data       level 0 cw  1 air 0.50 s repeat",
+    };
+    wasm.events = [repeat];
+    await send({ kind: "open", id: 1, config: config(0) });
+    await vi.waitFor(() =>
+      expect(posted.flatMap((m) => (m.kind === "events" ? m.events : []))).toEqual([repeat]),
+    );
   });
 
   it("lists the scenarios under the id of the request", async () => {

@@ -3,20 +3,21 @@
 #![forbid(unsafe_code)]
 
 use fornborg_core::{
-    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Part, Role, Session, State, CHANNELS, LEVELS,
+    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Part, Role, Session, State, Topology,
+    CHANNELS, LEVELS,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
 /// An [`Event`] as the page reads it. Mirrored by `JsEvent` in `web/src/messages.ts`.
 /// `text` is the event's log line. A `Data` is a [`HostOut::Data`]: `bytes` reached the
-/// host of `station`.
+/// host of `station`. `repeat`: a digipeater repeats another station's burst.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum JsEvent {
     Host { t: f64, station: usize, text: String },
     Data { t: f64, station: usize, bytes: usize, text: String },
-    Tx { t: f64, station: usize, burst: String, level: u8, ncw: u8, seconds: f32, text: String },
+    Tx { t: f64, station: usize, burst: String, level: u8, ncw: u8, seconds: f32, repeat: bool, text: String },
     Rx { t: f64, station: usize, burst: String, ncw: u8, ok: usize, snr_db: f32, text: String },
 }
 
@@ -24,12 +25,15 @@ impl From<&Event> for JsEvent {
     fn from(e: &Event) -> Self {
         let text = e.to_string();
         match *e {
-            Event::Host { t, station, out: HostOut::Data(ref d) } => JsEvent::Data { t, station, bytes: d.len(), text },
-            Event::Host { t, station, .. } => JsEvent::Host { t, station, text },
-            Event::Tx { t, station, header: h, seconds } => {
-                JsEvent::Tx { t, station, burst: format!("{:?}", h.kind), level: h.level, ncw: h.ncw, seconds, text }
+            Event::Host { t, station, out: HostOut::Data(ref d), .. } => {
+                JsEvent::Data { t, station, bytes: d.len(), text }
             }
-            Event::Rx { t, station, header: h, codewords_ok, snr_db } => {
+            Event::Host { t, station, .. } => JsEvent::Host { t, station, text },
+            Event::Tx { t, station, header: h, seconds, repeat, .. } => {
+                let burst = format!("{:?}", h.kind);
+                JsEvent::Tx { t, station, burst, level: h.level, ncw: h.ncw, seconds, repeat, text }
+            }
+            Event::Rx { t, station, header: h, codewords_ok, snr_db, .. } => {
                 JsEvent::Rx { t, station, burst: format!("{:?}", h.kind), ncw: h.ncw, ok: codewords_ok, snr_db, text }
             }
         }
@@ -50,12 +54,28 @@ struct JsDefaults {
     detector: &'static str,
 }
 
+/// A [`Topology`] as the page reads it. Mirrored by `Stations` in `web/src/messages.ts`.
+#[derive(Serialize)]
+struct JsStations {
+    names: Vec<String>,
+    hears: Vec<Vec<bool>>,
+    order: Vec<usize>,
+}
+
+impl From<&Topology> for JsStations {
+    fn from(t: &Topology) -> Self {
+        Self { names: t.names.clone(), hears: t.hears.clone(), order: t.order.clone() }
+    }
+}
+
 /// A scenario as the page lists it. Mirrored by `ScenarioInfo` in `web/src/messages.ts`.
+/// `stations`: the stations its sessions run at its defaults.
 #[derive(Serialize)]
 struct JsScenario {
     name: &'static str,
     description: &'static str,
     defaults: JsDefaults,
+    stations: JsStations,
 }
 
 /// Every scenario the `scenario` argument of `new Session` accepts, with its
@@ -79,6 +99,7 @@ fn list() -> Result<String, String> {
             Ok(JsScenario {
                 name: s.name(),
                 description: s.description(),
+                stations: JsStations::from(&d.topology()),
                 defaults: JsDefaults {
                     mode: d.mode,
                     seed,
@@ -128,11 +149,11 @@ fn build(
     Session::new(&cfg, scenario).map_err(|e| e.to_string())
 }
 
-/// Station index of `station` as the page numbers it: 0 is A, 1 is B.
-fn station_index(station: f64) -> Result<usize, String> {
-    match whole::<u32>("station", station) {
-        Ok(s @ (0 | 1)) => Ok(s as usize),
-        _ => Err(format!("no station {station}: must be 0 (A) or 1 (B)")),
+/// Station index of `station` as the page numbers it, among `count` stations: 0 is A, 1 is B.
+fn station_index(station: f64, count: usize) -> Result<usize, String> {
+    match whole::<usize>("station", station) {
+        Ok(s) if s < count => Ok(s),
+        _ => Err(format!("no station {station}: must be a whole number below {count}")),
     }
 }
 
@@ -162,16 +183,16 @@ impl JsSession {
             .map_err(|e| JsError::new(&e))
     }
 
-    /// A command line from the host of `station` (0 is A, 1 is B).
+    /// A command line from the host of `station`, an index into the scenario's `stations.names`.
     pub fn host_line(&mut self, station: f64, line: &str) -> Result<(), JsError> {
-        let i = station_index(station).map_err(|e| JsError::new(&e))?;
+        let i = station_index(station, self.0.topology().names.len()).map_err(|e| JsError::new(&e))?;
         self.0.host_line(i, line);
         Ok(())
     }
 
-    /// Data from the host of `station` (0 is A, 1 is B).
+    /// Data from the host of `station`, an index into the scenario's `stations.names`.
     pub fn host_data(&mut self, station: f64, data: &[u8]) -> Result<(), JsError> {
-        let i = station_index(station).map_err(|e| JsError::new(&e))?;
+        let i = station_index(station, self.0.topology().names.len()).map_err(|e| JsError::new(&e))?;
         self.0.host_data(i, data);
         Ok(())
     }
@@ -217,7 +238,8 @@ impl JsSession {
 
     /// The monitor audio of the steps since the last call, at 48 kHz, as a
     /// `Float32Array` of frames of `audio_channels()` samples: left is what A
-    /// transmits, right what B transmits. Its first frame is at `now()` before those
+    /// transmits, right what B transmits, and what any other station transmits is
+    /// on both, at half its level on each. Its first frame is at `now()` before those
     /// steps ran.
     pub fn take_audio(&mut self) -> Vec<f32> {
         self.0.take_audio()
@@ -520,6 +542,8 @@ mod tests {
             assert!(r["t"].as_f64().unwrap() >= tx_end - early_s);
         }
         assert!(events.iter().all(|e| e["text"].as_str().is_some_and(|s| !s.is_empty())));
+        // The pair has no digipeater.
+        assert!(tx.iter().all(|t| t["repeat"] == false), "{tx:?}");
         // web/src/goodput.ts starts the data phase at the first codeword burst named "Data".
         assert!(tx.iter().any(|t| t["burst"] == "Data" && t["ncw"].as_u64().unwrap() > 0), "{tx:?}");
         let delivered: u64 =
@@ -720,10 +744,40 @@ mod tests {
     }
 
     #[test]
-    fn only_stations_0_and_1_exist() {
-        assert_eq!(station_index(0.0), Ok(0));
-        assert_eq!(station_index(1.0), Ok(1));
-        assert!(station_index(2.0).is_err());
+    fn only_stations_below_the_count_exist() {
+        assert_eq!(station_index(0.0, 2), Ok(0));
+        assert_eq!(station_index(1.0, 2), Ok(1));
+        assert!(station_index(2.0, 2).is_err());
+        assert_eq!(station_index(2.0, 3), Ok(2));
+        assert!(station_index(3.0, 3).is_err());
+    }
+
+    #[test]
+    fn stations_reach_the_page_with_names_hears_and_order() {
+        let chain = Topology {
+            names: vec!["A".into(), "B".into(), "D".into()],
+            hears: vec![vec![false, false, true], vec![false, false, true], vec![true, true, false]],
+            order: vec![0, 2, 1],
+        };
+        let json = serde_json::to_value(JsStations::from(&chain)).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "names": ["A", "B", "D"],
+                "hears": [[false, false, true], [false, false, true], [true, true, false]],
+                "order": [0, 2, 1],
+            })
+        );
+    }
+
+    #[test]
+    fn every_listed_scenario_lists_a_and_b_in_that_order() {
+        let list: Vec<Value> = serde_json::from_str(&list().unwrap()).unwrap();
+        for s in &list {
+            assert_eq!(s["stations"]["names"], serde_json::json!(["A", "B"]), "{s}");
+            assert_eq!(s["stations"]["order"], serde_json::json!([0, 1]), "{s}");
+            assert_eq!(s["stations"]["hears"], serde_json::json!([[false, true], [true, false]]), "{s}");
+        }
     }
 
     /// Numbers that wasm-bindgen would truncate or wrap into a valid `u32`.
@@ -757,10 +811,10 @@ mod tests {
     fn a_station_that_is_not_a_whole_number_is_refused() {
         // host_line and host_data both take their station through station_index.
         for x in NOT_U32.into_iter().chain([0.5, 2.0]) {
-            let e = station_index(x).unwrap_err();
-            assert_eq!(e, format!("no station {x}: must be 0 (A) or 1 (B)"));
+            let e = station_index(x, 2).unwrap_err();
+            assert_eq!(e, format!("no station {x}: must be a whole number below 2"));
         }
-        assert_eq!(station_index(1.0), Ok(1));
+        assert_eq!(station_index(1.0, 2), Ok(1));
     }
 
     #[test]

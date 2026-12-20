@@ -1,4 +1,4 @@
-//! vardeFM's simulated two-station pair, and one burst laid open, free of I/O, for the browser.
+//! vardeFM's simulated stations, and one burst laid open, free of I/O, for the browser.
 
 #![forbid(unsafe_code)]
 
@@ -12,7 +12,7 @@ mod session;
 pub use anatomy::{Anatomy, AnatomyError, BurstAnatomy, Layout, Part, Role, Stft};
 pub use bits::{Coded, Place};
 pub use clean::Clean;
-pub use pair::{ConfigError, Event, Pair, PairConfig, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
+pub use pair::{ConfigError, Event, Pair, PairConfig, Topology, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
 pub use rustfft::num_complex::Complex32;
 pub use scenarios::{Bulk, Faded, Marginal, NoAnswer};
 pub use session::{Scenario, Session, State};
