@@ -6,7 +6,8 @@
 Features:
 
 - Net simulator: vardeFM stations play out scenarios over a simulated FM channel, directly or
-  through a digipeater
+  through a digipeater. The timeline marks a burst lost when the station it is for did not decode
+  it.
 - OFDM explorer: interactive demo of how vardeFM constructs its bursts
 
 <!-- prettier-ignore -->

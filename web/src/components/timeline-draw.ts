@@ -68,28 +68,36 @@ export function assign(txs: Tx[], rxs: Rx[], stations: Stations): Map<Tx, Rx[]> 
   return out;
 }
 
-/// How `tx` fared at the stations that hear its sender, as far as is known at `now`.
-/// `rxs`: the Rxs that `assign` gave `tx`. In the result, `rxs` is the first matching
-/// Rx of each of those stations that has one, in station order. `missedAt`: the stations that hear the sender but had no Rx by the end of the
-/// decode window. `lost`: whether no station that hears the sender decoded every
-/// codeword, once each has reported or the window has passed: "missed" if none
-/// reported it at all, "failed" if some decoded its header but none all its codewords.
-export type Outcome = { rxs: Rx[]; missedAt: number[]; lost?: "missed" | "failed" };
+/// How `tx` fared, as far as is known at `now`. `rxs`: the Rxs that `assign` gave
+/// `tx`. In the result, `rxs` is the first matching Rx of each station that hears the
+/// sender and has one, in station order.
+///
+/// A burst is judged only at its addressee, the station it is for. `lost`: the
+/// addressee decoded not every codeword, once it has reported or the window has passed:
+/// "missed" if it reported nothing, "failed" if it decoded the header but not all
+/// codewords. `missedAt`: the addressee, if it missed the burst. Other stations that
+/// hear the sender are bystanders: their decodes show, their misses do not, and
+/// neither changes the verdict. `judged` is false when the burst has no addressee
+/// that hears its sender; then it is never lost and nobody missed it.
+export type Outcome = {
+  rxs: Rx[];
+  missedAt: number[];
+  judged: boolean;
+  lost?: "missed" | "failed";
+};
 
 export function outcome(tx: Tx, rxs: Rx[], stations: Stations, now: number): Outcome {
   const hearers = stations.hears.flatMap((row, to) => (row[tx.station] ? [to] : []));
-  const found: Rx[] = [];
-  const missedAt: number[] = [];
-  const over = now > tx.t + tx.seconds + DECODE_WINDOW_S;
-  for (const to of hearers) {
-    const r = rxs.find((r) => r.station === to && matches(tx, r));
-    if (r) found.push(r);
-    else if (over) missedAt.push(to);
-  }
-  const decoded = found.some((r) => r.ok === r.ncw);
-  const settled = over || found.length === hearers.length;
-  if (decoded || !settled) return { rxs: found, missedAt };
-  return { rxs: found, missedAt, lost: found.length === 0 ? "missed" : "failed" };
+  const found = hearers.flatMap((to) => rxs.find((r) => r.station === to && matches(tx, r)) ?? []);
+  const to = tx.addressee;
+  if (to === null || !hearers.includes(to)) return { rxs: found, missedAt: [], judged: false };
+  const r = found.find((r) => r.station === to);
+  if (r)
+    return r.ok === r.ncw
+      ? { rxs: found, missedAt: [], judged: true }
+      : { rxs: found, missedAt: [], judged: true, lost: "failed" };
+  if (now <= tx.t + tx.seconds + DECODE_WINDOW_S) return { rxs: found, missedAt: [], judged: true };
+  return { rxs: found, missedAt: [to], judged: true, lost: "missed" };
 }
 
 type Span = [number, number];
@@ -167,16 +175,20 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
 
   for (const tx of txs) {
     const end = tx.t + tx.seconds;
-    // Two ways to lose a burst: no Rx at all means the receivers missed it or its
-    // header failed; only Rxs with ok < ncw mean the header decoded and codewords failed.
-    const { rxs: decodes, missedAt, lost } = outcome(tx, rxs.get(tx) ?? [], stations, now);
+    // Two ways to lose a burst: no Rx at its addressee means it missed the burst or its
+    // header failed; an Rx with ok < ncw means the header decoded and codewords failed.
+    const { rxs: decodes, missedAt, judged, lost } = outcome(tx, rxs.get(tx) ?? [], stations, now);
     const missed = lost === "missed";
     const [x0, x1] = [x(tx.t), x(Math.min(end, now))];
     const ty = y(tx.station);
-    const title = esc(tx.text) + (missed ? "\nmissed: not detected or header failed" : "");
+    const to = tx.addressee === null ? "unknown" : esc(stations.names[tx.addressee] ?? "unknown");
+    const title =
+      esc(tx.text) +
+      `\nfor: ${to}${judged ? "" : ", not judged"}` +
+      (missed ? "\nmissed: not detected or header failed" : "");
     const box = `x="${x0}" y="${ty}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}"`;
-    const repeat = tx.repeat ? " repeat" : "";
-    parts.push(`<rect class="${kind(tx)}${repeat}" ${box}><title>${title}</title></rect>`);
+    const cls = `${kind(tx)}${tx.repeat ? " repeat" : ""}${judged ? "" : " unjudged"}`;
+    parts.push(`<rect class="${cls}" ${box}><title>${title}</title></rect>`);
     // A lost burst is hatched as well as outlined, so it does not rely on colour.
     if (lost) {
       const cls = `lost${missed ? " missed" : ""}${kind(tx) === "ack" ? " on-ack" : ""}`;
@@ -190,15 +202,19 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
     for (const rx of decodes) {
       const rxX = x(rx.t);
       const ry = y(rx.station);
-      const failed = rx.ok < rx.ncw ? " failed" : "";
+      // A bystander's decode is drawn faded: it does not decide whether the burst arrived.
+      const cls =
+        (rx.ok < rx.ncw ? " failed" : "") +
+        (judged && rx.station !== tx.addressee ? " overheard" : "");
       // Math.round, not toFixed: toFixed(0) prints -0.3 as "-0".
       const note = `${rx.ok}/${rx.ncw} ${Math.round(rx.snr_db)} dB`;
       // Near the right edge the note goes left of the mark, so it is not cut off.
       const right = rxX + 60 > width;
       const at = right ? `x="${rxX - 6}" text-anchor="end"` : `x="${rxX + 6}"`;
+      const by = cls.includes("overheard") ? "\noverheard: the burst is not for this station" : "";
       parts.push(
-        `<path class="mark${failed}" d="M${rxX} ${ry + LANE_H + 2} l-4 7 h8 z"><title>${esc(rx.text)}</title></path>`,
-        `<text class="note${failed}" ${at} y="${ry + LANE_H + 10}">${note}</text>`,
+        `<path class="mark${cls}" d="M${rxX} ${ry + LANE_H + 2} l-4 7 h8 z"><title>${esc(rx.text)}${by}</title></path>`,
+        `<text class="note${cls}" ${at} y="${ry + LANE_H + 10}">${note}</text>`,
       );
     }
     for (const at of missedAt) {

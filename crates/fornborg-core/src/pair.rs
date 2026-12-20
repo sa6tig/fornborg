@@ -6,7 +6,16 @@
 //! sender, as a [`Topology`] says. Each station's seed follows from its index; for
 //! the pair and the chain A - D - B that gives the seeds sim-pair gives them. Every
 //! station that hears a transmission gets the same channel noise.
+//!
+//! Each transmission also names the station it is for, its addressee, so the page can
+//! tell a burst lost at the station that needed it from one only a bystander missed.
+//! vardeFM does not expose a burst's next hop, so the addressee is a stopgap inferred
+//! here from the sender's link peer and the [`Topology`] ([`Topology::addressee`] and
+//! `Pair::repeat_addressee`). It can be wrong where those do not settle it: a direct
+//! session in a mesh that also has a digipeater, or a path through more than one
+//! digipeater.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use vardefm_engine::host::valid_call;
 use vardefm_engine::{HostOut, Station, TxStart};
@@ -32,6 +41,13 @@ pub const A: usize = 0;
 pub const B: usize = 1;
 /// The digipeater of [`Topology::chain`].
 pub const D: usize = 2;
+/// The third station of [`Topology::mesh`].
+#[cfg(test)]
+const C: usize = 2;
+/// A's call sign, which the scenarios set with MYCALL.
+pub const CALL_A: &str = "LA1AAA";
+/// B's call sign, which the scenarios set with MYCALL.
+pub const CALL_B: &str = "LA2BBB";
 
 /// Share of a centre station's audio on each monitor channel. Half, not the
 /// equal-power 1/sqrt(2): the page's mono plays the sum of both channels, where a
@@ -64,6 +80,9 @@ pub struct Topology {
     /// By index, the call sign a station repeats bursts for as a digipeater; None for a
     /// station that is no digipeater.
     pub digi: Vec<Option<String>>,
+    /// By index, each station's own call sign, the one its scenario sets with MYCALL.
+    /// `Pair` reads it only to map a link peer's call to a station.
+    pub calls: Vec<String>,
 }
 
 impl Topology {
@@ -74,6 +93,7 @@ impl Topology {
             hears: vec![vec![false, true], vec![true, false]],
             order: vec![A, B],
             digi: vec![None, None],
+            calls: vec![CALL_A.into(), CALL_B.into()],
         }
     }
 
@@ -85,6 +105,43 @@ impl Topology {
             hears: vec![vec![false, false, true], vec![false, false, true], vec![true, true, false]],
             order: vec![A, D, B],
             digi: vec![None, None, Some(call.into())],
+            calls: vec![CALL_A.into(), CALL_B.into(), call.into()],
+        }
+    }
+
+    /// A, B and C in a full mesh, each hearing both others, with C's call sign `call`.
+    #[cfg(test)]
+    fn mesh(call: &str) -> Self {
+        Self {
+            names: vec!["A".into(), "B".into(), "C".into()],
+            hears: vec![vec![false, true, true], vec![true, false, true], vec![true, true, false]],
+            order: vec![A, B, C],
+            digi: vec![None; 3],
+            calls: vec![CALL_A.into(), CALL_B.into(), call.into()],
+        }
+    }
+
+    /// The station whose call sign is `call`, ignoring case.
+    pub fn station_of(&self, call: &str) -> Option<usize> {
+        self.calls.iter().position(|c| c.eq_ignore_ascii_case(call))
+    }
+
+    /// The station a burst from `sender` is for, when the sender's link peer is `peer`:
+    /// the peer if it hears the sender, else the one digipeater that hears the sender.
+    /// None if there is no peer, the peer is no station here, or neither the peer nor
+    /// exactly one digipeater hears the sender. Not for a digipeater's repeat.
+    ///
+    /// A stopgap: vardeFM does not expose a burst's next hop, so this infers it. It is
+    /// wrong for a routed session whose peer also hears the sender directly.
+    pub fn addressee(&self, sender: usize, peer: Option<&str>) -> Option<usize> {
+        let peer = self.station_of(peer?)?;
+        if peer != sender && self.hears[peer][sender] {
+            return Some(peer);
+        }
+        let mut digis = (0..self.names.len()).filter(|&d| self.digi[d].is_some() && self.hears[d][sender]);
+        match (digis.next(), digis.next()) {
+            (Some(d), None) => Some(d),
+            _ => None,
         }
     }
 
@@ -92,7 +149,8 @@ impl Topology {
     /// so (`pan` places them by index), an empty or repeated name, is
     /// not square, has a station hear itself or one that no station hears, orders
     /// the stations other than once each, or does not say for each station whether it
-    /// is a digipeater, and for which valid call sign.
+    /// is a digipeater, and for which valid call sign, or does not give each station a
+    /// valid call sign of its own.
     fn check(&self) -> Result<(), String> {
         let n = self.names.len();
         if n < 2 {
@@ -124,6 +182,13 @@ impl Topology {
         let bad_call = |i: &usize| self.digi[*i].as_deref().is_some_and(|c| !valid_call(c));
         if let Some(i) = (0..n).find(bad_call) {
             return Err(format!("digipeater {i}: {:?} is no valid call sign", self.digi[i]));
+        }
+        if self.calls.len() != n {
+            return Err(format!("calls has {} entries, not {n}", self.calls.len()));
+        }
+        let bad_own = |i: &usize| !valid_call(&self.calls[*i]) || self.station_of(&self.calls[*i]) != Some(*i);
+        if let Some(i) = (0..n).find(bad_own) {
+            return Err(format!("station {i} has an invalid or repeated call sign {:?}", self.calls[i]));
         }
         Ok(())
     }
@@ -198,7 +263,9 @@ pub enum Event {
     /// A station's host got a line or data.
     Host { t: f64, station: usize, name: Arc<str>, out: HostOut },
     /// A station keyed up. `repeat`: a digipeater repeats another station's burst.
-    Tx { t: f64, station: usize, name: Arc<str>, header: Header, seconds: f32, repeat: bool },
+    /// `addressee`: the station the burst is for, inferred as the module doc says; None
+    /// where that finds none.
+    Tx { t: f64, station: usize, name: Arc<str>, header: Header, seconds: f32, repeat: bool, addressee: Option<usize> },
     /// A station's receiver found a burst.
     Rx { t: f64, station: usize, name: Arc<str>, header: Header, codewords_ok: usize, snr_db: f32 },
 }
@@ -232,6 +299,20 @@ impl std::fmt::Display for Event {
     }
 }
 
+/// A transmission, as `Pair` remembers it to address repeats.
+struct Sent {
+    station: usize,
+    header: Header,
+    /// The end station the burst's session is going to: the sender's link peer, or
+    /// for a repeat, that of the burst it repeats.
+    far_end: Option<usize>,
+}
+
+/// How many transmissions, and decodes per station, `Pair` remembers. A repeat goes
+/// out within a second of the burst it repeats, a few bursts later at most.
+const SENT_KEPT: usize = 32;
+const HEARD_KEPT: usize = 16;
+
 pub struct Pair {
     /// By index, as `topology` names them.
     stations: Vec<Station>,
@@ -247,6 +328,11 @@ pub struct Pair {
     on_air: Vec<(u64, usize, Arc<[f32]>)>,
     /// Sample index at which each station's transmission ends.
     tx_end: Vec<Option<u64>>,
+    /// The last `SENT_KEPT` transmissions, oldest first.
+    sent: VecDeque<Sent>,
+    /// By station, the last `HEARD_KEPT` bursts it decoded whose sender is known, oldest
+    /// first, with the far end of the sender's burst.
+    heard: Vec<VecDeque<(Header, Option<usize>)>>,
     /// Current sample index.
     t: u64,
     tx_count: u64,
@@ -298,6 +384,8 @@ impl Pair {
             incoming: vec![Vec::new(); n],
             on_air: Vec::new(),
             tx_end: vec![None; n],
+            sent: VecDeque::new(),
+            heard: vec![VecDeque::new(); n],
             t: 0,
             tx_count: 0,
             seed: cfg.seed,
@@ -366,10 +454,23 @@ impl Pair {
 
         for i in 0..n {
             if self.tx_end[i].is_none() {
+                // The peer before polling: sending a link's last burst can end its session.
+                let peer = self.stations[i].link_view().peer;
                 if let Some(tx) = self.stations[i].poll_tx(now) {
                     let name = self.names[i].clone();
                     let (header, seconds, repeat) = (tx.header, tx.seconds, tx.repeat);
-                    events.push(Event::Tx { t: now, station: i, name, header, seconds, repeat });
+                    let (addressee, far_end) = if repeat {
+                        let far_end = self.repeat_addressee(i, &header);
+                        (far_end, far_end)
+                    } else {
+                        let peer = peer.as_deref();
+                        (self.topology.addressee(i, peer), peer.and_then(|p| self.topology.station_of(p)))
+                    };
+                    events.push(Event::Tx { t: now, station: i, name, header, seconds, repeat, addressee });
+                    if self.sent.len() == SENT_KEPT {
+                        self.sent.pop_front();
+                    }
+                    self.sent.push_back(Sent { station: i, header, far_end });
                     self.start_tx(i, tx);
                 }
             }
@@ -407,6 +508,7 @@ impl Pair {
             }
             self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
             for burst in self.stations[i].rx_audio(now, &chunk) {
+                self.note_heard(i, burst.header);
                 let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
                 let (name, header, snr_db) = (self.names[i].clone(), burst.header, burst.snr_db);
                 events.push(Event::Rx { t: now, station: i, name, header, codewords_ok, snr_db });
@@ -421,6 +523,38 @@ impl Pair {
 
         self.t = b;
         events
+    }
+
+    /// Station `i` decoded `header`: if `i` is a digipeater, remembers it with the far
+    /// end of its sender's burst, the last one sent with that exact header by a station
+    /// `i` hears.
+    fn note_heard(&mut self, i: usize, header: Header) {
+        if self.topology.digi[i].is_none() {
+            return;
+        }
+        let hears = &self.topology.hears[i];
+        let Some(sent) = self.sent.iter().rev().find(|s| s.header == header && hears[s.station]) else { return };
+        let heard = &mut self.heard[i];
+        if heard.len() == HEARD_KEPT {
+            heard.pop_front();
+        }
+        heard.push_back((header, sent.far_end));
+    }
+
+    /// The station a repeat with `header` from digipeater `d` is for: the session's end
+    /// station that did not send the original, found from the last burst `d` decoded with
+    /// the same kind, session, burst id and direction. Both ends can send a burst of the
+    /// same kind and id; only the direction tells them apart, since a repeat changes
+    /// nothing but the header's route field. A stopgap, as the module doc says; it
+    /// assumes one digipeater on the path.
+    fn repeat_addressee(&self, d: usize, header: &Header) -> Option<usize> {
+        let same = |h: &Header| {
+            h.kind == header.kind
+                && h.session == header.session
+                && h.burst_id == header.burst_id
+                && h.up() == header.up()
+        };
+        self.heard[d].iter().rev().find(|(h, _)| same(h)).and_then(|(_, far_end)| *far_end)
     }
 
     fn start_tx(&mut self, i: usize, tx: TxStart) {
@@ -509,6 +643,12 @@ mod tests {
         unheard.hears[B][D] = false;
         let mut short_digi = chain();
         short_digi.digi.pop();
+        let mut short_calls = chain();
+        short_calls.calls.pop();
+        let mut same_call = chain();
+        same_call.calls[D] = "la1aaa".into();
+        let mut bad_own_call = chain();
+        bad_own_call.calls[B] = "LA2 BBB".into();
         let mut empty_call = chain();
         empty_call.digi[D] = Some(String::new());
         let mut bad_call = chain();
@@ -523,6 +663,9 @@ mod tests {
             (deaf_to_self, "station 2 hears itself"),
             (twice, "order [0, 2, 2]"),
             (short_digi, "digi has 2 entries, not 3"),
+            (short_calls, "calls has 2 entries, not 3"),
+            (same_call, "station 2 has an invalid or repeated call sign \"la1aaa\""),
+            (bad_own_call, "station 1 has an invalid or repeated call sign \"LA2 BBB\""),
             (empty_call, "digipeater 2: Some(\"\") is no valid call sign"),
             (bad_call, "digipeater 2: Some(\"LA3 DDD\") is no valid call sign"),
         ] {
@@ -585,7 +728,8 @@ mod tests {
     fn a_repeat_says_so_in_its_log_line() {
         let tx = |repeat| {
             let header = Header { ncw: 2, level: 1, ..Header::default() };
-            Event::Tx { t: 1.0, station: D, name: "D".into(), header, seconds: 0.5, repeat }.to_string()
+            Event::Tx { t: 1.0, station: D, name: "D".into(), header, seconds: 0.5, repeat, addressee: None }
+                .to_string()
         };
         assert!(tx(true).ends_with(" air 0.50 s repeat"), "{}", tx(true));
         assert!(tx(false).ends_with(" air 0.50 s"), "{}", tx(false));
@@ -614,6 +758,108 @@ mod tests {
             |f: &[[f32; CHANNELS]]| (f.iter().map(|f| f64::from(f[0]).powi(2)).sum::<f64>() / f.len() as f64).sqrt();
         let ratio = rms(&d) / rms(&a);
         assert!((ratio / f64::from(CENTRE) - 1.0).abs() < 0.02, "D's level is {ratio} of A's");
+    }
+
+    /// Each Tx in `events`: (station, repeat, whether it goes towards the caller, addressee).
+    fn addressed(events: &[Event]) -> Vec<(usize, bool, bool, Option<usize>)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Tx { station, repeat, header, addressee, .. } => {
+                    Some((*station, *repeat, header.up(), *addressee))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_burst_in_a_pair_is_for_the_peer() {
+        let pair = Topology::pair();
+        assert_eq!(pair.addressee(A, Some(CALL_B)), Some(B));
+        assert_eq!(pair.addressee(B, Some("la1aaa")), Some(A));
+    }
+
+    #[test]
+    fn a_burst_in_a_mesh_is_for_the_peer_and_never_the_bystander() {
+        let mesh = Topology::mesh("LA4CCC");
+        assert_eq!(mesh.addressee(A, Some(CALL_B)), Some(B));
+        assert_eq!(mesh.addressee(B, Some(CALL_A)), Some(A));
+        assert_eq!(mesh.addressee(C, Some(CALL_A)), Some(A));
+    }
+
+    #[test]
+    fn a_burst_to_a_peer_out_of_range_is_for_the_digipeater_in_between() {
+        let chain = Topology::chain("LA3DDD");
+        assert_eq!(chain.addressee(A, Some(CALL_B)), Some(D));
+        assert_eq!(chain.addressee(B, Some(CALL_A)), Some(D));
+    }
+
+    #[test]
+    fn a_burst_has_no_addressee_without_a_peer_the_topology_can_reach() {
+        let digi = Topology::chain("LA3DDD");
+        assert_eq!(digi.addressee(A, None), None);
+        assert_eq!(digi.addressee(A, Some("LA9ZZZ")), None);
+        // D is no digipeater here, so nothing carries A's burst to B.
+        assert_eq!(chain().addressee(A, Some(CALL_B)), None);
+        // Two digipeaters that both hear A: which one is meant is not known.
+        let mut two = Topology::mesh("LA4CCC");
+        two.hears[A][B] = false;
+        two.hears[B][A] = false;
+        two.digi = vec![None, Some(CALL_B.into()), Some("LA4CCC".into())];
+        assert_eq!(two.addressee(A, Some("LA9ZZZ")), None);
+        assert_eq!(two.addressee(A, Some("LA4CCC")), Some(C));
+    }
+
+    #[test]
+    fn a_direct_call_in_a_mesh_addresses_each_burst_to_the_other_end() {
+        let mut pair = with(Topology::mesh("LA4CCC")).unwrap();
+        pair.host_line(A, "MYCALL LA1AAA");
+        pair.host_line(B, "MYCALL LA2BBB");
+        pair.host_line(C, "MYCALL LA4CCC");
+        pair.host_line(B, "LISTEN ON");
+        pair.host_line(A, "CONNECT LA1AAA LA2BBB");
+        let (events, _) = run(&mut pair, 6.0);
+        let txs = addressed(&events);
+        assert!(txs.iter().any(|t| t.0 == B), "{events:#?}");
+        for (station, _, _, to) in txs {
+            assert_eq!(to, Some(if station == A { B } else { A }), "{events:#?}");
+        }
+    }
+
+    #[test]
+    fn a_routed_call_addresses_bursts_to_the_digipeater_and_its_repeats_to_the_far_end() {
+        let mut pair = with(Topology::chain("LA3DDD")).unwrap();
+        pair.host_line(A, "MYCALL LA1AAA");
+        pair.host_line(B, "MYCALL LA2BBB");
+        pair.host_line(B, "LISTEN ON");
+        pair.host_line(A, "CONNECT LA1AAA LA2BBB VIA LA3DDD");
+        let (events, _) = run(&mut pair, 8.0);
+        let txs = addressed(&events);
+        // B answered through D, and D repeated both ways.
+        assert!(txs.iter().any(|t| t.0 == B), "{events:#?}");
+        assert!(txs.iter().any(|t| t.0 == D && t.2), "{events:#?}");
+        for (station, repeat, up, to) in txs {
+            let want = match station {
+                A | B => D,
+                _ if up => A,
+                _ => B,
+            };
+            assert_eq!(repeat, station == D, "{events:#?}");
+            assert_eq!(to, Some(want), "{events:#?}");
+        }
+    }
+
+    #[test]
+    fn a_repeat_is_for_the_end_its_own_direction_leads_to() {
+        // D decoded a burst from each end with the same kind, session and id; the one
+        // from B came last.
+        let mut pair = with(Topology::chain("LA3DDD")).unwrap();
+        let down = Header { kind: vardefm_modem::Kind::Data, session: 5, burst_id: 3, ..Header::default() };
+        let up = Header { flags: vardefm_modem::FLAG_UP, ..down };
+        pair.heard[D].extend([(down, Some(B)), (up, Some(A))]);
+        assert_eq!(pair.repeat_addressee(D, &down), Some(B));
+        assert_eq!(pair.repeat_addressee(D, &up), Some(A));
     }
 
     #[test]

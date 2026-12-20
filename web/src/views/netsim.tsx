@@ -408,8 +408,13 @@ export function NetSim() {
           <span class="data">data</span>
           <span class="ack">ack</span>
           <span class="busy">channel busy</span>
-          <span class="failed">header decoded, codewords failed</span>
-          <span class="missed">missed (not detected, or its header failed)</span>
+          <span class="failed">header decoded, codewords failed at the station it is for</span>
+          <span class="missed">
+            missed by the station it is for (not detected, or its header failed)
+          </span>
+          {events.value.some((e) => e.kind === "tx" && e.addressee === null) && (
+            <span class="unjudged">not known whom it is for, so not judged</span>
+          )}
           {drawn?.digi.some((call) => call !== null) && (
             <span class="repeat">repeated by a digipeater</span>
           )}

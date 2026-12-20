@@ -57,7 +57,8 @@ export const sendsAudio = (speed: number, sound: boolean) => sound && (speed ===
 
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 /// `station` indexes `Stations.names`. `data`: `bytes` of payload reached the host of
-/// `station`. `repeat`: a digipeater repeats another station's burst.
+/// `station`. `repeat`: a digipeater repeats another station's burst. `addressee`: the
+/// station a burst is for, which the core infers; null where it found none.
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
   | { kind: "data"; t: number; station: number; bytes: number; text: string }
@@ -70,6 +71,7 @@ export type JsEvent =
       ncw: number;
       seconds: number;
       repeat: boolean;
+      addressee: number | null;
       text: string;
     }
   | {

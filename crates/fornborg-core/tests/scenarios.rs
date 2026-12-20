@@ -236,3 +236,37 @@ fn carried_by_d_alone(session: &Session, log: &[Event]) {
         assert!(from_d, "{e} is no burst of D's: {log:#?}");
     }
 }
+
+/// Every burst of `log` has the addressee that its route gives it: the other end on a
+/// direct call; on a routed one D for the ends' bursts, and for D's repeats the end
+/// the burst travels towards. The one exception is a DiscAck that answers a resent
+/// Disc after the session ended: its sender has no peer left, so it has no addressee.
+fn addressed_along_the_route(log: &[Event], routed: bool) {
+    for e in log {
+        let Event::Tx { station, header, addressee, .. } = e else { continue };
+        if header.kind == Kind::DiscAck && addressee.is_none() {
+            continue;
+        }
+        let want = match *station {
+            A | B if routed => D,
+            A => B,
+            B => A,
+            _ if header.up() => A,
+            _ => B,
+        };
+        assert_eq!(*addressee, Some(want), "{e}: {log:#?}");
+    }
+}
+
+#[test]
+fn every_burst_of_a_direct_call_is_for_the_other_end() {
+    let (_, log) = run("marginal", None);
+    assert!(bursts_missed(&log) > 0, "{log:#?}");
+    addressed_along_the_route(&log, false);
+}
+
+#[test]
+fn every_burst_of_a_routed_call_is_for_its_next_hop_with_resends() {
+    let (_, log) = run_routed(1);
+    addressed_along_the_route(&log, true);
+}

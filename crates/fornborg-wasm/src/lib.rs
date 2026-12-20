@@ -12,13 +12,41 @@ use wasm_bindgen::prelude::*;
 /// An [`Event`] as the page reads it. Mirrored by `JsEvent` in `web/src/messages.ts`.
 /// `text` is the event's log line. A `Data` is a [`HostOut::Data`]: `bytes` reached the
 /// host of `station`. `repeat`: a digipeater repeats another station's burst.
+/// `addressee`: the station a burst is for, null where the core found none.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum JsEvent {
-    Host { t: f64, station: usize, text: String },
-    Data { t: f64, station: usize, bytes: usize, text: String },
-    Tx { t: f64, station: usize, burst: String, level: u8, ncw: u8, seconds: f32, repeat: bool, text: String },
-    Rx { t: f64, station: usize, burst: String, ncw: u8, ok: usize, snr_db: f32, text: String },
+    Host {
+        t: f64,
+        station: usize,
+        text: String,
+    },
+    Data {
+        t: f64,
+        station: usize,
+        bytes: usize,
+        text: String,
+    },
+    Tx {
+        t: f64,
+        station: usize,
+        burst: String,
+        level: u8,
+        ncw: u8,
+        seconds: f32,
+        repeat: bool,
+        addressee: Option<usize>,
+        text: String,
+    },
+    Rx {
+        t: f64,
+        station: usize,
+        burst: String,
+        ncw: u8,
+        ok: usize,
+        snr_db: f32,
+        text: String,
+    },
 }
 
 impl From<&Event> for JsEvent {
@@ -29,9 +57,9 @@ impl From<&Event> for JsEvent {
                 JsEvent::Data { t, station, bytes: d.len(), text }
             }
             Event::Host { t, station, .. } => JsEvent::Host { t, station, text },
-            Event::Tx { t, station, header: h, seconds, repeat, .. } => {
+            Event::Tx { t, station, header: h, seconds, repeat, addressee, .. } => {
                 let burst = format!("{:?}", h.kind);
-                JsEvent::Tx { t, station, burst, level: h.level, ncw: h.ncw, seconds, repeat, text }
+                JsEvent::Tx { t, station, burst, level: h.level, ncw: h.ncw, seconds, repeat, addressee, text }
             }
             Event::Rx { t, station, header: h, codewords_ok, snr_db, .. } => {
                 JsEvent::Rx { t, station, burst: format!("{:?}", h.kind), ncw: h.ncw, ok: codewords_ok, snr_db, text }
@@ -540,6 +568,7 @@ mod tests {
             assert_eq!(t["burst"], r["burst"]);
             assert_eq!(t["ncw"], r["ncw"]);
             assert_ne!(t["station"], r["station"]);
+            assert_eq!(t["addressee"], r["station"]);
             assert_eq!(r["ok"], r["ncw"]);
             let tx_end = t["t"].as_f64().unwrap() + t["seconds"].as_f64().unwrap();
             assert!(r["t"].as_f64().unwrap() >= tx_end - early_s);
@@ -763,6 +792,7 @@ mod tests {
             hears: vec![vec![false, true, false], vec![false, false, true], vec![true, false, false]],
             order: vec![0, 2, 1],
             digi: vec![None, None, Some("LA3DDD".into())],
+            calls: vec!["LA1AAA".into(), "LA2BBB".into(), "LA3DDD".into()],
         };
         let json = serde_json::to_value(JsStations::from(&chain)).unwrap();
         assert_eq!(
@@ -780,11 +810,22 @@ mod tests {
     fn a_repeat_reaches_the_page_as_one() {
         let tx = |repeat| {
             let header = vardefm_modem::Header::default();
-            let e = Event::Tx { t: 1.0, station: 2, name: "D".into(), header, seconds: 0.5, repeat };
+            let e = Event::Tx { t: 1.0, station: 2, name: "D".into(), header, seconds: 0.5, repeat, addressee: None };
             serde_json::to_value(JsEvent::from(&e)).unwrap()
         };
         assert_eq!(tx(true)["repeat"], true);
         assert_eq!(tx(false)["repeat"], false);
+    }
+
+    #[test]
+    fn a_burst_s_addressee_reaches_the_page_as_an_index_or_null() {
+        let tx = |addressee| {
+            let header = vardefm_modem::Header::default();
+            let e = Event::Tx { t: 1.0, station: 0, name: "A".into(), header, seconds: 0.5, repeat: false, addressee };
+            serde_json::to_value(JsEvent::from(&e)).unwrap()
+        };
+        assert_eq!(tx(Some(1))["addressee"], 1);
+        assert_eq!(tx(None)["addressee"], Value::Null);
     }
 
     #[test]

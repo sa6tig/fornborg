@@ -1,7 +1,7 @@
 //! The clean scenario: A calls B, sends a fixed text and disconnects. The other
 //! scenarios run the same call under other conditions, or with another text.
 
-use crate::pair::{Event, Pair, PairConfig, A, B};
+use crate::pair::{Event, Pair, PairConfig, A, B, CALL_A, CALL_B};
 use crate::session::{Scenario, State};
 use vardefm_engine::HostOut;
 
@@ -62,14 +62,14 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
     }
 
     pub(crate) fn call(&mut self, pair: &mut Pair) {
-        pair.host_line(A, "MYCALL LA1AAA");
-        pair.host_line(B, "MYCALL LA2BBB");
+        pair.host_line(A, &format!("MYCALL {CALL_A}"));
+        pair.host_line(B, &format!("MYCALL {CALL_B}"));
         if self.b_listens {
             pair.host_line(B, "LISTEN ON");
         }
         match self.via {
-            Some(digi) => pair.host_line(A, &format!("CONNECT LA1AAA LA2BBB VIA {digi}")),
-            None => pair.host_line(A, "CONNECT LA1AAA LA2BBB"),
+            Some(digi) => pair.host_line(A, &format!("CONNECT {CALL_A} {CALL_B} VIA {digi}")),
+            None => pair.host_line(A, &format!("CONNECT {CALL_A} {CALL_B}")),
         }
     }
 
