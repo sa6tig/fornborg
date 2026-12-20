@@ -82,7 +82,9 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
                     pair.host_line(A, "DISCONNECT");
                 }
                 HostOut::Line(l) if *station == B && l.starts_with("CONNECTED ") => self.b_connected = true,
-                HostOut::Line(l) if l == "DISCONNECTED" && *station <= B => self.disconnected[*station] = true,
+                HostOut::Line(l) if l == "DISCONNECTED" && matches!(*station, A | B) => {
+                    self.disconnected[*station] = true
+                }
                 HostOut::Data(d) if *station == B => self.received.extend_from_slice(d),
                 _ => {}
             }

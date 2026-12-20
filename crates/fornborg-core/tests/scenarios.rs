@@ -10,7 +10,7 @@ mod common;
 use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, D};
 use vardefm_modem::{Kind, LEVELS};
 
-/// The seeds on which Marginal and the fading scenarios must still get through at their CNR.
+/// The seeds on which Marginal, the fading scenarios and Digipeater must still get through at their CNR.
 const SEEDS: std::ops::RangeInclusive<u64> = 1..=40;
 
 fn named(name: &str) -> Box<dyn Scenario> {
@@ -171,7 +171,21 @@ fn no_answer_fails_soon_after_a_gives_up() {
 
 #[test]
 fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
-    let (session, log) = run("digipeater", None);
+    for mode in ["narrow", "wide"] {
+        let cfg = PairConfig { mode: mode.into(), ..named("digipeater").defaults() };
+        let (session, log) = common::run(&cfg, named("digipeater"));
+        carried_by_d_alone(&session, &log);
+    }
+}
+
+#[test]
+fn digipeater_gets_through_on_every_seed() {
+    assert_eq!(failed_seeds("digipeater"), Vec::<u64>::new());
+}
+
+/// The run reached Done, D repeated and sent nothing of its own, and A and B decoded
+/// only D's bursts.
+fn carried_by_d_alone(session: &Session, log: &[Event]) {
     assert_eq!(session.state(), State::Done, "ended at {:.2} s: {log:#?}", session.now());
     assert!(log.iter().any(|e| matches!(e, Event::Tx { station: D, repeat: true, .. })), "{log:#?}");
     // D keys up for no burst of its own.
@@ -179,7 +193,7 @@ fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
     // Every burst A or B decodes is one D keyed up. An rx is stamped at the start of
     // the step that found it, up to a step and half a cyclic prefix before the burst
     // ends: 0.1 s covers that in both modes.
-    for e in &log {
+    for e in log {
         let Event::Rx { t, station: A | B, header, .. } = e else { continue };
         let from_d = log.iter().any(|s| {
             matches!(s, Event::Tx { t: start, station: D, header: h, seconds, .. }

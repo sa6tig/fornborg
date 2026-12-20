@@ -213,8 +213,7 @@ pub struct Digipeated(Clean);
 impl Digipeated {
     /// D's call sign, which A names after `VIA`.
     pub const CALL: &str = "LA3DDD";
-    // Clean's channel: the scenario shows the routing, not losses. The call got
-    // through on seeds 1 to 40 at 20, 10 and 8 dB.
+    // Clean's channel: the scenario shows the routing, not losses.
     pub const CNR_DB: f32 = 20.0;
     pub const SEED: u64 = 1;
 }

@@ -8,6 +8,7 @@
 //! gets the same channel noise.
 
 use std::sync::Arc;
+use vardefm_engine::host::valid_call;
 use vardefm_engine::{HostOut, Station, TxStart};
 use vardefm_link::LinkConfig;
 use vardefm_modem::{Detector, Header, Modem, OfdmParams};
@@ -91,7 +92,7 @@ impl Topology {
     /// so (`pan` places them by index), an empty or repeated name, is
     /// not square, has a station hear itself or one that no station hears, orders
     /// the stations other than once each, or does not say for each station whether it
-    /// is a digipeater, and for which call.
+    /// is a digipeater, and for which valid call sign.
     fn check(&self) -> Result<(), String> {
         let n = self.names.len();
         if n < 2 {
@@ -120,8 +121,9 @@ impl Topology {
         if self.digi.len() != n {
             return Err(format!("digi has {} entries, not {n}", self.digi.len()));
         }
-        if let Some(i) = (0..n).find(|&i| self.digi[i].as_deref() == Some("")) {
-            return Err(format!("digipeater {i} has an empty call"));
+        let bad_call = |i: &usize| self.digi[*i].as_deref().is_some_and(|c| !valid_call(c));
+        if let Some(i) = (0..n).find(bad_call) {
+            return Err(format!("digipeater {i}: {:?} is no valid call sign", self.digi[i]));
         }
         Ok(())
     }
@@ -501,6 +503,8 @@ mod tests {
         short_digi.digi.pop();
         let mut empty_call = chain();
         empty_call.digi[D] = Some(String::new());
+        let mut bad_call = chain();
+        bad_call.digi[D] = Some("LA3 DDD".into());
         for (t, why) in [
             (alone, "1 stations"),
             (swapped, "stations 0 and 1 must be A and B, not [\"B\", \"A\"]"),
@@ -511,7 +515,8 @@ mod tests {
             (deaf_to_self, "station 2 hears itself"),
             (twice, "order [0, 2, 2]"),
             (short_digi, "digi has 2 entries, not 3"),
-            (empty_call, "digipeater 2 has an empty call"),
+            (empty_call, "digipeater 2: Some(\"\") is no valid call sign"),
+            (bad_call, "digipeater 2: Some(\"LA3 DDD\") is no valid call sign"),
         ] {
             let e = refused(t).map(|e| e.to_string()).unwrap_or_default();
             assert!(e.contains(why), "{why}: {e}");
