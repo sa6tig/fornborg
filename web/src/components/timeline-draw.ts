@@ -7,6 +7,10 @@ type Rx = Extract<JsEvent, { kind: "rx" }>;
 const DECODE_WINDOW_S = 0.5;
 /// Rx `t` is the start of the step the decode finished in, so it can be one step early.
 const STEP_S = 0.01;
+/// The Rx can fall exactly one step before the end. `seconds` is an f32 printed as its
+/// shortest decimal, which can parse a little above its value, so without this slack
+/// the sum `t + seconds - STEP_S` lands just past the Rx.
+const ROUNDING_S = 1e-6;
 /// The axis shows at least this much, and grows once the session is longer.
 const MIN_SPAN_S = 5;
 
@@ -34,13 +38,13 @@ const label = (tx: Tx) => {
 };
 
 /// The Rx of `tx` at the other station, if there is one.
-const decodeOf = (tx: Tx, rxs: Rx[]) => {
+export const decodeOf = (tx: Tx, rxs: Rx[]) => {
   const end = tx.t + tx.seconds;
   return rxs.find(
     (r) =>
       r.station !== tx.station &&
       r.burst === tx.burst &&
-      r.t >= end - STEP_S &&
+      r.t >= end - STEP_S - ROUNDING_S &&
       r.t <= end + DECODE_WINDOW_S,
   );
 };
