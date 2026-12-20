@@ -7,9 +7,8 @@ type Rx = Extract<JsEvent, { kind: "rx" }>;
 const DECODE_WINDOW_S = 0.5;
 /// Rx `t` is the start of the step the decode finished in, so it can be one step early.
 const STEP_S = 0.01;
-/// The Rx can fall exactly one step before the end. `seconds` is an f32 printed as its
-/// shortest decimal, which can parse a little above its value, so without this slack
-/// the sum `t + seconds - STEP_S` lands just past the Rx.
+/// The Rx can fall exactly one step before the end, and the float sum
+/// `t + seconds - STEP_S` can round to just above it.
 const ROUNDING_S = 1e-6;
 /// The axis shows at least this much, and grows once the session is longer.
 const MIN_SPAN_S = 5;
