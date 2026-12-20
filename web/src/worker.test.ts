@@ -193,10 +193,6 @@ class FakeProbe {
     };
     return JSON.stringify(step);
   }
-  heard(level: number, cnrDb: number, seed: number): Float32Array {
-    if (level > 6) throw new Error(`no level ${level}: must be 0 to 6`);
-    return new Float32Array([level, cnrDb, seed]);
-  }
 }
 
 const wasm = vi.hoisted(() => ({
@@ -970,29 +966,5 @@ describe("worker", () => {
     await started;
 
     expect(posted).toEqual([]);
-  });
-
-  it("answers a hear request under its id with the samples transferred, while a knee search runs", async () => {
-    tickingClock();
-    wasm.probeTrials = Infinity;
-    await send({ kind: "knee", id: 1, request: kneeRequest() });
-    await send({ kind: "hear", id: 2, request: probeRequest("narrow", 3) });
-    const i = posted.findIndex((m) => m.kind === "hear");
-    const reply = posted[i];
-
-    expect(reply.id).toBe(2);
-    const samples = reply.kind === "hear" ? reply.samples : undefined;
-    expect(Array.from(samples ?? [])).toEqual([3, 6.25, 3]);
-    expect(transfers[i]).toEqual([samples?.buffer]);
-    expect(wasm.probes.length).toBe(1);
-    await vi.waitFor(() => expect(kneeSteps(1).length).toBeGreaterThan(i + 2));
-  });
-
-  it("reports a hear request the wasm refuses under its id", async () => {
-    await send({ kind: "hear", id: 1, request: probeRequest("narrow", 9) });
-
-    expect(posted).toEqual([
-      { id: 1, kind: "error", message: "Error: no level 9: must be 0 to 6" },
-    ]);
   });
 });

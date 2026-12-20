@@ -318,13 +318,6 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         newestProbe = Math.max(newestProbe, m.id);
         await knee(m.id, m.request);
         break;
-      case "hear": {
-        await load();
-        const r = m.request;
-        const samples = probeFor(r.mode).heard(r.level, r.cnrDb, r.seed);
-        post({ id: m.id, kind: "hear", samples }, [samples.buffer]);
-        break;
-      }
       case "stop":
         stoppedUpTo = Math.max(stoppedUpTo, m.id);
         if (probing === m.id) probing = undefined;

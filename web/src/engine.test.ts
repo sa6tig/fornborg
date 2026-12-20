@@ -471,24 +471,4 @@ describe("engine", () => {
       ["probe", c],
     ]);
   });
-
-  it("resolves a hear request with its samples, a knee search running meanwhile", async () => {
-    const seen: FromWorker[] = [];
-    const id = engine.findKnee(kneeRequest, (m) => seen.push(m));
-    const heard = engine.hear(probeRequest);
-    expect(workers[0].sent.at(-1)).toEqual({ kind: "hear", id: id + 1, request: probeRequest });
-    const samples = new Float32Array([0.5, -0.5]);
-    workers[0].reply({ id: id + 1, kind: "hear", samples });
-    workers[0].reply({ id, kind: "knee", step: kneeStep(8) });
-
-    expect(await heard).toBe(samples);
-    expect(seen).toEqual([{ id, kind: "knee", step: kneeStep(8) }]);
-  });
-
-  it("rejects a hear request on an error reply", async () => {
-    const heard = engine.hear(probeRequest);
-    workers[0].reply({ id: 1, kind: "error", message: "Error: no level 9" });
-
-    await expect(heard).rejects.toThrow("no level 9");
-  });
 });

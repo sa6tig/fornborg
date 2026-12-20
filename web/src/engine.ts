@@ -20,7 +20,7 @@ let probing: { id: number; handler: Handler } | undefined;
 let list: Promise<ScenarioInfo[]> | undefined;
 
 /// The requests that get a reply of their own kind.
-type Request = Extract<ToWorker, { kind: "scenarios" | "levels" | "burst" | "hear" }>;
+type Request = Extract<ToWorker, { kind: "scenarios" | "levels" | "burst" }>;
 type Reply<K> = Extract<FromWorker, { kind: K }>;
 
 /// Requests waiting for their reply, by id.
@@ -169,12 +169,6 @@ function startRun(m: Extract<ToWorker, { kind: "probe" | "knee" }>, handler: Han
   get().postMessage(m satisfies ToWorker);
   replaced?.handler({ id: replaced.id, kind: "error", message: "replaced by a newer run" });
   return m.id;
-}
-
-/// The audio the receiver of the first trial of the run `request` names hears: one channel at
-/// 48 kHz, full scale 1. A run or session in the worker goes on meanwhile.
-export function hear(request: ProbeRequest): Promise<Float32Array> {
-  return ask({ kind: "hear", id: nextId++, request }).then((m) => m.samples);
 }
 
 /// Stops run or knee search `id` if it is still the running one.

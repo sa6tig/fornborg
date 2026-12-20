@@ -1,7 +1,5 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { Clip, stereo } from "../audio/clip";
-import { FS, Player } from "../audio/player";
 import { baseline, levelCurves } from "../baseline";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
 import * as waterfall from "../components/waterfall-draw";
@@ -39,9 +37,6 @@ type Search = {
   end: KneeEnd | null;
 };
 
-/// Real milliseconds between the batches of a clip handed to the player.
-const CLIP_TICK_MS = 50;
-
 /// The recorded decoder-only point of `level` in `mode`, dB; undefined where none is recorded.
 const recordedDb = (mode: string, level: number) =>
   levelCurves(mode).find((c) => c.level === level)?.cnr_db;
@@ -51,8 +46,7 @@ const recordedDb = (mode: string, level: number) =>
 export function Sensitivity() {
   const mode = useSignal("narrow");
   const level = useSignal(2);
-  /// The CNR of a manual run and of the burst to hear: the level's recorded point, then the knee
-  /// once one is found.
+  /// The CNR of a manual run: the level's recorded point, then the knee once one is found.
   const cnrDb = useSignal(recordedDb("narrow", 2) ?? 6);
   const seed = useSignal(1);
   const advanced = useSignal(false);
@@ -66,13 +60,8 @@ export function Sensitivity() {
   const search = useSignal<Search | undefined>(undefined);
   const stopped = useSignal(false);
   const error = useSignal<string | undefined>(undefined);
-  /// Whether a clip is being fetched or played, and why the last one failed.
-  const hearing = useSignal(false);
-  const hearError = useSignal<string | undefined>(undefined);
   const run = useRef<number | undefined>(undefined);
   const live = useRef(true);
-  const player = useRef<Player | undefined>(undefined);
-  const clipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const svg = useRef<SVGSVGElement>(null);
   const chart = useRef<SVGSVGElement>(null);
 
@@ -88,8 +77,6 @@ export function Sensitivity() {
     return () => {
       live.current = false;
       if (run.current !== undefined) engine.stopProbe(run.current);
-      clearTimeout(clipTimer.current);
-      player.current?.close();
     };
   }, []);
 
@@ -211,80 +198,6 @@ export function Sensitivity() {
     ended();
   };
 
-  /// Makes the player if there is none: in a click handler, so the browser lets it play.
-  const startPlayer = (): Player | undefined => {
-    if (player.current) return player.current;
-    const fail = (err: unknown) => {
-      hearError.value = err instanceof Error ? err.message : String(err);
-      hearing.value = false;
-      clearTimeout(clipTimer.current);
-      player.current?.close();
-      player.current = undefined;
-    };
-    try {
-      const p = new Player();
-      p.onError = (err) => {
-        if (player.current === p) fail(err);
-      };
-      p.ready.catch((err: unknown) => {
-        if (player.current === p) fail(err);
-      });
-      player.current = p;
-      return p;
-    } catch (err) {
-      fail(err);
-      return undefined;
-    }
-  };
-
-  /// Plays the first trial's burst at the picked level, CNR and seed, as its receiver hears it.
-  const hear = () => {
-    const p = startPlayer();
-    if (!p) return;
-    // The pacing clock starts only once the worklet is loaded and the context runs: batches
-    // queued before then would reach the player together and cost the burst its start.
-    const ready = Promise.all([p.ready, p.resume()]);
-    hearing.value = true;
-    hearError.value = undefined;
-    const request = { mode: mode.value, level: level.value, cnrDb: cnrDb.value, seed: seed.value };
-    engine.hear(request).then(
-      (mono) =>
-        ready.then(
-          () => {
-            if (live.current && player.current === p) play(p, mono);
-          },
-          // A player that fails to load reports through `onError`.
-          () => {},
-        ),
-      (err: unknown) => {
-        if (!live.current) return;
-        hearError.value = err instanceof Error ? err.message : String(err);
-        hearing.value = false;
-      },
-    );
-  };
-
-  const play = (p: Player, mono: Float32Array) => {
-    p.flush();
-    const clip = new Clip(stereo(mono), FS);
-    const t0 = performance.now();
-    const tick = () => {
-      const elapsed = (performance.now() - t0) / 1000;
-      const batch = clip.next(elapsed);
-      if (batch) p.play(batch);
-      if (!clip.done) {
-        clipTimer.current = setTimeout(tick, CLIP_TICK_MS);
-        return;
-      }
-      p.drain();
-      clipTimer.current = setTimeout(
-        () => (hearing.value = false),
-        Math.max(0, clip.seconds - elapsed) * 1000,
-      );
-    };
-    tick();
-  };
-
   const names = levels.value ?? [];
   const running = busy.value !== undefined;
   const around = recordedDb(mode.value, level.value);
@@ -319,8 +232,7 @@ export function Sensitivity() {
         data and noise, through the FM channel into a fresh receiver. Finding the burst, decoding
         its header and every decoding pass all count: a trial succeeds only if the receiver returns
         the header and every codeword as sent. A run stops once it can tell whether the frame error
-        rate is below or above {TARGET_TEXT}, or after {CAP} trials. Hear it plays one trial's burst
-        as the receiver hears it. Advanced runs one CNR by hand.
+        rate is below or above {TARGET_TEXT}, or after {CAP} trials. Advanced runs one CNR by hand.
       </p>
       <div class="controls">
         <label>
@@ -355,9 +267,6 @@ export function Sensitivity() {
             onClick={() => (advanced.value = !advanced.value)}
           >
             Advanced
-          </button>
-          <button onClick={hear} disabled={hearing.value}>
-            {hearing.value ? "Playing..." : `Hear it at ${cnrDb.value.toFixed(2)} dB`}
           </button>
           <button
             class="primary"
@@ -467,9 +376,6 @@ export function Sensitivity() {
               <span class="confidence">{CONFIDENCE}</span>
             )}
           </p>
-          {hearError.value !== undefined && (
-            <p class="probe-status">sound failed: {hearError.value}</p>
-          )}
           <div class="legend">
             <span class="data">received</span>
             <span class="failed">lost: header wrong or codewords failed</span>

@@ -689,15 +689,6 @@ impl JsProbe {
         // invariant: as for `next`, plus optional f32s, which always serialize.
         Ok(serde_json::to_string(&step).expect("knee step serializes"))
     }
-
-    fn hear(&self, level: f64, cnr_db: f64, seed: f64) -> Result<Vec<f32>, String> {
-        let level: u8 = whole("level", level)?;
-        let seed: u32 = whole("seed", seed)?;
-        if !cnr_db.is_finite() {
-            return Err(format!("cnr_db must be a finite number, not {cnr_db}"));
-        }
-        self.probe.heard(level, cnr_db as f32, seed, 0).map_err(|e| e.to_string())
-    }
 }
 
 #[wasm_bindgen(js_class = Probe)]
@@ -731,12 +722,6 @@ impl JsProbe {
     /// Runs the knee search's next trial; returns the step as JSON. Refuses a search that has ended.
     pub fn step_knee(&mut self) -> Result<String, JsError> {
         self.next_knee().map_err(|e| JsError::new(&e))
-    }
-
-    /// The audio the receiver of the first trial of run `seed` at `level` and `cnr_db` hears,
-    /// as a `Float32Array`: one channel at 48 kHz, full scale 1.
-    pub fn heard(&self, level: f64, cnr_db: f64, seed: f64) -> Result<Vec<f32>, JsError> {
-        self.hear(level, cnr_db, seed).map_err(|e| JsError::new(&e))
     }
 }
 
@@ -1151,15 +1136,6 @@ mod tests {
     }
 
     #[test]
-    fn heard_is_the_first_trial_s_audio_and_refuses_bad_arguments() {
-        let probe = JsProbe::new("narrow").unwrap();
-        assert_eq!(probe.hear(2.0, 6.0, 3.0).unwrap(), probe.probe.heard(2, 6.0, 3, 0).unwrap());
-        assert!(probe.hear(2.0, f64::INFINITY, 3.0).unwrap_err().starts_with("cnr_db must be a finite"));
-        assert!(probe.hear(2.5, 6.0, 3.0).unwrap_err().starts_with("level must be"));
-        assert!(probe.hear(9.0, 6.0, 3.0).unwrap_err().contains("no level 9"));
-    }
-
-    #[test]
     fn the_page_s_copies_of_the_probe_constants_match_the_core() {
         // web/src/sensitivity.ts copies these for its text and tile grid; update it with them.
         assert_eq!(fornborg_core::LOOKS, [50, 100, 200, 400]);
@@ -1168,10 +1144,6 @@ mod tests {
         assert_eq!(fornborg_core::LEVELS.len(), 7);
         // The page labels the interval at `Z` as 98.75 %: 5 % split over the four looks.
         assert_eq!(fornborg_core::Z, 2.498);
-        // web/src/audio/player.ts plays `heard` at its `FS`, 48 kHz, without resampling.
-        for mode in ["narrow", "wide"] {
-            assert_eq!(Probe::new(mode).unwrap().fs_hz(), 48_000.0, "{mode}");
-        }
     }
 
     /// Numbers that wasm-bindgen would truncate or wrap into a valid `u32`.

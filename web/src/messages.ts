@@ -225,13 +225,11 @@ export type KneeStep = { cnrDb: number; step: ProbeStep; end: KneeEnd | null };
 /// their `id` names the reply, not a session, and comes from the same count as the sessions' ids.
 /// `probe` starts a run of trials and `knee` a knee search, apart from any session; at most
 /// one of the two exists, and a new one replaces the one before. `stop` ends run or search
-/// `id`; `close` is for sessions only. `hear` asks for the audio of the first trial of the run
-/// it names, with no run; its `id` is that of a reply, as for `burst`.
+/// `id`; `close` is for sessions only.
 export type ToWorker =
   | { kind: "open"; id: number; config: SessionConfig }
   | { kind: "probe"; id: number; request: ProbeRequest }
   | { kind: "knee"; id: number; request: KneeRequest }
-  | { kind: "hear"; id: number; request: ProbeRequest }
   | { kind: "stop"; id: number }
   | { kind: "scenarios"; id: number }
   | { kind: "levels"; id: number }
@@ -241,9 +239,9 @@ export type ToWorker =
   | { kind: "close"; id: number };
 
 /// Every message carries the id of the session or request it answers, so the page
-/// can drop the stragglers of a session it has closed. A `scenarios`, `levels`, `burst` or `hear`
-/// request gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays and
-/// a `hear` reply's samples are transferred, not copied. A run sends one `trial` per trial, in
+/// can drop the stragglers of a session it has closed. A `scenarios`, `levels` or `burst` request
+/// gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays are
+/// transferred, not copied. A run sends one `trial` per trial, in
 /// order, until one with a verdict or an `error`; a knee search one `knee` per trial, until one
 /// with an `end` or an `error`.
 export type FromWorker = { id: number } & (
@@ -259,8 +257,6 @@ export type FromWorker = { id: number } & (
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "trial"; step: ProbeStep }
   | { kind: "knee"; step: KneeStep }
-  /// One channel at 48 kHz, full scale 1: what the trial's receiver hears.
-  | { kind: "hear"; samples: Float32Array }
   | { kind: "error"; message: string }
 );
 

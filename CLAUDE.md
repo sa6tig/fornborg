@@ -11,7 +11,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 | Path | Role |
 |---|---|
 | `crates/fornborg-core` | Stations joined by the channel (`Pair`, laid out by a `Topology` in `pair.rs`; `Pair` also infers each burst's addressee, a stopgap until vardeFM exposes the next hop), `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it; `Probe` (`sensitivity.rs`) runs trials of the whole receiver, one burst each, the sequential test of their frame error rate against a target, and the knee search (`Knee`) that bisects CNR with that test; `bits.rs` is a stopgap copy of vardeFM's private burst bit layout, guarded by the sample-exact test `the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample` in `anatomy.rs`, which must pass at every repin. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
-| `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. The page sets a session's channel; its stations are always its scenario's `defaults().topology`. It also exports `Anatomy`, the sensitivity view's `Probe` (runs, knee searches, and one trial's received audio), and `levels()` for the level names without a modem. |
+| `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. The page sets a session's channel; its stations are always its scenario's `defaults().topology`. It also exports `Anatomy`, the sensitivity view's `Probe` (runs and knee searches), and `levels()` for the level names without a modem. |
 | `deploy/` | The Cloudflare Workers config and the npm package that locks wrangler; only the CI deploy job installs it. |
 | `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. `web/src/baseline.json` is generated (`tools/baseline.py`); never edit it by hand. |
 
@@ -135,14 +135,11 @@ The response headers and their reasons are in `web/public/_headers` and `deploy/
 - Messages between worker, page and audio worklet are typed in `web/src/messages.ts`, the single
   place that defines them.
 - Audio plays through an `AudioWorklet` in `web/src/audio/`. Its logic lives in plain classes and
-  functions without Web Audio globals (`ring.ts`, `mix.ts`, `clip.ts`), tested with vitest; the
-  processor stays a thin wrapper. The same goes for the page's hold queue (`web/src/hold.ts`): while
-  sound plays, the timeline and the log read only from what it releases. The core always makes both
-  channels of a session's audio, interleaved. A sensitivity trial's audio crosses the boundary as
-  one channel; `clip.ts` copies it onto both and feeds it to the same player, paced as a session
-  feeds it, since the player drops audio pushed far ahead. The worklet applies the read rate (2 at
-  2x), mono and the fixed stereo crossfeed, and the page switches rate and mono with no message to
-  the worker.
+  functions without Web Audio globals (`ring.ts`, `mix.ts`), tested with vitest; the processor stays
+  a thin wrapper. The same goes for the page's hold queue (`web/src/hold.ts`): while sound plays,
+  the timeline and the log read only from what it releases. The core always makes both channels,
+  interleaved; the worklet applies the read rate (2 at 2x), mono and the fixed stereo crossfeed, and
+  the page switches rate and mono with no message to the worker.
 - The worker protocol is tested with vitest in Node, in `web/src/worker.test.ts` and
   `web/src/engine.test.ts`, with the wasm module and the `Worker` replaced by fakes. A change to
   `worker.ts` or `engine.ts` keeps them passing and adds a case for a new path.

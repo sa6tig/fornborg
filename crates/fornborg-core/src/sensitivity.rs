@@ -225,7 +225,8 @@ impl Probe {
     /// the noise before it does not spoil it.
     pub fn trial(&self, level: u8, cnr_db: f32, seed: u32, trial: u32) -> Result<Trial, ProbeError> {
         let sent = self.burst(level, seed, trial)?;
-        let heard = self.hear(&sent, cnr_db, seed, trial)?;
+        let channel = self.channel(cnr_db, seed, trial)?;
+        let heard = transmit(&channel, &self.modem.modulate(&sent));
         let mut rx = Receiver::new(self.modem.clone());
         let chunk = (self.channel.fs * CHUNK_S) as usize;
         let mut got = Vec::new();
@@ -237,24 +238,6 @@ impl Probe {
             got.extend(rx.push(&silence));
         }
         Ok(judge(&sent, &got))
-    }
-
-    /// What the receiver of trial `trial` of run `seed` hears: the channel's audio, one
-    /// channel at [`Probe::fs_hz`], full scale 1, silence before and after the burst
-    /// included. [`Probe::trial`] feeds exactly this to its receiver.
-    pub fn heard(&self, level: u8, cnr_db: f32, seed: u32, trial: u32) -> Result<Vec<f32>, ProbeError> {
-        let sent = self.burst(level, seed, trial)?;
-        self.hear(&sent, cnr_db, seed, trial)
-    }
-
-    /// The sample rate of [`Probe::heard`], Hz.
-    pub fn fs_hz(&self) -> f32 {
-        self.channel.fs
-    }
-
-    fn hear(&self, sent: &Burst, cnr_db: f32, seed: u32, trial: u32) -> Result<Vec<f32>, ProbeError> {
-        let channel = self.channel(cnr_db, seed, trial)?;
-        Ok(transmit(&channel, &self.modem.modulate(sent)))
     }
 
     /// The channel of trial `trial` of run `seed` at `cnr_db`, checked: `transmit` panics
@@ -749,15 +732,6 @@ mod tests {
         assert_eq!(p.step_knee(&mut knee), Err(ProbeError::Finished));
         assert!(matches!(p.start_knee(0, f32::NAN, 1), Err(ProbeError::Channel(_))));
         assert_eq!(p.start_knee(7, 5.0, 1), Err(ProbeError::UnknownLevel(7)));
-    }
-
-    #[test]
-    fn heard_is_what_the_trial_s_receiver_hears() {
-        let p = Probe::new("wide").unwrap();
-        let sent = p.burst(3, 5, 2).unwrap();
-        assert_eq!(p.heard(3, 12.0, 5, 2).unwrap(), p.hear(&sent, 12.0, 5, 2).unwrap());
-        assert_ne!(p.heard(3, 12.0, 5, 2).unwrap(), p.heard(3, 12.5, 5, 2).unwrap());
-        assert_eq!(p.fs_hz(), 48_000.0);
     }
 
     /// Finds the knee of every level of both modes with the search the page runs, and reports
