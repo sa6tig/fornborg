@@ -79,13 +79,18 @@ and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
   findings rather than silencing them.
 - Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm
   (`web/` and `deploy/`), only for releases at least 7 days old. It skips the `vardefm-*` crates,
-  `rust-toolchain.toml`, and the zizmor and wasm-pack versions in `ci.yml`, which are bumped by
-  hand.
+  `rust-toolchain.toml`, and the zizmor, wasm-pack and cargo-deny versions in `ci.yml`, which are
+  bumped by hand.
+- The `Rust advisories` job runs `cargo deny check advisories` (config in `deny.toml`) against the
+  RustSec database, on every PR and weekly on a schedule, since a new advisory can turn any branch
+  red. Update or replace the affected crate; an `ignore` entry in `deny.toml` needs a reason and the
+  owner's approval.
 - The `deploy` job in `ci.yml` runs only on pushes to `main`, after the checks pass. It builds
   afresh with no cache and takes no artifact from other jobs. wrangler comes from the lockfile in
   `deploy/`, installed with `--ignore-scripts`. Its Cloudflare secrets live in the `production`
   environment, not as repository secrets; the environment's branch rule is set in the GitHub
-  settings, as `deploy/README.md` describes.
+  settings, as `deploy/README.md` describes. It also needs the `Rust advisories` job, so a new
+  advisory blocks every deploy, urgent fixes included, until the crate is updated or ignored.
 
 ## Hosting
 

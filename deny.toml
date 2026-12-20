@@ -1,0 +1,9 @@
+# cargo-deny configuration. Only `cargo deny check advisories` runs, in CI and in `just ci`; the
+# licence, ban and source checks are not configured.
+
+[advisories]
+version = 2
+# A yanked version is usually withdrawn for a defect; cargo-deny only warns about it by default.
+yanked = "deny"
+# Each entry needs a reason: { id = "RUSTSEC-0000-0000", reason = "..." }.
+ignore = []
