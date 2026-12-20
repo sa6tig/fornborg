@@ -1,0 +1,115 @@
+    0.00 s A tx    ConnectReq level 0 cw  1 air 1.85 s
+    0.00 s A host  OK
+    0.00 s A host  OK
+    0.00 s A host  PTT ON
+    0.00 s B host  OK
+    0.00 s B host  OK
+    0.05 s D host  BUSY ON
+    0.39 s D host  BUSY OFF
+    0.40 s D host  BUSY ON
+    1.84 s D rx    ConnectReq cw  1/1  SNR  18.5 dB
+    1.84 s D host  BUSY OFF
+    1.85 s A host  PTT OFF
+    1.85 s D host  BUSY ON
+    2.04 s D tx    ConnectReq level 0 cw  1 air 1.85 s repeat
+    2.04 s D host  PTT ON
+    2.09 s B host  BUSY ON
+    2.44 s A host  BUSY ON
+    3.88 s A rx    ConnectReq cw  1/1  SNR  18.8 dB
+    3.88 s B rx    ConnectReq cw  1/1  SNR  18.8 dB
+    3.88 s A host  BUSY OFF
+    3.88 s B host  BUSY OFF
+    3.88 s B host  PENDING
+    3.88 s B host  CONNECTED LA1AAA LA2BBB NARROW
+    3.89 s B host  BUSY ON
+    3.89 s D host  PTT OFF
+    3.89 s D host  BUSY OFF
+    3.90 s A host  BUSY ON
+    4.08 s B tx    ConnectAck level 0 cw  1 air 1.85 s
+    4.08 s B host  PTT ON
+    4.14 s A host  BUSY OFF
+    4.48 s D host  BUSY ON
+    5.92 s D rx    ConnectAck cw  1/1  SNR  18.4 dB
+    5.92 s D host  BUSY OFF
+    5.93 s B host  PTT OFF
+    5.93 s B host  BUSY OFF
+    5.94 s D host  BUSY ON
+    6.12 s D tx    ConnectAck level 0 cw  1 air 1.85 s repeat
+    6.12 s D host  PTT ON
+    6.18 s A host  BUSY ON
+    6.52 s B host  BUSY ON
+    7.96 s A rx    ConnectAck cw  1/1  SNR  18.4 dB
+    7.96 s B rx    ConnectAck cw  1/1  SNR  18.4 dB
+    7.96 s A host  BUSY OFF
+    7.96 s A host  CONNECTED LA1AAA LA2BBB NARROW
+    7.96 s B host  BUSY OFF
+    7.97 s A host  OK
+    7.97 s A host  BUFFER 237
+    7.97 s D host  PTT OFF
+    7.97 s D host  BUSY OFF
+    7.98 s A host  BUSY ON
+    7.98 s B host  BUSY ON
+    8.22 s A host  BUSY OFF
+    8.22 s B host  BUSY OFF
+   14.54 s A tx    Data       level 6 cw  1 air 0.65 s
+   14.54 s A host  PTT ON
+   14.59 s D host  BUSY ON
+   15.18 s D rx    Data       cw  1/1  SNR  20.7 dB
+   15.19 s A host  PTT OFF
+   15.38 s D tx    Data       level 6 cw  1 air 0.65 s repeat
+   15.38 s D host  PTT ON
+   15.44 s B host  BUSY ON
+   15.46 s A host  BUSY ON
+   16.02 s A rx    Data       cw  1/1  SNR  21.2 dB
+   16.02 s B rx    Data       cw  1/1  SNR  21.2 dB
+   16.02 s B data  237 bytes "Fornborg demo. LA1AAA calling LA2BBB over a simulated FM cha"…
+   16.03 s D host  PTT OFF
+   16.03 s D host  BUSY OFF
+   16.22 s B tx    Data       level 0 cw  0 air 0.41 s
+   16.22 s B host  PTT ON
+   16.29 s A host  BUSY OFF
+   16.30 s D host  BUSY ON
+   16.62 s D rx    Data       cw  0/0  SNR  21.3 dB
+   16.63 s B host  PTT OFF
+   16.63 s B host  BUSY OFF
+   16.82 s D tx    Data       level 0 cw  0 air 0.41 s repeat
+   16.82 s D host  PTT ON
+   16.88 s A host  BUSY ON
+   16.90 s B host  BUSY ON
+   17.22 s A rx    Data       cw  0/0  SNR  20.7 dB
+   17.22 s B rx    Data       cw  0/0  SNR  20.7 dB
+   17.22 s A host  BUFFER 0
+   17.23 s D host  PTT OFF
+   17.23 s D host  BUSY OFF
+   17.49 s A host  BUSY OFF
+   17.49 s B host  BUSY OFF
+   17.51 s A tx    Disc       level 0 cw  0 air 0.41 s
+   17.51 s A host  PTT ON
+   17.59 s D host  BUSY ON
+   17.91 s D rx    Disc       cw  0/0  SNR  19.6 dB
+   17.92 s A host  PTT OFF
+   18.11 s D tx    Disc       level 0 cw  0 air 0.41 s repeat
+   18.11 s D host  PTT ON
+   18.17 s B host  BUSY ON
+   18.19 s A host  BUSY ON
+   18.51 s A rx    Disc       cw  0/0  SNR  18.8 dB
+   18.51 s B rx    Disc       cw  0/0  SNR  18.8 dB
+   18.52 s D host  PTT OFF
+   18.52 s D host  BUSY OFF
+   18.71 s B tx    DiscAck    level 0 cw  0 air 0.41 s
+   18.71 s B host  PTT ON
+   18.78 s A host  BUSY OFF
+   18.79 s D host  BUSY ON
+   18.95 s D host  BUSY OFF
+   19.11 s D rx    DiscAck    cw  0/0  SNR  18.2 dB
+   19.12 s B host  PTT OFF
+   19.12 s B host  BUSY OFF
+   19.12 s B host  DISCONNECTED
+   19.13 s D host  BUSY ON
+   19.31 s D tx    DiscAck    level 0 cw  0 air 0.41 s repeat
+   19.31 s D host  PTT ON
+   19.37 s A host  BUSY ON
+   19.39 s B host  BUSY ON
+   19.71 s A rx    DiscAck    cw  0/0  SNR  20.8 dB
+   19.71 s B rx    DiscAck    cw  0/0  SNR  20.8 dB
+   19.71 s A host  DISCONNECTED

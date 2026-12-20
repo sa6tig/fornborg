@@ -60,11 +60,12 @@ struct JsStations {
     names: Vec<String>,
     hears: Vec<Vec<bool>>,
     order: Vec<usize>,
+    digi: Vec<Option<String>>,
 }
 
 impl From<&Topology> for JsStations {
     fn from(t: &Topology) -> Self {
-        Self { names: t.names.clone(), hears: t.hears.clone(), order: t.order.clone() }
+        Self { names: t.names.clone(), hears: t.hears.clone(), order: t.order.clone(), digi: t.digi.clone() }
     }
 }
 
@@ -99,7 +100,7 @@ fn list() -> Result<String, String> {
             Ok(JsScenario {
                 name: s.name(),
                 description: s.description(),
-                stations: JsStations::from(&d.topology()),
+                stations: JsStations::from(&d.topology),
                 defaults: JsDefaults {
                     mode: d.mode,
                     seed,
@@ -145,7 +146,9 @@ fn build(
         Some(name) => Some(fornborg_core::scenario(name).ok_or_else(|| format!("unknown scenario {name:?}"))?),
         None => None,
     };
-    let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), fading, detector };
+    // The page sets the channel; the stations are always the scenario's.
+    let topology = scenario.as_ref().map_or_else(Topology::pair, |s| s.defaults().topology);
+    let cfg = PairConfig { mode: mode.into(), seed: seed.into(), cnr_db: Some(cnr_db), fading, detector, topology };
     Session::new(&cfg, scenario).map_err(|e| e.to_string())
 }
 
@@ -759,6 +762,7 @@ mod tests {
             names: vec!["A".into(), "B".into(), "D".into()],
             hears: vec![vec![false, true, false], vec![false, false, true], vec![true, false, false]],
             order: vec![0, 2, 1],
+            digi: vec![None, None, Some("LA3DDD".into())],
         };
         let json = serde_json::to_value(JsStations::from(&chain)).unwrap();
         assert_eq!(
@@ -767,6 +771,7 @@ mod tests {
                 "names": ["A", "B", "D"],
                 "hears": [[false, true, false], [false, false, true], [true, false, false]],
                 "order": [0, 2, 1],
+                "digi": [null, null, "LA3DDD"],
             })
         );
     }
@@ -783,13 +788,24 @@ mod tests {
     }
 
     #[test]
-    fn every_listed_scenario_lists_a_and_b_in_that_order() {
+    fn every_listed_scenario_lists_the_stations_its_sessions_run() {
+        let json = |t: &Topology| serde_json::to_value(JsStations::from(t)).unwrap();
         let list: Vec<Value> = serde_json::from_str(&list().unwrap()).unwrap();
         for s in &list {
-            assert_eq!(s["stations"]["names"], serde_json::json!(["A", "B"]), "{s}");
-            assert_eq!(s["stations"]["order"], serde_json::json!([0, 1]), "{s}");
-            assert_eq!(s["stations"]["hears"], serde_json::json!([[false, true], [true, false]]), "{s}");
+            let name = s["name"].as_str().unwrap();
+            // The page's channel settings never change a scenario's stations.
+            let session = build("wide", 7.0, 3.0, None, "mf", Some(name)).unwrap();
+            assert_eq!(s["stations"], json(session.topology()), "{name}");
         }
+        let chain = json(&Topology::chain(fornborg_core::Digipeated::CALL));
+        let on_chain: Vec<&Value> = list.iter().filter(|s| s["stations"] == chain).map(|s| &s["name"]).collect();
+        assert_eq!(on_chain, ["digipeater"]);
+    }
+
+    #[test]
+    fn a_session_without_a_scenario_runs_the_pair() {
+        let session = build("narrow", 1.0, 20.0, None, "sc", None).unwrap();
+        assert_eq!(session.topology(), &Topology::pair());
     }
 
     /// Numbers that wasm-bindgen would truncate or wrap into a valid `u32`.
