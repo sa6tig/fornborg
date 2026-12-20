@@ -143,12 +143,11 @@ export function Ofdm() {
         One vardeFM burst, built from a fixed English text, laid out as the transmitter sends it.
         Frequency runs across, time runs down. Each row is one OFDM symbol, each column one
         subcarrier, and each cell is one subcarrier in one symbol. The sections below follow how the
-        burst is built, from the text out to the radio. The exact layout of every part is in
-        vardeFM's{" "}
+        burst is built, from the text out to the radio. vardeFM's{" "}
         <a href="https://github.com/notepid/vardeFM/blob/master/docs/PROTOCOL.md">
           protocol specification
-        </a>
-        .
+        </a>{" "}
+        gives the exact layout of every part.
       </p>
       <div class="controls">
         <label>

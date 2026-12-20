@@ -16,12 +16,12 @@ default:
 ci: ci-rust ci-web zizmor
 
 # Rust half of the CI
-ci-rust: fmt-check clippy test-rs
+ci-rust: fmt-check-rs clippy test-rs
 
 # Web half of the CI: clean install, Prettier, wasm build, type check and bundle, web tests
 ci-web: npm-ci fmt-check-web wasm build-web test-web
 
-fmt-check:
+fmt-check-rs:
     cargo fmt --all --check
 
 clippy:
