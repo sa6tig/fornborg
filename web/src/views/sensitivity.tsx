@@ -247,10 +247,10 @@ export function Sensitivity() {
       <p class="intro">
         vardeFM keeps a baseline for each mode and speed level: the CNR at which the level's error
         rate crosses {TARGET_TEXT}. The baselines say how much signal each level needs, and
-        vardeFM's tests fail when a change to the modem moves one. This page measures such a point
-        live, for the whole receiver, and draws it beside vardeFM's recorded curves. Pick a mode and
-        a level and press Find knee; one knee takes about 30 s to 2 min. The sections below the
-        chart explain what is measured and how.
+        vardeFM's gate test fails when a change to the modem moves one. This page measures such a
+        point live, for the whole receiver, and draws it beside vardeFM's recorded curves. Pick a
+        mode and a level and press Find knee; one knee takes about 30 s to 2 min. The sections below
+        the chart explain what is measured and how.
       </p>
       <div class="controls">
         <label>
@@ -367,7 +367,7 @@ export function Sensitivity() {
             </span>
             <span class="gate">
               recorded point, &plusmn; {baseline.gate_margin_db} dB: how far a new measurement may
-              move it before vardeFM's tests fail
+              move it before vardeFM's gate test fails
             </span>
             <span class="live-point">
               a run: FER of the whole receiver, {INTERVAL_TEXT}; hollow until decided, hatched if
@@ -442,8 +442,8 @@ function Explainer() {
         <p>
           The frame error rate (FER) is the share of bursts lost; here a frame is one burst. A burst
           is lost if any one of its codewords fails, so its FER is higher than the codeword error
-          rate at the same CNR. The target is {TARGET_TEXT}, the rate vardeFM records its baselines
-          at.
+          rate at the same CNR. The target is {TARGET_TEXT}, the same rate vardeFM records its
+          codeword error rates at.
         </p>
       </section>
       <section>
@@ -455,8 +455,9 @@ function Explainer() {
           {LOOKS_TEXT} trials, and stops at the first look where the whole interval lies below or
           above {TARGET_TEXT}. Each look is another chance to be wrong, so each uses a wide one, a{" "}
           {INTERVAL_TEXT}, which keeps the chance of a wrong verdict over all {LOOKS.length} looks
-          at 5 %. A FER far from {TARGET_TEXT} is settled after {LOOKS[0]} trials. One near{" "}
-          {TARGET_TEXT} may not be settled after {CAP}: the run then ends undecided.
+          at most about 5 %. A FER well above {TARGET_TEXT} is settled after {LOOKS[0]} trials, one
+          well below after {LOOKS[1]}. One near {TARGET_TEXT} may not be settled after {CAP}: the
+          run then ends undecided.
         </p>
       </section>
       <section>
@@ -470,13 +471,14 @@ function Explainer() {
         </p>
         <p>
           Find knee searches for it with runs. It starts at the level's recorded point, where the
-          knee most likely is, and steps away in steps that double from 0.25 dB until a run's
-          verdict flips. It then halves the gap between the last two runs until they are 0.25 dB
-          apart, the spacing of vardeFM's own recorded points, and puts the knee halfway between.
-          The chart numbers the runs in the order they ran. A run near the knee may end undecided:
-          its FER is too close to {TARGET_TEXT} to tell. The search stops there, and the knee is
-          only near that run's CNR: within a fraction of a step where the curve is steep, but up to
-          about 1 dB where it falls slowly, as where missed bursts limit a level.
+          knee most likely is, and probes 0.25, 0.5, 1, 2 dB and so on away from it until a run's
+          verdict flips; past 16 dB out it gives up and reports no knee. It then halves the gap
+          between the highest CNR still above {TARGET_TEXT} and the lowest already below, until they
+          are 0.25 dB apart, the spacing of vardeFM's own recorded points, and puts the knee halfway
+          between. The chart numbers the runs in the order they ran. A run near the knee may end
+          undecided: its FER is too close to {TARGET_TEXT} to tell. The search stops there, and the
+          knee is only near that run's CNR: within a fraction of a step where the curve is steep,
+          but up to about 1 dB where it falls slowly, as where missed bursts limit a level.
         </p>
       </section>
       <section>
@@ -486,26 +488,27 @@ function Explainer() {
           bursts at each and reads off where the error rate crosses {TARGET_TEXT}. These runs
           measure the decoder alone: each burst starts at its known position, the header is taken as
           known, and each codeword gets the first decoding pass only. The rate counts codewords. A
-          level's recorded point is its curve's crossing; vardeFM's tests fail if a new measurement
-          moves it by more than {baseline.gate_margin_db} dB.
+          level's recorded point is its curve's crossing; vardeFM's gate test fails if a new
+          measurement moves it by more than {baseline.gate_margin_db} dB. The header gets a curve of
+          its own, gated to {baseline.header_margin_db} dB, and at the low levels it fails before
+          the payload does.
         </p>
         <p>
           A live point measures the whole receiver and counts bursts. The receiver must find the
-          burst and decode its header, and every codeword must decode; on the other hand, its later
-          decoding passes repair some codewords the first pass leaves. So the gap between a knee and
-          its recorded point is not a regression. Levels 0 and 1 sit farthest right of their
-          recorded points because finding the burst and decoding its header limit them, not the
-          code.
+          burst and decode its header, and every codeword must decode; on the other hand, at levels
+          3 to 6 its later decoding passes repair some codewords the first pass leaves. So the gap
+          between a knee and its recorded point is not a regression. Levels 0 and 1 sit farthest
+          right of their recorded points because finding the burst and decoding its header limit
+          them, not the code.
         </p>
       </section>
       <section>
         <h2>Detectors</h2>
         <p>
           The detector is how the receiver finds a burst in the noise. Schmidl-Cox, vardeFM's
-          default, looks for preamble A, which repeats itself halfway through, and needs to know
-          nothing about the channel. The matched filter compares the audio with the known preambles
-          and finds weak bursts more often. The choice matters most where missed bursts limit a
-          level.
+          default, finds preamble A by its repeat halfway through, then confirms against preamble B.
+          The matched filter compares the audio with the known preambles and finds weak bursts more
+          often. The choice matters most where missed bursts limit a level.
         </p>
       </section>
       <section>
