@@ -21,13 +21,10 @@ export type SessionConfig = {
 
 /// Mirrors `JsDefaults` in `crates/fornborg-wasm/src/lib.rs`: the `SessionConfig`
 /// fields a scenario sets.
-export type ScenarioDefaults = {
-  mode: string;
-  seed: number;
-  cnrDb: number;
-  fading: string | null;
-  detector: Detector;
-};
+export type ScenarioDefaults = Pick<
+  SessionConfig,
+  "mode" | "seed" | "cnrDb" | "fading" | "detector"
+>;
 
 /// Mirrors `JsStations` in `crates/fornborg-wasm/src/lib.rs`: the stations of a
 /// session. `names[i]` is the name of station `i` as events number stations;
@@ -49,6 +46,9 @@ export type ScenarioInfo = {
   defaults: ScenarioDefaults;
   stations: Stations;
 };
+
+/// Simulated seconds per step: `STEP` in `crates/fornborg-core/src/pair.rs` at 48 kHz.
+export const STEP_S = 0.01;
 
 /// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
 /// The worker and the page both follow this one rule. At 5x, the next speed the
@@ -187,15 +187,17 @@ export type FromWorker = { id: number } & (
   | { kind: "built"; ms: number }
   /// `now`: simulated time after these events, seconds.
   | { kind: "events"; events: JsEvent[]; now: number }
-  /// The channel's audio for the steps of the `events` message before it: 48 kHz,
-  /// full scale 1, frames of `channels` samples (left: what A transmits, right: B,
-  /// any other station on both at half its level).
-  /// `t`: simulated time of the first frame, seconds. `samples` is transferred, not copied.
-  | { kind: "audio"; t: number; channels: number; samples: Float32Array }
+  | AudioBatch
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "error"; message: string }
 );
+
+/// The channel's audio for the steps of the `events` message before it: 48 kHz,
+/// full scale 1, frames of `channels` samples (left: what A transmits, right: B,
+/// any other station on both at half its level).
+/// `t`: simulated time of the first frame, seconds. `samples` is transferred, not copied.
+export type AudioBatch = { kind: "audio"; t: number; channels: number; samples: Float32Array };
 
 /// From the page to the audio player's worklet. `audio` is a `FromWorker` audio
 /// message passed on; `drain` plays the rest without waiting for the lead;
@@ -203,7 +205,7 @@ export type FromWorker = { id: number } & (
 /// `rate` simulated seconds per real second, 1 or 2, at that multiple of the
 /// pitch; `mono` plays the sum of both channels on both speakers.
 export type ToPlayer =
-  | { kind: "audio"; t: number; channels: number; samples: Float32Array }
+  | AudioBatch
   | { kind: "drain" }
   | { kind: "flush"; epoch: number }
   | { kind: "rate"; rate: number }

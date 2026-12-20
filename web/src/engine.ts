@@ -13,17 +13,17 @@ let worker: Worker | undefined;
 let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
 /// The scenario list, asked for once and kept; forgotten if the asking fails.
-let list:
-  | {
-      id: number;
-      promise: Promise<ScenarioInfo[]>;
-      resolve: (s: ScenarioInfo[]) => void;
-      reject: (err: Error) => void;
-    }
-  | undefined;
+let list: Promise<ScenarioInfo[]> | undefined;
 
-/// Burst requests waiting for their reply, by id.
-const bursts = new Map<number, { resolve: (b: BurstData) => void; reject: (err: Error) => void }>();
+/// The requests that get a reply of their own kind.
+type Request = Extract<ToWorker, { kind: "scenarios" | "burst" }>;
+type Reply<K> = Extract<FromWorker, { kind: K }>;
+
+/// Requests waiting for their reply, by id.
+const requests = new Map<
+  number,
+  { kind: Request["kind"]; resolve: (m: FromWorker) => void; reject: (err: Error) => void }
+>();
 
 const send = (m: ToWorker) => worker?.postMessage(m);
 
@@ -32,16 +32,12 @@ const get = () => {
   if (worker) return worker;
   const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   w.onmessage = (e: MessageEvent<FromWorker>) => {
-    if (list && e.data.id === list.id) {
-      if (e.data.kind === "scenarios") list.resolve(e.data.scenarios);
-      else if (e.data.kind === "error") failList(new Error(e.data.message));
-      return;
-    }
-    const waiting = bursts.get(e.data.id);
+    const waiting = requests.get(e.data.id);
     if (waiting) {
-      bursts.delete(e.data.id);
-      if (e.data.kind === "burst") waiting.resolve(e.data.burst);
+      requests.delete(e.data.id);
+      if (e.data.kind === waiting.kind) waiting.resolve(e.data);
       else if (e.data.kind === "error") waiting.reject(new Error(e.data.message));
+      else waiting.reject(new Error(`a ${e.data.kind} reply to a ${waiting.kind} request`));
       return;
     }
     if (e.data.id !== active?.id) return;
@@ -54,9 +50,8 @@ const get = () => {
   w.onerror = (e) => {
     const message = e.message || "the worker failed to load; has npm run wasm been run?";
     if (active) active.handler({ id: active.id, kind: "error", message });
-    failList(new Error(message));
-    for (const b of bursts.values()) b.reject(new Error(message));
-    bursts.clear();
+    for (const r of requests.values()) r.reject(new Error(message));
+    requests.clear();
     w.terminate();
     worker = undefined;
   };
@@ -64,37 +59,33 @@ const get = () => {
   return w;
 };
 
-/// Rejects the scenario list's promise if it is still pending, and forgets the list, pending or not,
-/// so the next call asks again.
-const failList = (err: Error) => {
-  list?.reject(err);
-  list = undefined;
-};
-
-/// The scenarios the worker offers, in the order to list them. No timeout: the worker
-/// answers or reports an error, and a wasm load that hangs would hang every session too.
-export function scenarios(): Promise<ScenarioInfo[]> {
-  if (list) return list.promise;
-  const id = nextId++;
-  let resolve!: (s: ScenarioInfo[]) => void;
-  let reject!: (err: Error) => void;
-  const promise = new Promise<ScenarioInfo[]>((res, rej) => {
-    resolve = res;
-    reject = rej;
+/// Posts `m` and resolves with the worker's reply of the same kind; an `error` reply
+/// rejects. No timeout: the worker answers or reports an error, and a wasm load that
+/// hangs would hang every session too.
+function ask<R extends Request>(m: R): Promise<Reply<R["kind"]>> {
+  return new Promise((resolve, reject) => {
+    get().postMessage(m satisfies ToWorker);
+    // invariant: `onmessage` resolves only with a reply whose kind is `m.kind`.
+    requests.set(m.id, { kind: m.kind, resolve: resolve as (m: FromWorker) => void, reject });
   });
-  list = { id, promise, resolve, reject };
-  get().postMessage({ kind: "scenarios", id } satisfies ToWorker);
-  return promise;
+}
+
+/// The scenarios the worker offers, in the order to list them.
+export function scenarios(): Promise<ScenarioInfo[]> {
+  if (list) return list;
+  const asked = ask({ kind: "scenarios", id: nextId++ }).then((m) => m.scenarios);
+  list = asked;
+  // A failed list is forgotten, so the next call asks again.
+  asked.catch(() => {
+    if (list === asked) list = undefined;
+  });
+  return asked;
 }
 
 /// One burst, measured, with no session; an open session runs on meanwhile. Each call
-/// asks the worker again: the caller drops answers it no longer wants. No timeout, as
-/// for `scenarios`.
+/// asks the worker again: the caller drops answers it no longer wants.
 export function burst(request: BurstRequest): Promise<BurstData> {
-  const id = nextId++;
-  const promise = new Promise<BurstData>((resolve, reject) => bursts.set(id, { resolve, reject }));
-  get().postMessage({ kind: "burst", id, request } satisfies ToWorker);
-  return promise;
+  return ask({ kind: "burst", id: nextId++, request }).then((m) => m.burst);
 }
 
 /// Opens a session, closing any before it; the closed session's handler gets a

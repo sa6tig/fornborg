@@ -1,5 +1,5 @@
 import type { FromPlayer, ToPlayer } from "../messages";
-import { CROSSFEED, crossfeed } from "./mix";
+import { CHANNELS, CROSSFEED, crossfeed } from "./mix";
 import { LEAD_S, Ring } from "./ring";
 
 // The AudioWorklet global scope. TypeScript has no lib for it, and its DOM lib
@@ -15,8 +15,6 @@ declare function registerProcessor(name: string, processor: new () => AudioWorkl
 const REPORT_FRAMES = 1024;
 /// About 2 s: far more than the worker sends ahead at speed 1 or 2.
 const CAPACITY_S = 2;
-/// Channels of the worker's audio, and of the output.
-const CHANNELS = 2;
 
 class Player extends AudioWorkletProcessor {
   private readonly ring = new Ring(

@@ -1,13 +1,12 @@
-import type { JsEvent, Stations } from "../messages";
+import { type JsEvent, STEP_S, type Stations } from "../messages";
 
 type Tx = Extract<JsEvent, { kind: "tx" }>;
 type Rx = Extract<JsEvent, { kind: "rx" }>;
 
 /// A burst counts as not decoded if no Rx comes within this long after it ends.
 const DECODE_WINDOW_S = 0.5;
-/// Rx `t` is the start of the step the decode finished in, so it can be one step early.
-const STEP_S = 0.01;
-/// The Rx can fall exactly one step before the end, and the float sum
+/// Rx `t` is the start of the step the decode finished in, so it can be one step
+/// early. The Rx can fall exactly one step before the end, and the float sum
 /// `t + seconds - STEP_S` can round to just above it.
 const ROUNDING_S = 1e-6;
 /// The axis shows at least this much, so the first bursts do not fill the whole width.

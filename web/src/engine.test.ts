@@ -296,6 +296,12 @@ describe("engine", () => {
     await expect(asked).rejects.toThrow("no level 9");
   });
 
+  it("rejects a burst on a reply of another kind", async () => {
+    const asked = engine.burst(request);
+    workers[0].reply({ id: 1, kind: "scenarios", scenarios: [] });
+    await expect(asked).rejects.toThrow("a scenarios reply to a burst request");
+  });
+
   it("rejects every waiting burst when the worker fails to load", async () => {
     const first = engine.burst(request);
     const second = engine.burst(request);

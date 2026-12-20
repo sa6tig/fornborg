@@ -3,8 +3,9 @@
 // that imports its dependencies, which `addModule` accepts, and `npm run build`
 // bundles it into one file. A plain `new URL(..., import.meta.url)` would copy
 // the TypeScript source into the build unbuilt.
+import { CHANNELS } from "./mix";
 import workletUrl from "./player-worklet.ts?worker&url";
-import type { FromPlayer, ToPlayer } from "../messages";
+import type { AudioBatch, FromPlayer, ToPlayer } from "../messages";
 
 /// The modem's sample rate, Hz. The worker's audio is at this rate and is not resampled.
 const FS = 48000;
@@ -33,7 +34,7 @@ export class Player {
     this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(() => {
       const node = new AudioWorkletNode(this.ctx, "fornborg-player", {
         numberOfInputs: 0,
-        outputChannelCount: [2],
+        outputChannelCount: [CHANNELS],
       });
       node.connect(this.ctx.destination);
       node.onprocessorerror = () =>
@@ -55,9 +56,9 @@ export class Player {
     });
   }
 
-  /// Takes ownership of `samples`: its buffer is transferred to the worklet.
-  play(t: number, channels: number, samples: Float32Array) {
-    this.send({ kind: "audio", t, channels, samples }, [samples.buffer]);
+  /// Takes ownership of `m.samples`: its buffer is transferred to the worklet.
+  play(m: AudioBatch) {
+    this.send(m, [m.samples.buffer]);
   }
 
   /// Simulated seconds per real second, 1 or 2. A change waits for a new lead.
