@@ -222,7 +222,7 @@ export function readPalette(): Palette | undefined {
 }
 
 /// Writes the colour map at `db`, as RGB, into `out` from index `at`. Needs at least two
-/// stops. Allocates nothing: the spectrogram calls it for every pixel.
+/// stops. Allocates nothing: the spectrogram calls it for every cell of its tile.
 function colourInto(
   cmap: [number, number, number][],
   db: number,
