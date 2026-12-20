@@ -21,6 +21,9 @@ export const CAP = LOOKS[LOOKS.length - 1];
 /// `x` as a percentage with one decimal, without the sign.
 const pct = (x: number) => (x * 100).toFixed(1);
 
+/// `db` with two decimals and its unit: "6.25 dB".
+export const dbText = (db: number) => `${db.toFixed(2)} dB`;
+
 /// The confidence of the interval at each check: `Z` in
 /// `crates/fornborg-core/src/sensitivity.rs` (2.498, pinned with the other copies) splits
 /// 5 % over the checks.
@@ -36,17 +39,15 @@ export function ferText(s: Pick<ProbeStep, "trials" | "lost" | "lo" | "hi">): st
 /// The target frame error rate as the page writes it: "10 %".
 export const TARGET_TEXT = `${pct(TARGET_FER).replace(/\.0$/, "")} %`;
 
+/// A verdict of below or above as a comparison with the target: "< 10 %".
+const sideText = (verdict: "below" | "above") =>
+  `${verdict === "below" ? "<" : ">"} ${TARGET_TEXT}`;
+
 /// What a verdict says about the run at `cnrDb`, dB, after `trials` trials.
 export function verdictText(verdict: Verdict, cnrDb: number, trials: number): string {
-  const at = `${cnrDb.toFixed(2)} dB`;
-  switch (verdict) {
-    case "below":
-      return `FER < ${TARGET_TEXT} at ${at}`;
-    case "above":
-      return `FER > ${TARGET_TEXT} at ${at}`;
-    case "undecided":
-      return `undecided at ${trials} trials`;
-  }
+  return verdict === "undecided"
+    ? `undecided at ${trials} trials`
+    : `FER ${sideText(verdict)} at ${dbText(cnrDb)}`;
 }
 
 /// The first look after `trials` trials; undefined at or past the cap.
@@ -68,19 +69,28 @@ export const CONFIDENCE = `95 % confidence overall (checked at n = ${LOOKS.join(
 export function offsetText(db: number, recordedDb: number): string {
   const off = db - recordedDb;
   const side = off >= 0 ? "right" : "left";
-  return `${Math.abs(off).toFixed(2)} dB ${side} of the recorded point (${recordedDb.toFixed(2)} dB)`;
+  return `${dbText(Math.abs(off))} ${side} of the recorded point (${dbText(recordedDb)})`;
+}
+
+/// Where a knee search put the knee: "knee at 6.13 dB", or "knee near 5.00 dB, not pinned" for
+/// an undecided end, which places it only near its run; undefined where it found none.
+export function kneeHead(k: KneeEnd): string | undefined {
+  if (k.kneeDb === null) return undefined;
+  return k.end === "undecided"
+    ? `knee near ${dbText(k.kneeDb)}, not pinned`
+    : `knee at ${dbText(k.kneeDb)}`;
 }
 
 /// What a knee search found. `last` is the tally of its last run, which an undecided end
 /// quotes: its rate only says the knee is near, not how near.
 export function kneeText(k: KneeEnd, last: { lost: number; trials: number } | undefined): string {
-  const db = (x: number | null) => `${(x ?? NaN).toFixed(2)} dB`;
+  const db = (x: number | null) => dbText(x ?? NaN);
   switch (k.end) {
     case "crossing":
-      return `knee at ${db(k.kneeDb)}: FER > ${TARGET_TEXT} at ${db(k.loDb)}, < ${TARGET_TEXT} at ${db(k.hiDb)}`;
+      return `${kneeHead(k)}: FER > ${TARGET_TEXT} at ${db(k.loDb)}, < ${TARGET_TEXT} at ${db(k.hiDb)}`;
     case "undecided":
       return (
-        `knee near ${db(k.kneeDb)}, not pinned: FER there ` +
+        `${kneeHead(k)}: FER there ` +
         (last ? `${pct(last.lost / last.trials)} %, ` : "") +
         `not told apart from ${TARGET_TEXT} in ${CAP} trials`
       );
@@ -94,19 +104,6 @@ export function kneeText(k: KneeEnd, last: { lost: number; trials: number } | un
 /// A knee search's runs so far, numbered as the chart numbers them: "1: 7.50 dB < 10 %, 2: 5.50
 /// dB > 10 %, 3: 6.50 dB ...", the last still running.
 export function runsText(runs: { cnrDb: number; step: Pick<ProbeStep, "verdict"> }[]): string {
-  const mark = (v: Verdict | null) => {
-    switch (v) {
-      case null:
-        return "...";
-      case "below":
-        return `< ${TARGET_TEXT}`;
-      case "above":
-        return `> ${TARGET_TEXT}`;
-      case "undecided":
-        return "undecided";
-    }
-  };
-  return runs
-    .map((r, i) => `${i + 1}: ${r.cnrDb.toFixed(2)} dB ${mark(r.step.verdict)}`)
-    .join(", ");
+  const mark = (v: Verdict | null) => (v === null ? "..." : v === "undecided" ? v : sideText(v));
+  return runs.map((r, i) => `${i + 1}: ${dbText(r.cnrDb)} ${mark(r.step.verdict)}`).join(", ");
 }

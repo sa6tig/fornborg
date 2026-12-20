@@ -1,6 +1,6 @@
 import type { Curve } from "../baseline";
 import type { KneeEnd, ProbeStep } from "../messages";
-import { ferText, TARGET_FER, TARGET_TEXT } from "../sensitivity";
+import { dbText, ferText, kneeHead, TARGET_FER, TARGET_TEXT } from "../sensitivity";
 
 /// The drawing's size and the plot's margins inside it, in SVG user units.
 export const WIDTH = 760;
@@ -122,7 +122,7 @@ function livePoint(d: [number, number], live: Live, name: string): string {
   const x = xOf(d, live.cnrDb);
   const fer = step.trials > 0 ? step.lost / step.trials : 0;
   const [y, hi, lo] = [yOf(fer), yOf(step.hi), yOf(step.lo)];
-  const title = `${name} at ${live.cnrDb.toFixed(2)} dB: ${ferText(step)}`;
+  const title = `${name} at ${dbText(live.cnrDb)}: ${ferText(step)}`;
   return (
     `<g class="live-group"><title>${title}</title>` +
     `<path class="errbar" d="M${f(x)},${f(hi)}V${f(lo)}M${f(x - CAP_W)},${f(hi)}H${f(x + CAP_W)}M${f(x - CAP_W)},${f(lo)}H${f(x + CAP_W)}"/>` +
@@ -187,15 +187,12 @@ export function draw(svg: SVGSVGElement, chart: Chart) {
     parts.push(`<text class="run-label" x="${x}" y="${y}" text-anchor="middle">${i + 1}</text>`);
   });
   const k = chart.knee;
-  if (k && k.kneeDb !== null) {
+  const head = k && kneeHead(k);
+  if (k && k.kneeDb !== null && head) {
     const x = f(xOf(d, k.kneeDb));
-    // An undecided end puts the knee only near its run, so it says so on the chart too.
     const near = k.end === "undecided";
-    const title = near
-      ? `knee near ${k.kneeDb.toFixed(2)} dB, not pinned: ${TARGET_TEXT} of bursts lost there or close by`
-      : `knee at ${k.kneeDb.toFixed(2)} dB: ${TARGET_TEXT} of bursts lost`;
     parts.push(
-      `<g class="knee-group"><title>${title}</title>` +
+      `<g class="knee-group"><title>${head}: where ${TARGET_TEXT} of bursts are lost</title>` +
         `<line class="knee" x1="${x}" x2="${x}" y1="${top}" y2="${bottom}"/>` +
         `<text class="knee-label" x="${x}" y="${bottom - 6}" text-anchor="end" dx="-4">${near ? "knee near" : "knee"}</text></g>`,
     );

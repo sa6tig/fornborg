@@ -262,13 +262,20 @@ const slices = (id: number, step: () => boolean) => {
   slice();
 };
 
+/// The probe for run or search `id` once the wasm is loaded, with the one before stopped;
+/// undefined if `id` is stopped or no longer the newest.
+const probeAfterLoad = async (id: number, r: { mode: string; detector: Detector }) => {
+  await load();
+  if (!starts(id)) return undefined;
+  // The run before stops here even if this one is refused: the page has replaced it.
+  probing = undefined;
+  return probeFor(r.mode, r.detector);
+};
+
 /// Runs trials, posting each, until a verdict, an error, a stop or a newer run.
 const probe = async (id: number, r: ProbeRequest) => {
-  await load();
-  if (!starts(id)) return;
-  // The run before stops here even if this one is refused below: the page has replaced it.
-  probing = undefined;
-  const p = probeFor(r.mode, r.detector);
+  const p = await probeAfterLoad(id, r);
+  if (!p) return;
   p.start(r.level, r.cnrDb, r.seed);
   slices(id, () => {
     const step = JSON.parse(p.step()) as ProbeStep;
@@ -279,10 +286,8 @@ const probe = async (id: number, r: ProbeRequest) => {
 
 /// Runs a knee search, posting each trial, until its end, an error, a stop or a newer run.
 const knee = async (id: number, r: KneeRequest) => {
-  await load();
-  if (!starts(id)) return;
-  probing = undefined;
-  const p = probeFor(r.mode, r.detector);
+  const p = await probeAfterLoad(id, r);
+  if (!p) return;
   p.start_knee(r.level, r.aroundDb, r.seed);
   slices(id, () => {
     const step = JSON.parse(p.step_knee()) as KneeStep;
@@ -314,12 +319,9 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await open(m.id, m.config);
         break;
       case "probe":
-        newestProbe = Math.max(newestProbe, m.id);
-        await probe(m.id, m.request);
-        break;
       case "knee":
         newestProbe = Math.max(newestProbe, m.id);
-        await knee(m.id, m.request);
+        await (m.kind === "probe" ? probe(m.id, m.request) : knee(m.id, m.request));
         break;
       case "stop":
         stoppedUpTo = Math.max(stoppedUpTo, m.id);

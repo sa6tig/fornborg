@@ -1,5 +1,10 @@
 /// The names of vardeFM's `Detector` values: Schmidl-Cox and matched filter.
 export type Detector = "sc" | "mf";
+/// The detectors as the pickers name them, vardeFM's default first.
+export const DETECTORS: { value: Detector; name: string }[] = [
+  { value: "sc", name: "Schmidl-Cox" },
+  { value: "mf", name: "matched filter" },
+];
 
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
 /// `cnrDb`: carrier-to-noise ratio of the channel, dB; with fading, the mean CNR.
@@ -205,13 +210,7 @@ export type ProbeStep = {
 /// What a knee request names: a search at `level` (0 to 6) in `mode` for the CNR at which the
 /// frame error rate crosses the target, its bracket set around `aroundDb`, the level's recorded
 /// point, dB. `detector` and `seed` as for `ProbeRequest`; every CNR probed uses them.
-export type KneeRequest = {
-  mode: string;
-  detector: Detector;
-  level: number;
-  aroundDb: number;
-  seed: number;
-};
+export type KneeRequest = Omit<ProbeRequest, "cnrDb"> & { aroundDb: number };
 
 /// Mirrors `JsKneeEnd` in `crates/fornborg-wasm/src/lib.rs`: how a knee search ended.
 /// `crossing`: the rate is above the target at `loDb` and below it at `hiDb`; `undecided`: the

@@ -4,7 +4,14 @@ import { baseline, levelCurves } from "../baseline";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
 import * as waterfall from "../components/waterfall-draw";
 import * as engine from "../engine";
-import type { Detector, FromWorker, KneeEnd, ProbeStep, ProbeTrial } from "../messages";
+import {
+  type Detector,
+  DETECTORS,
+  type FromWorker,
+  type KneeEnd,
+  type ProbeStep,
+  type ProbeTrial,
+} from "../messages";
 import {
   CAP,
   CODEWORDS,
@@ -92,12 +99,14 @@ export function Sensitivity() {
   const r = ran.value;
   const step = last.value;
   const k = search.value;
-  const here = (x: { mode: string; detector: Detector; level: number } | undefined) =>
+  const here = <T extends { mode: string; detector: Detector; level: number }>(
+    x: T | undefined,
+  ): x is T =>
     x !== undefined &&
     x.mode === mode.value &&
     x.detector === detector.value &&
     x.level === level.value;
-  const point = !k && here(r) && r && step ? { cnrDb: r.cnrDb, step } : undefined;
+  const point = !k && here(r) && step ? { cnrDb: r.cnrDb, step } : undefined;
   const shown = here(k) ? k : undefined;
   useEffect(() => {
     if (!chart.current) return;
@@ -174,7 +183,7 @@ export function Sensitivity() {
           ? [...s.runs, { cnrDb: c, step: st }]
           : [...s.runs.slice(0, -1), { cnrDb: c, step: st }];
         search.value = { ...s, runs, end };
-        ran.value = { ...at, cnrDb: c };
+        if (fresh) ran.value = { ...at, cnrDb: c };
         trials.value = fresh ? [st.trial] : [...trials.value, st.trial];
         last.value = st;
         if (end !== null) {
@@ -279,8 +288,11 @@ export function Sensitivity() {
             disabled={running}
             onChange={(e) => (detector.value = e.currentTarget.value as Detector)}
           >
-            <option value="sc">Schmidl-Cox</option>
-            <option value="mf">matched filter</option>
+            {DETECTORS.map((d) => (
+              <option key={d.value} value={d.value}>
+                {d.name}
+              </option>
+            ))}
           </select>
         </label>
         <div class="actions">

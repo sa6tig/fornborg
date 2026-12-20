@@ -19,8 +19,7 @@ pub use pair::{
 pub use rustfft::num_complex::Complex32;
 pub use scenarios::Variant;
 pub use sensitivity::{
-    Knee, KneeEnd, Outcome, Probe, ProbeError, Run, Tally, Trial, Verdict, CODEWORDS, KNEE_ABOVE_DB, KNEE_BELOW_DB,
-    KNEE_MOVES, KNEE_STEP_DB, LOOKS, TARGET_FER, Z,
+    Knee, KneeEnd, Outcome, Probe, ProbeError, Run, Tally, Trial, Verdict, CODEWORDS, LOOKS, TARGET_FER, Z,
 };
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;

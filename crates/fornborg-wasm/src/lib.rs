@@ -658,13 +658,19 @@ fn probe(mode: &str, detector: &str) -> Result<JsProbe, String> {
 }
 
 impl JsProbe {
-    fn begin(&mut self, level: f64, cnr_db: f64, seed: f64) -> Result<(), String> {
+    /// The level, CNR and seed of a run or search, checked; `db_name` names the CNR in refusals.
+    fn args(level: f64, db_name: &str, db: f64, seed: f64) -> Result<(u8, f32, u32), String> {
         let level: u8 = whole("level", level)?;
         let seed: u32 = whole("seed", seed)?;
-        if !cnr_db.is_finite() {
-            return Err(format!("cnr_db must be a finite number, not {cnr_db}"));
+        if !db.is_finite() {
+            return Err(format!("{db_name} must be a finite number, not {db}"));
         }
-        self.run = Some(self.probe.start(level, cnr_db as f32, seed).map_err(|e| e.to_string())?);
+        Ok((level, db as f32, seed))
+    }
+
+    fn begin(&mut self, level: f64, cnr_db: f64, seed: f64) -> Result<(), String> {
+        let (level, cnr_db, seed) = Self::args(level, "cnr_db", cnr_db, seed)?;
+        self.run = Some(self.probe.start(level, cnr_db, seed).map_err(|e| e.to_string())?);
         Ok(())
     }
 
@@ -676,12 +682,8 @@ impl JsProbe {
     }
 
     fn begin_knee(&mut self, level: f64, around_db: f64, seed: f64) -> Result<(), String> {
-        let level: u8 = whole("level", level)?;
-        let seed: u32 = whole("seed", seed)?;
-        if !around_db.is_finite() {
-            return Err(format!("around_db must be a finite number, not {around_db}"));
-        }
-        self.knee = Some(self.probe.start_knee(level, around_db as f32, seed).map_err(|e| e.to_string())?);
+        let (level, around_db, seed) = Self::args(level, "around_db", around_db, seed)?;
+        self.knee = Some(self.probe.start_knee(level, around_db, seed).map_err(|e| e.to_string())?);
         Ok(())
     }
 
