@@ -154,6 +154,14 @@ describe("draw", () => {
     expect(Number(line?.[1])).toBeCloseTo(xOf(d, 5.125), 1);
   });
 
+  it("labels a knee from an undecided run as only near", () => {
+    const svg = { innerHTML: "" };
+    const knee = { end: "undecided", kneeDb: 5, loDb: 5, hiDb: 5 } as const;
+    draw(svg as unknown as SVGSVGElement, { ...chart, level: 0, runs: [], knee });
+    expect(svg.innerHTML).toContain(">knee near</text>");
+    expect(svg.innerHTML).toContain("knee near 5.00 dB, not pinned");
+  });
+
   it("draws no knee where the search found none", () => {
     const svg = { innerHTML: "" };
     const knee = { end: "beyond", kneeDb: null, loDb: 25, hiDb: null } as const;

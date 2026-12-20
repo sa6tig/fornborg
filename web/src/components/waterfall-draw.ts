@@ -189,11 +189,15 @@ export function draw(svg: SVGSVGElement, chart: Chart) {
   const k = chart.knee;
   if (k && k.kneeDb !== null) {
     const x = f(xOf(d, k.kneeDb));
-    const title = `knee at ${k.kneeDb.toFixed(2)} dB: ${TARGET_TEXT} of bursts lost`;
+    // An undecided end puts the knee only near its run, so it says so on the chart too.
+    const near = k.end === "undecided";
+    const title = near
+      ? `knee near ${k.kneeDb.toFixed(2)} dB, not pinned: ${TARGET_TEXT} of bursts lost there or close by`
+      : `knee at ${k.kneeDb.toFixed(2)} dB: ${TARGET_TEXT} of bursts lost`;
     parts.push(
       `<g class="knee-group"><title>${title}</title>` +
         `<line class="knee" x1="${x}" x2="${x}" y1="${top}" y2="${bottom}"/>` +
-        `<text class="knee-label" x="${x}" y="${bottom - 6}" text-anchor="end" dx="-4">knee</text></g>`,
+        `<text class="knee-label" x="${x}" y="${bottom - 6}" text-anchor="end" dx="-4">${near ? "knee near" : "knee"}</text></g>`,
     );
   }
   svg.innerHTML = parts.join("");

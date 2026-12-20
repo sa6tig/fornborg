@@ -225,7 +225,7 @@ export function Sensitivity() {
       if (error.value !== undefined) return "knee search failed";
       return stopped.value ? "knee search stopped" : "finding the knee...";
     }
-    const text = kneeText(k.end, k.recordedDb);
+    const text = kneeText(k.end, k.runs.at(-1)?.step);
     return k.end.kneeDb === null ? text : `${text}; ${offsetText(k.end.kneeDb, k.recordedDb)}`;
   };
 
@@ -235,13 +235,16 @@ export function Sensitivity() {
         Find knee looks for the CNR at which the whole receiver loses {TARGET_TEXT} of bursts, at
         the picked mode, level and burst detector. Schmidl-Cox is vardeFM's default detector; the
         matched filter finds weak bursts more often. It starts around the level's recorded point and
-        halves the CNR range with a run at each step, until the crossing is pinned to 0.25 dB. One
-        knee takes about 30 s to 2 min. A run sends one burst per trial, up to {CODEWORDS} codewords
-        with their own data and noise, through the FM channel into a fresh receiver. Finding the
-        burst, decoding its header and every decoding pass all count: a trial succeeds only if the
-        receiver returns the header and every codeword as sent. A run stops once it can tell whether
-        the frame error rate is below or above {TARGET_TEXT}, or after {CAP} trials. Advanced runs
-        one CNR by hand.
+        halves the CNR range with a run at each step, until the crossing is pinned to 0.25 dB or a
+        run cannot tell its rate from {TARGET_TEXT}. Then the knee is only near that run's CNR:
+        within a fraction of a step where the curve is steep, but up to about 1 dB where it falls
+        slowly, as where the receiver misses bursts rather than failing to decode them. One knee
+        takes about 30 s to 2 min. A run sends one burst per trial, up to {CODEWORDS} codewords with
+        their own data and noise, through the FM channel into a fresh receiver. Finding the burst,
+        decoding its header and every decoding pass all count: a trial succeeds only if the receiver
+        returns the header and every codeword as sent. A run stops once it can tell whether the
+        frame error rate is below or above {TARGET_TEXT}, or after {CAP} trials. Advanced runs one
+        CNR by hand.
       </p>
       <div class="controls">
         <label>

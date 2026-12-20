@@ -48,22 +48,26 @@ describe("sensitivity text", () => {
 
 describe("knee text", () => {
   it("names the crossing and the runs on either side of it", () => {
-    expect(kneeText({ end: "crossing", kneeDb: 6.125, loDb: 6, hiDb: 6.25 }, 5.42)).toBe(
+    expect(kneeText({ end: "crossing", kneeDb: 6.125, loDb: 6, hiDb: 6.25 }, undefined)).toBe(
       "knee at 6.13 dB: FER > 10 % at 6.00 dB, < 10 % at 6.25 dB",
     );
   });
 
-  it("names an undecided run as the knee", () => {
-    expect(kneeText({ end: "undecided", kneeDb: 6.5, loDb: 6.5, hiDb: 6.5 }, 5.42)).toBe(
-      "knee at 6.50 dB: FER there not told apart from 10 % in 400 trials",
+  it("names an undecided run as near the knee, not pinned, with its rate", () => {
+    const k = { end: "undecided", kneeDb: 6.5, loDb: 6.5, hiDb: 6.5 } as const;
+    expect(kneeText(k, { lost: 48, trials: 400 })).toBe(
+      "knee near 6.50 dB, not pinned: FER there 12.0 %, not told apart from 10 % in 400 trials",
+    );
+    expect(kneeText(k, undefined)).toBe(
+      "knee near 6.50 dB, not pinned: FER there not told apart from 10 % in 400 trials",
     );
   });
 
   it("says which way a knee out of reach lies", () => {
-    expect(kneeText({ end: "beyond", kneeDb: null, loDb: 25, hiDb: null }, 3)).toBe(
+    expect(kneeText({ end: "beyond", kneeDb: null, loDb: 25, hiDb: null }, undefined)).toBe(
       "no knee found: FER > 10 % up to 25.00 dB",
     );
-    expect(kneeText({ end: "beyond", kneeDb: null, loDb: null, hiDb: -15 }, 3)).toBe(
+    expect(kneeText({ end: "beyond", kneeDb: null, loDb: null, hiDb: -15 }, undefined)).toBe(
       "no knee found: FER < 10 % down to -15.00 dB",
     );
   });

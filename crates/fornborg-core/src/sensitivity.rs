@@ -339,9 +339,11 @@ pub enum KneeEnd {
     /// [`KNEE_STEP_DB`] apart; the knee is their midpoint.
     Crossing { lo_db: f32, hi_db: f32 },
     /// The run at `cnr_db` ended undecided after the full 400 trials: its rate is too near
-    /// the target to tell apart, so the knee is reported there. On the recorded curves the
-    /// rates the test cannot tell from 10 % at 400 trials (about 7 % to 14 %) span well under
-    /// [`KNEE_STEP_DB`], so halving on around it would cost more full runs and say no more.
+    /// the target to tell apart, so the knee is reported near there, not to [`KNEE_STEP_DB`].
+    /// How near depends on the curve's slope. Rates of about 7 % to 14 % end undecided; where
+    /// the decoder limits, they span well under [`KNEE_STEP_DB`], but where missed bursts
+    /// limit (narrow level 0 with Schmidl-Cox) they span about 1 dB. Halving on by each run's
+    /// estimate would cost a full run per step and still be a coin flip near the knee.
     Undecided { cnr_db: f32 },
     /// The bracket moved [`KNEE_MOVES`] times and the verdict at `cnr_db`, its far end, still
     /// points past it: the knee lies above `cnr_db` if `verdict` is above, below it if below.
