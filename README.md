@@ -31,8 +31,9 @@ npm run dev
 ```
 
 Open the address Vite prints. The net simulator is at `#/netsim`, the OFDM explorer at `#/ofdm`, and
-the sensitivity view, which counts frame errors of the whole receiver at one level and CNR, finds
-the CNR at which they cross 10 %, and plays a burst as the receiver hears it, at `#/sensitivity`.
+the sensitivity view, which finds the CNR at which the whole receiver loses 10 % of bursts at a
+chosen level and plays a burst as the receiver hears it, at `#/sensitivity`. Its advanced controls
+count frame errors at one CNR by hand.
 
 `cargo test` runs the scenarios natively and checks that each reaches its intended outcome.
 `npm test` in `web/` tests the page and worker logic in Node, with the wasm replaced by a fake.

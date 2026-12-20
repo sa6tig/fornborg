@@ -46,12 +46,16 @@ const CLIP_TICK_MS = 50;
 const recordedDb = (mode: string, level: number) =>
   levelCurves(mode).find((c) => c.level === level)?.cnr_db;
 
-/// Repeats one burst through the FM channel and counts how often the whole receiver loses it.
+/// Finds the CNR at which the whole receiver loses one burst in ten, by repeating bursts through
+/// the FM channel and counting how often the receiver loses them.
 export function Sensitivity() {
   const mode = useSignal("narrow");
   const level = useSignal(2);
-  const cnrDb = useSignal(6);
+  /// The CNR of a manual run and of the burst to hear: the level's recorded point, then the knee
+  /// once one is found.
+  const cnrDb = useSignal(recordedDb("narrow", 2) ?? 6);
   const seed = useSignal(1);
+  const advanced = useSignal(false);
   /// The level names; undefined until the worker answers.
   const levels = useSignal<string[] | undefined>(undefined);
   const trials = useSignal<ProbeTrial[]>([]);
@@ -179,9 +183,20 @@ export function Sensitivity() {
         ran.value = { ...at, cnrDb: c };
         trials.value = fresh ? [st.trial] : [...trials.value, st.trial];
         last.value = st;
-        if (end !== null) ended();
+        if (end !== null) {
+          ended();
+          if (end.kneeDb !== null) cnrDb.value = end.kneeDb;
+        }
       }),
     );
+  };
+
+  /// Picks a mode and level; the CNR moves to the level's recorded point.
+  const pick = (m: string, l: number) => {
+    mode.value = m;
+    level.value = l;
+    const db = recordedDb(m, l);
+    if (db !== undefined) cnrDb.value = db;
   };
 
   const ended = () => {
@@ -287,14 +302,15 @@ export function Sensitivity() {
   return (
     <>
       <p class="intro">
-        A frame error is a burst that does not arrive whole. Each trial sends one burst of up to{" "}
-        {CODEWORDS} codewords, with its own data and noise, through the FM channel at the chosen CNR
-        into a fresh receiver. The whole receiver counts: finding the burst, decoding its header,
-        and every decoding pass. A trial succeeds only if the receiver returns the header and every
-        codeword as sent. A run stops once it can tell whether the frame error rate is below or
-        above {TARGET_TEXT}, or after {CAP} trials. Find knee repeats such runs, halving the CNR
-        range around the level's recorded point, until it finds where the rate crosses {TARGET_TEXT}
-        . Hear it plays one trial's burst as the receiver hears it.
+        Find knee looks for the CNR at which the whole receiver loses {TARGET_TEXT} of bursts, at
+        the picked mode and level. It starts around the level's recorded point and halves the CNR
+        range with a run at each step, until the crossing is pinned to 0.25 dB. One knee takes about
+        30 s to 2 min. A run sends one burst per trial, up to {CODEWORDS} codewords with their own
+        data and noise, through the FM channel into a fresh receiver. Finding the burst, decoding
+        its header and every decoding pass all count: a trial succeeds only if the receiver returns
+        the header and every codeword as sent. A run stops once it can tell whether the frame error
+        rate is below or above {TARGET_TEXT}, or after {CAP} trials. Hear it plays one trial's burst
+        as the receiver hears it. Advanced runs one CNR by hand.
       </p>
       <div class="controls">
         <label>
@@ -302,7 +318,7 @@ export function Sensitivity() {
           <select
             value={mode}
             disabled={running}
-            onChange={(e) => (mode.value = e.currentTarget.value)}
+            onChange={(e) => pick(e.currentTarget.value, level.value)}
           >
             <option value="narrow">narrow</option>
             <option value="wide">wide</option>
@@ -313,7 +329,7 @@ export function Sensitivity() {
           <select
             value={level}
             disabled={running}
-            onChange={(e) => (level.value = Number(e.currentTarget.value))}
+            onChange={(e) => pick(mode.value, Number(e.currentTarget.value))}
           >
             {Array.from({ length: LEVEL_COUNT }, (_, i) => (
               <option key={i} value={i}>
@@ -322,57 +338,67 @@ export function Sensitivity() {
             ))}
           </select>
         </label>
-        <label>
-          CNR
-          <span class="range">
-            <input
-              type="range"
-              min="0"
-              max="30"
-              step="0.25"
-              value={cnrDb}
-              disabled={running}
-              onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
-            />
-            <output>{cnrText(cnrDb.value)}</output>
-          </span>
-        </label>
-        <label>
-          Seed
-          <input
-            class="seed"
-            type="number"
-            min="0"
-            max="4294967295"
-            step="1"
-            value={seed}
-            disabled={running}
-            onChange={(e) => {
-              const n = Number(e.currentTarget.value);
-              if (Number.isInteger(n) && n >= 0 && n <= 0xffffffff) seed.value = n;
-              else e.currentTarget.value = String(seed.value);
-            }}
-          />
-        </label>
         <div class="actions">
+          <button
+            aria-expanded={advanced.value}
+            aria-controls="sensitivity-advanced"
+            onClick={() => (advanced.value = !advanced.value)}
+          >
+            Advanced
+          </button>
           <button onClick={hear} disabled={hearing.value}>
-            {hearing.value ? "Playing..." : "Hear it"}
+            {hearing.value ? "Playing..." : `Hear it at ${cnrDb.value.toFixed(2)} dB`}
           </button>
           <button
+            class="primary"
             onClick={busy.value === "knee" ? stop : findKnee}
             disabled={busy.value === "run" || around === undefined}
           >
             {busy.value === "knee" ? "Stop" : "Find knee"}
           </button>
-          <button
-            class="primary"
-            onClick={busy.value === "run" ? stop : start}
-            disabled={busy.value === "knee"}
-          >
-            {busy.value === "run" ? "Stop" : "Run"}
-          </button>
         </div>
       </div>
+      {advanced.value && (
+        <div class="controls" id="sensitivity-advanced">
+          <label>
+            CNR
+            <span class="range">
+              <input
+                type="range"
+                min="0"
+                max="30"
+                step="0.25"
+                value={cnrDb}
+                disabled={running}
+                onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
+              />
+              <output>{cnrText(cnrDb.value)}</output>
+            </span>
+          </label>
+          <label>
+            Seed
+            <input
+              class="seed"
+              type="number"
+              min="0"
+              max="4294967295"
+              step="1"
+              value={seed}
+              disabled={running}
+              onChange={(e) => {
+                const n = Number(e.currentTarget.value);
+                if (Number.isInteger(n) && n >= 0 && n <= 0xffffffff) seed.value = n;
+                else e.currentTarget.value = String(seed.value);
+              }}
+            />
+          </label>
+          <div class="actions">
+            <button onClick={busy.value === "run" ? stop : start} disabled={busy.value === "knee"}>
+              {busy.value === "run" ? "Stop" : "Run at this CNR"}
+            </button>
+          </div>
+        </div>
+      )}
       <figure class="card waterfall-card">
         <svg
           ref={chart}
@@ -393,8 +419,8 @@ export function Sensitivity() {
               {baseline.gate_margin_db} dB, the margin vardeFM checks it to
             </span>
             <span class="live-point">
-              this run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hollow until
-              decided, hatched if above {TARGET_TEXT}; a knee search numbers its runs
+              a run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hollow until decided,
+              hatched if above {TARGET_TEXT}; a knee search numbers its runs
             </span>
             <span class="knee-line">
               knee: where the whole receiver loses {TARGET_TEXT} of bursts
