@@ -9,8 +9,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "fmt": "prettier --write . \"../*.md\" \"../.github/**/*.md\"",
-    "fmt-check": "prettier --check . \"../*.md\" \"../.github/**/*.md\""
+    "fmt": "prettier --write . \"../*.md\" \"../.github/**/*.md\" \"../deploy/*.md\"",
+    "fmt-check": "prettier --check . \"../*.md\" \"../.github/**/*.md\" \"../deploy/*.md\""
   },
   "devDependencies": {
     "prettier": "3.10.3",
