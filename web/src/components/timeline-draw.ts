@@ -10,8 +10,11 @@ const STEP_S = 0.01;
 /// The Rx can fall exactly one step before the end, and the float sum
 /// `t + seconds - STEP_S` can round to just above it.
 const ROUNDING_S = 1e-6;
-/// The axis shows at least this much, and grows once the session is longer.
-const MIN_SPAN_S = 5;
+/// The axis shows at least this much, so the first bursts do not fill the whole width.
+const MIN_SPAN_S = 4;
+/// Past the minimum the axis keeps this much room right of `now`, so it rescales
+/// continuously and a quiet stretch still shows the axis moving instead of a frozen one.
+const HEADROOM_S = 1;
 
 /// The top of the first lane, and the distance from one lane's top to the next.
 const LANE_TOP = 16;
@@ -133,7 +136,7 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
   const width = svg.clientWidth || 800;
   const row = new Map(stations.order.map((station, i) => [station, i]));
   const y = (station: number) => laneY(row.get(station) ?? 0);
-  const span = Math.max(now, MIN_SPAN_S);
+  const span = Math.max(now + HEADROOM_S, MIN_SPAN_S);
   const x = (t: number) => LEFT + (t / span) * (width - LEFT - RIGHT);
   const known = (e: JsEvent) => row.has(e.station);
   const txs = events.filter((e): e is Tx => e.kind === "tx" && known(e));
