@@ -195,7 +195,7 @@ export function NetSim() {
           }
           break;
         case "audio":
-          if (sound.value) player.current?.play(m.t, m.channels, m.samples);
+          if (sound.value) player.current?.play(m);
           break;
         case "end":
           if (holding()) {

@@ -8,11 +8,10 @@ import {
   type ScenarioInfo,
   type SessionConfig,
   sendsAudio,
+  STEP_S,
   type ToWorker,
 } from "./messages";
 
-/// Simulated seconds per step.
-const STEP_S = 0.01;
 /// Steps per call into wasm when unpaced: 1 simulated second.
 const BATCH = 100;
 /// Real milliseconds between catch-ups when paced.
@@ -89,21 +88,11 @@ const burst = (id: number, r: BurstRequest) => {
       buildMs: built ? t1 - t0 : 0,
       ms: performance.now() - t1,
     };
-    const arrays = [
-      data.roles,
-      data.magnitudeDb,
-      data.stftDb,
-      data.cellBits,
-      data.ideal,
-      data.equalised,
-      data.dataBits,
-      data.scrambleBits,
-      data.bitCells,
-    ];
-    post(
-      { id, kind: "burst", burst: data },
-      arrays.map((a) => a.buffer),
+    // A buffer listed twice makes postMessage throw, so arrays that share one list it once.
+    const buffers = new Set(
+      Object.values(data).flatMap((v) => (ArrayBuffer.isView(v) ? [v.buffer] : [])),
     );
+    post({ id, kind: "burst", burst: data }, [...buffers]);
   } finally {
     b.free();
   }

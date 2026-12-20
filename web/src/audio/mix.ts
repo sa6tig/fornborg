@@ -1,3 +1,6 @@
+/// Channels of the worker's audio, and of the player's output.
+export const CHANNELS = 2;
+
 /// Share of each channel also played on the other in stereo, so a station
 /// heard on headphones is not wholly on one ear.
 export const CROSSFEED = 0.2;
