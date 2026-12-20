@@ -46,9 +46,28 @@ const matches = (tx: Tx, r: Rx) => {
   return r.burst === tx.burst && r.t >= end - STEP_S - ROUNDING_S && r.t <= end + DECODE_WINDOW_S;
 };
 
+/// The Rxs that may be the decode of each burst in `txs`. Each Rx goes to one burst
+/// only: of the bursts whose sender its station hears and that it `matches`, the one
+/// that ends closest to it, the earlier on a tie. When two senders that a station
+/// hears send the same kind of burst at once, the station decodes at most one of
+/// them, so its one Rx must not mark both as decoded.
+export function assign(txs: Tx[], rxs: Rx[], stations: Stations): Map<Tx, Rx[]> {
+  const out = new Map<Tx, Rx[]>(txs.map((tx) => [tx, []]));
+  for (const r of rxs) {
+    let best: Tx | undefined;
+    for (const tx of txs) {
+      if (!stations.hears[r.station]?.[tx.station] || !matches(tx, r)) continue;
+      const off = (t: Tx) => Math.abs(t.t + t.seconds - r.t);
+      if (best === undefined || off(tx) < off(best)) best = tx;
+    }
+    if (best) out.get(best)?.push(r);
+  }
+  return out;
+}
+
 /// How `tx` fared at the stations that hear its sender, as far as is known at `now`.
-/// `rxs`: the first matching Rx of each of those stations that has one, in station
-/// order. `missedAt`: the stations that hear the sender but had no Rx by the end of the
+/// `rxs`: the Rxs that `assign` gave `tx`. In the result, `rxs` is the first matching
+/// Rx of each of those stations that has one, in station order. `missedAt`: the stations that hear the sender but had no Rx by the end of the
 /// decode window. `lost`: whether no station that hears the sender decoded every
 /// codeword, once each has reported or the window has passed: "missed" if none
 /// reported it at all, "failed" if some decoded its header but none all its codewords.
@@ -118,7 +137,11 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
   const x = (t: number) => LEFT + (t / span) * (width - LEFT - RIGHT);
   const known = (e: JsEvent) => row.has(e.station);
   const txs = events.filter((e): e is Tx => e.kind === "tx" && known(e));
-  const rxs = events.filter((e): e is Rx => e.kind === "rx" && known(e));
+  const rxs = assign(
+    txs,
+    events.filter((e): e is Rx => e.kind === "rx" && known(e)),
+    stations,
+  );
   const parts: string[] = [
     `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern>` +
       `<pattern id="tl-hatch-ack" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe on-ack" width="2" height="6"/></pattern></defs>`,
@@ -143,7 +166,7 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
     const end = tx.t + tx.seconds;
     // Two ways to lose a burst: no Rx at all means the receivers missed it or its
     // header failed; only Rxs with ok < ncw mean the header decoded and codewords failed.
-    const { rxs: decodes, missedAt, lost } = outcome(tx, rxs, stations, now);
+    const { rxs: decodes, missedAt, lost } = outcome(tx, rxs.get(tx) ?? [], stations, now);
     const missed = lost === "missed";
     const [x0, x1] = [x(tx.t), x(Math.min(end, now))];
     const ty = y(tx.station);

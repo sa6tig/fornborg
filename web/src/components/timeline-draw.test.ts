@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsEvent, Stations } from "../messages";
-import { busySpans, draw, height, outcome } from "./timeline-draw";
+import { assign, busySpans, draw, height, outcome } from "./timeline-draw";
 
 const busy = (t: number, station: number, on: boolean): JsEvent => ({
   kind: "host",
@@ -152,6 +152,29 @@ describe("outcome", () => {
       missedAt: [0],
       lost: "failed",
     });
+  });
+});
+
+describe("assign", () => {
+  it("gives one Rx to only the burst that ends closest to it", () => {
+    // A and B, hidden from each other, both send to D; D decodes one burst.
+    const [fromA, fromB] = [tx(1, 0, 0.5), tx(1.1, 1, 0.5)];
+    const atD = rx(1.6, 2);
+    const got = assign([fromA, fromB], [atD], CHAIN);
+    expect(got.get(fromA)).toEqual([]);
+    expect(got.get(fromB)).toEqual([atD]);
+    expect(outcome(fromA, got.get(fromA)!, CHAIN, 2.2).lost).toBe("missed");
+  });
+
+  it("gives the Rx to the earlier burst on a tie", () => {
+    const [fromA, fromB] = [tx(1, 0, 0.5), tx(1, 1, 0.5)];
+    const got = assign([fromA, fromB], [rx(1.5, 2)], CHAIN);
+    expect([got.get(fromA)!.length, got.get(fromB)!.length]).toEqual([1, 0]);
+  });
+
+  it("gives no burst an Rx at a station that does not hear its sender", () => {
+    const fromA = tx(1, 0, 0.5);
+    expect(assign([fromA], [rx(1.5, 1)], CHAIN).get(fromA)).toEqual([]);
   });
 });
 

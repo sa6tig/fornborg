@@ -31,8 +31,9 @@ pub const B: usize = 1;
 
 /// Share of a centre station's audio on each monitor channel. Half, not the
 /// equal-power 1/sqrt(2): the page's mono plays the sum of both channels, where a
-/// centre station then has the level of a station on one side, and neither channel
-/// peaks higher than with A or B alone, so `MONITOR_GAIN` keeps its headroom.
+/// centre station then has the level of a station on one side, and while one station
+/// transmits, neither channel peaks higher than with A or B, so `MONITOR_GAIN` keeps
+/// its headroom. A centre station overlapping A or B raises that side to 1.5 times.
 pub(crate) const CENTRE: f32 = 0.5;
 
 /// The share of station `i`'s audio on each monitor channel.
@@ -68,18 +69,25 @@ impl Topology {
         }
     }
 
-    /// Refuses a topology that is not square, has a station hear itself, orders the
-    /// stations other than once each, or has fewer than A and B.
+    /// Refuses a topology that has fewer than A and B, an empty or repeated name, is
+    /// not square, has a station hear itself or one that no station hears, or orders
+    /// the stations other than once each.
     fn check(&self) -> Result<(), String> {
         let n = self.names.len();
         if n < 2 {
             return Err(format!("{n} stations: need at least A and B"));
+        }
+        if let Some(i) = (0..n).find(|&i| self.names[i].is_empty() || self.names[..i].contains(&self.names[i])) {
+            return Err(format!("station {i} has an empty or repeated name {:?}", self.names[i]));
         }
         if self.hears.len() != n || self.hears.iter().any(|row| row.len() != n) {
             return Err(format!("hears is not {n} by {n}"));
         }
         if let Some(i) = (0..n).find(|&i| self.hears[i][i]) {
             return Err(format!("station {i} hears itself"));
+        }
+        if let Some(i) = (0..n).find(|&i| !self.hears.iter().any(|row| row[i])) {
+            return Err(format!("no station hears station {i}"));
         }
         let mut sorted = self.order.clone();
         sorted.sort_unstable();
@@ -447,8 +455,18 @@ mod tests {
         deaf_to_self.hears[D][D] = true;
         let mut twice = chain();
         twice.order = vec![A, D, D];
+        let mut same_name = chain();
+        same_name.names[D] = "A".into();
+        let mut unnamed = chain();
+        unnamed.names[D] = String::new();
+        let mut unheard = chain();
+        unheard.hears[A][D] = false;
+        unheard.hears[B][D] = false;
         for (t, why) in [
             (alone, "1 stations"),
+            (same_name, "station 2 has an empty or repeated name \"A\""),
+            (unnamed, "station 2 has an empty or repeated name \"\""),
+            (unheard, "no station hears station 2"),
             (ragged, "hears is not 3 by 3"),
             (deaf_to_self, "station 2 hears itself"),
             (twice, "order [0, 2, 2]"),
@@ -495,6 +513,7 @@ mod tests {
     fn the_monitor_puts_a_left_and_a_third_station_in_the_centre() {
         let frames = |caller: usize, line: &str| {
             let mut pair = chain_pair();
+            pair.host_line(caller, "MYCALL LA9ZZZ");
             pair.set_audio(true);
             pair.host_line(caller, line);
             let (events, audio) = run(&mut pair, 0.5);
@@ -503,13 +522,16 @@ mod tests {
             assert_eq!(audio.len(), (pair.now() * pair.fs()).round() as usize * CHANNELS);
             audio.as_chunks::<CHANNELS>().0.to_vec()
         };
-        let a = frames(A, "CONNECT LA1AAA LA3DDD");
-        assert!(a.iter().any(|f| f[0] != 0.0));
+        // A and D send the same call, so their bursts are alike, though not sample for
+        // sample: each station's own seed goes into its burst.
+        let a = frames(A, "CONNECT LA9ZZZ LA2BBB");
+        let d = frames(D, "CONNECT LA9ZZZ LA2BBB");
         assert!(a.iter().all(|f| f[1] == 0.0));
-        let d = frames(D, "CONNECT LA3DDD LA2BBB");
-        assert!(d.iter().any(|f| f[0] != 0.0));
         assert!(d.iter().all(|f| f[0] == f[1]));
-        assert_eq!([pan(A), pan(B), pan(D)], [[1.0, 0.0], [0.0, 1.0], [CENTRE, CENTRE]]);
+        let rms =
+            |f: &[[f32; CHANNELS]]| (f.iter().map(|f| f64::from(f[0]).powi(2)).sum::<f64>() / f.len() as f64).sqrt();
+        let ratio = rms(&d) / rms(&a);
+        assert!((ratio / f64::from(CENTRE) - 1.0).abs() < 0.02, "D's level is {ratio} of A's");
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
+import { height } from "../components/timeline-draw";
 import { type Controls, loadDefaults, toConfig } from "../controls";
 import * as engine from "../engine";
 import { goodputLines } from "../goodput";
@@ -396,7 +397,12 @@ export function NetSim() {
         </div>
       </div>
       <figure class="card">
-        {drawn && <Timeline events={events.value} now={now.value} stations={drawn} />}
+        {drawn ? (
+          <Timeline events={events.value} now={now.value} stations={drawn} />
+        ) : (
+          // Holds the place of two lanes while the scenarios load, so the page does not jump.
+          <svg class="timeline" width="100%" height={height(2)} />
+        )}
         <figcaption class="legend">
           <span class="control">control</span>
           <span class="data">data</span>
