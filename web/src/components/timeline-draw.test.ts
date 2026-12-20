@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsEvent } from "../messages";
-import { busySpans } from "./timeline-draw";
+import { busySpans, decodeOf } from "./timeline-draw";
 
 const busy = (t: number, station: number, on: boolean): JsEvent => ({
   kind: "host",
@@ -9,7 +9,7 @@ const busy = (t: number, station: number, on: boolean): JsEvent => ({
   text: `${t.toFixed(2).padStart(8)} s ${station === 0 ? "A" : "B"} host  BUSY ${on ? "ON" : "OFF"}`,
 });
 
-const tx = (t: number, station: number, seconds: number): JsEvent => ({
+const tx = (t: number, station: number, seconds: number): Extract<JsEvent, { kind: "tx" }> => ({
   kind: "tx",
   t,
   station,
@@ -62,5 +62,29 @@ describe("busySpans", () => {
       [1, 1.5],
       [5, 6],
     ]);
+  });
+});
+
+const rx = (t: number, station: number): Extract<JsEvent, { kind: "rx" }> => ({
+  kind: "rx",
+  t,
+  station,
+  burst: "Data",
+  ncw: 2,
+  ok: 2,
+  snr_db: 18,
+  text: "",
+});
+
+describe("decodeOf", () => {
+  it("matches an Rx exactly one step before the burst ends, despite rounding", () => {
+    // Wide mode, level 5, 2 codewords: the Rx falls 10 ms before the end, and in
+    // floats 3.2 + 0.42 - 0.01 is above 3.61.
+    expect(decodeOf(tx(3.2, 0, 0.42), [rx(3.61, 1)])).toBeDefined();
+  });
+
+  it("does not match an Rx more than a step early, or at the sending station", () => {
+    expect(decodeOf(tx(3.2, 0, 0.42), [rx(3.6, 1)])).toBeUndefined();
+    expect(decodeOf(tx(3.2, 0, 0.42), [rx(3.62, 0)])).toBeUndefined();
   });
 });
