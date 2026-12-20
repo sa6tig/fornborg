@@ -1,0 +1,7 @@
+# A Worker with static assets only: no script, the built page is served as files.
+# Response headers come from web/public/_headers, which Vite copies into web/dist.
+name = "fornborg"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./web/dist"

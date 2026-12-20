@@ -48,7 +48,12 @@ CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass 
 
 - Actions are pinned to a full commit SHA with the version in a comment; the repository refuses tag refs. Jobs get `permissions: contents: read` unless they need more, and `actions/checkout` sets `persist-credentials: false`.
 - The `Workflow lint` job runs zizmor on the repository's workflows and Dependabot config. Fix its findings rather than silencing them.
-- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm, only for releases at least 7 days old. It skips the `vardefm-*` crates, `rust-toolchain.toml`, and the zizmor and wasm-pack versions in `ci.yml`, which are bumped by hand.
+- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm, only for releases at least 7 days old. It skips the `vardefm-*` crates, `rust-toolchain.toml`, and the zizmor, wasm-pack and wrangler versions in `ci.yml`, which are bumped by hand.
+- The `deploy` job in `ci.yml` runs only on pushes to `main`, after the checks pass. It builds afresh with no cache and takes no artifact from other jobs, and its Cloudflare secrets live in the `production` environment, not as repository secrets.
+
+## Hosting
+
+- The page is served cross-origin isolated (COOP and COEP, in `web/public/_headers` and mirrored in `web/vite.config.ts`; keep the two in step). Load nothing from another origin: no fonts, scripts or embeds from a CDN. Links to other sites are fine.
 
 ## Git workflow
 

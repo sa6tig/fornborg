@@ -29,6 +29,12 @@ The OFDM burst view, `#/ofdm`, builds one burst of fixed English text for a mode
 
 With [just](https://github.com/casey/just) 1.42 or later and [uv](https://github.com/astral-sh/uv) installed, `just ci` runs the checks that CI runs (zizmor's online audits only when `GH_TOKEN` is set), and `just dev` builds the wasm and starts the dev server. `just --list` shows the other recipes.
 
+## Deploy
+
+Every push to `main` that passes CI deploys the page to Cloudflare Workers: the `deploy` job in `.github/workflows/ci.yml` builds `web/dist` and runs `wrangler deploy`, which serves it as static assets as `wrangler.toml` sets out. The job reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the repository's `production` environment.
+
+The page is served cross-origin isolated: `web/public/_headers` sets `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and the Vite dev and preview servers send the same headers (`web/vite.config.ts`). Under these headers the page can load nothing from another origin unless that origin allows it, and it can use `SharedArrayBuffer`.
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
