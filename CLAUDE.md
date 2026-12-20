@@ -63,10 +63,10 @@ and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
   clippy finds there.
 - `[profile.dev] opt-level = 2` is deliberate: at opt-level 0 the LDPC decode makes `cargo test` far
   too slow.
-- Prettier (`.prettierrc.json`) formats `web/` and the Markdown files at the root and in `.github/`,
-  and rewraps their prose, including text in JSX, at 100 columns. Run `just fmt` (or `npm run fmt`
-  in `web/`) after editing; CI runs `npm run fmt-check`. A Markdown table too wide to pad gets
-  `<!-- prettier-ignore -->` above it. Rust is rustfmt's.
+- Prettier (`.prettierrc.json`) formats `web/` and the Markdown files at the root, in `.github/` and
+  in `deploy/`, and rewraps their prose, including text in JSX, at 100 columns. Run `just fmt` (or
+  `npm run fmt` in `web/`) after editing; CI runs `npm run fmt-check`. A Markdown table too wide to
+  pad gets `<!-- prettier-ignore -->` above it. Rust is rustfmt's.
 - Visual changes to the page are checked in the browser (dev server `npm run dev`); say what was
   looked at.
 
@@ -85,7 +85,7 @@ and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
   afresh with no cache and takes no artifact from other jobs. wrangler comes from the lockfile in
   `deploy/`, installed with `--ignore-scripts`. Its Cloudflare secrets live in the `production`
   environment, not as repository secrets; the environment's branch rule is set in the GitHub
-  settings, as `README.md` describes.
+  settings, as `deploy/README.md` describes.
 
 ## Hosting
 
@@ -189,8 +189,8 @@ and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
 
 ## Docs
 
-- Update docs in the same branch as the change they describe, never as a follow-up: `README.md` and
-  this file. Stale docs are worse than none.
+- Update docs in the same branch as the change they describe, never as a follow-up: `README.md`,
+  `deploy/README.md` and this file. Stale docs are worse than none.
 - **No type duplication.** Name the type and its file; never copy its fields into prose. Document
   only what the type cannot express: units, tolerances, failure behaviour, deliberate omissions.
   **Why:** copied fields go stale silently the moment the type changes.
