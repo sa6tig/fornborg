@@ -14,7 +14,9 @@ const ENTRIES: Entry[] = [
         <p>
           CNR, the carrier-to-noise ratio, is measured on the radio signal before the receiver
           demodulates it, in the receiver's IF bandwidth: 11 kHz in narrow mode, 16 kHz in wide. It
-          says how strong the signal is on the air. The CNR control sets it.
+          says how strong the signal is on the air. The CNR control sets it, the same for every link
+          between two stations. Each link still gets its own noise and fading, so two stations that
+          hear the same burst can decode it differently.
         </p>
         <p>
           SNR, the signal-to-noise ratio, is measured on the audio after demodulation. The SNR in

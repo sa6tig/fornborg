@@ -208,7 +208,8 @@ fn digipeater_loses_bursts_and_resends_through_d_near_the_noise_floor() {
 
 /// The digipeater scenario at its defaults logs exactly the run in `digipeater-seed-1.log`, as Clean
 /// does in `clean-seed-1.log`. It pins what Clean's log cannot: D's station seed, its
-/// repeats, and the routing of each burst through it.
+/// repeats, the routing of each burst through it, and the channel seed of each link a
+/// repeat goes out on, which gives A and B different SNRs on the same repeat.
 #[test]
 fn digipeater_logs_the_pinned_run_at_its_defaults() {
     let (_, log) = run("digipeater", None);
