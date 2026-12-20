@@ -10,7 +10,8 @@ mod common;
 use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, D};
 use vardefm_modem::{Kind, LEVELS};
 
-/// The seeds on which Marginal, the fading scenarios and Digipeater must still get through at their CNR.
+/// The seeds on which Marginal, the fading scenarios and Digipeater must still get through
+/// at their CNR (Digipeater at `ROUTED_CNR_DB`).
 const SEEDS: std::ops::RangeInclusive<u64> = 1..=40;
 
 fn named(name: &str) -> Box<dyn Scenario> {
@@ -178,9 +179,42 @@ fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
     }
 }
 
+/// The lowest CNR at which Digipeater got through on every seed in [`SEEDS`], found as
+/// Marginal's was. Its default channel loses nothing, so the routed session's retries
+/// and resends through D are tested here.
+const ROUTED_CNR_DB: f32 = 5.5;
+
+/// Digipeater at `ROUTED_CNR_DB` with `seed`.
+fn run_routed(seed: u64) -> (Session, Vec<Event>) {
+    let cfg = PairConfig { cnr_db: Some(ROUTED_CNR_DB), seed, ..named("digipeater").defaults() };
+    common::run(&cfg, named("digipeater"))
+}
+
 #[test]
-fn digipeater_gets_through_on_every_seed() {
-    assert_eq!(failed_seeds("digipeater"), Vec::<u64>::new());
+fn digipeater_gets_through_on_every_seed_near_the_noise_floor() {
+    let failed: Vec<u64> = SEEDS.filter(|&seed| run_routed(seed).0.state() != State::Done).collect();
+    assert_eq!(failed, Vec::<u64>::new());
+}
+
+#[test]
+fn digipeater_loses_bursts_and_resends_through_d_near_the_noise_floor() {
+    let (session, log) = run_routed(1);
+    carried_by_d_alone(&session, &log);
+    assert!(bursts_missed(&log) > 0, "{log:#?}");
+    let (_, clean) = run("digipeater", None);
+    let (sent, clean_sent) = (bursts_sent(&log), bursts_sent(&clean));
+    assert!(sent > clean_sent, "{sent} bursts against {clean_sent}");
+}
+
+/// Digipeater at its defaults logs exactly the run in `digipeater-seed-1.log`, as Clean
+/// does in `clean-seed-1.log`. It pins what Clean's log cannot: D's station seed, its
+/// repeats, and the routing of each burst through it.
+#[test]
+fn digipeater_logs_the_pinned_run_at_its_defaults() {
+    let (_, log) = run("digipeater", None);
+    let lines: Vec<String> = log.iter().map(Event::to_string).collect();
+    let pinned: Vec<&str> = include_str!("digipeater-seed-1.log").lines().collect();
+    assert_eq!(lines, pinned, "log:\n{}", lines.join("\n"));
 }
 
 /// The run reached Done, D repeated and sent nothing of its own, and A and B decoded

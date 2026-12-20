@@ -30,6 +30,9 @@
   --tl-lane: #1c4b57;
   --tl-axis: #586e75;
   --tl-busy: #b58900;
+  /* The outline of a digipeater's repeat, on the timeline and in its legend. */
+  --tl-repeat: var(--text-strong);
+  --tl-repeat-width: 1.5px;
 
   /* Burst grid (components/burst-draw.ts), read by the canvas through getComputedStyle.
      Roles differ in lightness as well as hue: pilots stand out most against the plot,
@@ -474,9 +477,8 @@ input[type="checkbox"] {
   border: 2px dashed var(--fail);
 }
 
-/* Matches `.timeline .repeat`. */
 .legend .repeat::before {
-  border: 1.5px dotted var(--text-strong);
+  border: var(--tl-repeat-width) dotted var(--tl-repeat);
 }
 
 .log {
@@ -531,8 +533,8 @@ input[type="checkbox"] {
 }
 
 .timeline .repeat {
-  stroke: var(--text-strong);
-  stroke-width: 1.5;
+  stroke: var(--tl-repeat);
+  stroke-width: var(--tl-repeat-width);
   stroke-dasharray: 2 2;
 }
 

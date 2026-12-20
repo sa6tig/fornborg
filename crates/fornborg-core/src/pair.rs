@@ -3,9 +3,9 @@
 //! A stopgap copy of the stepping of `vardefm-tnc/src/simpair.rs` (sim-pair), without
 //! its TCP ports, thread, pacing and recording. Like sim-pair, the stepping takes any
 //! number of stations and sends each transmission to every station that hears the
-//! sender, as a [`Topology`] says. Station seeds are derived as sim-pair derives them:
-//! A, B, then the digipeaters in index order. Every station that hears a transmission
-//! gets the same channel noise.
+//! sender, as a [`Topology`] says. Each station's seed follows from its index; for
+//! the pair and the chain A - D - B that gives the seeds sim-pair gives them. Every
+//! station that hears a transmission gets the same channel noise.
 
 use std::sync::Arc;
 use vardefm_engine::host::valid_call;
@@ -477,6 +477,14 @@ mod tests {
         assert_eq!(pair.topology(), &Topology::pair());
         assert_eq!(pair.topology().hears, [[false, true], [true, false]]);
         assert_eq!(pair.topology().order, [A, B]);
+    }
+
+    #[test]
+    fn the_chain_names_each_station_at_its_index_and_makes_d_the_digipeater() {
+        let chain = Topology::chain("LA3DDD");
+        assert_eq!([&chain.names[A], &chain.names[B], &chain.names[D]], ["A", "B", "D"]);
+        assert_eq!(chain.digi, [None, None, Some("LA3DDD".into())]);
+        assert_eq!(chain.order, [A, D, B]);
     }
 
     #[test]

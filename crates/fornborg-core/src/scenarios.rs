@@ -213,9 +213,6 @@ pub struct Digipeated(Clean);
 impl Digipeated {
     /// D's call sign, which A names after `VIA`.
     pub const CALL: &str = "LA3DDD";
-    // Clean's channel: the scenario shows the routing, not losses.
-    pub const CNR_DB: f32 = 20.0;
-    pub const SEED: u64 = 1;
 }
 
 impl Default for Digipeated {
@@ -236,12 +233,8 @@ both ends wait longer for answers, so the call takes more than twice as long as 
     }
 
     fn defaults(&self) -> PairConfig {
-        PairConfig {
-            cnr_db: Some(Self::CNR_DB),
-            seed: Self::SEED,
-            topology: Topology::chain(Self::CALL),
-            ..PairConfig::default()
-        }
+        // Clean's channel: the scenario shows the routing, not losses.
+        PairConfig { topology: Topology::chain(Self::CALL), ..PairConfig::default() }
     }
 
     fn start(&mut self, pair: &mut Pair) {
