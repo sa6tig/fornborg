@@ -408,7 +408,10 @@ input[type="checkbox"] {
 .controls output {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  min-width: 4.5ch;
+  /* A slider keeps its width while it steps only if its value label does: each label fits in 7ch
+     ("30.0 dB") or is padded to a fixed number of characters, and never shrinks. */
+  flex: none;
+  min-width: 7ch;
 }
 
 .controls .actions {

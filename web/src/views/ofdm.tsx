@@ -179,8 +179,10 @@ export function Ofdm() {
               disabled={max <= 1}
               onInput={(e) => (ncw.value = Number(e.currentTarget.value))}
             />
+            {/* Figure spaces, as wide as a digit, pad the count to max's digits so the label
+                keeps its width while the slider steps. */}
             <output>
-              {ncw} of {max}
+              {String(ncw.value).padStart(String(max).length, "\u2007")} of {max}
             </output>
           </span>
         </label>
