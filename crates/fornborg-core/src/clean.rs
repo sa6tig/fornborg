@@ -1,7 +1,7 @@
 //! The clean scenario: A calls B, sends a fixed text and disconnects. The other
 //! scenarios run the same call under other conditions, or with another text.
 
-use crate::pair::{Event, Pair, PairConfig, A, B, CALL_A, CALL_B};
+use crate::pair::{Event, Pair, PairConfig, A, B, C, CALL_A, CALL_B};
 use crate::session::{Scenario, State};
 use vardefm_engine::HostOut;
 
@@ -17,6 +17,8 @@ pub struct Clean {
     b_listens: bool,
     /// The digipeater A connects through; None for a direct connect.
     via: Option<&'static str>,
+    /// The call sign of the silent third station C; None when there is no C.
+    bystander: Option<&'static str>,
     disconnected: [bool; 2],
     /// B has reported CONNECTED. Until then B has nothing to disconnect from.
     b_connected: bool,
@@ -38,6 +40,7 @@ impl Clean {
             cap_s,
             b_listens: true,
             via: None,
+            bystander: None,
             disconnected: [false; 2],
             b_connected: false,
             received: Vec::new(),
@@ -61,9 +64,18 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
         Self { via: Some(digi), ..Self::default() }
     }
 
+    /// The same call, overheard by a station C whose call is `call`, which never listens
+    /// for a connect and so never transmits.
+    pub(crate) fn overheard_by(call: &'static str) -> Self {
+        Self { bystander: Some(call), ..Self::default() }
+    }
+
     pub(crate) fn call(&mut self, pair: &mut Pair) {
         pair.host_line(A, &format!("MYCALL {CALL_A}"));
         pair.host_line(B, &format!("MYCALL {CALL_B}"));
+        if let Some(call) = self.bystander {
+            pair.host_line(C, &format!("MYCALL {call}"));
+        }
         if self.b_listens {
             pair.host_line(B, "LISTEN ON");
         }

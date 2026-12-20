@@ -43,8 +43,7 @@ pub const B: usize = 1;
 /// The digipeater of [`Topology::chain`].
 pub const D: usize = 2;
 /// The third station of [`Topology::mesh`].
-#[cfg(test)]
-const C: usize = 2;
+pub const C: usize = 2;
 /// A's call sign, which the scenarios set with MYCALL.
 pub const CALL_A: &str = "LA1AAA";
 /// B's call sign, which the scenarios set with MYCALL.
@@ -111,8 +110,7 @@ impl Topology {
     }
 
     /// A, B and C in a full mesh, each hearing both others, with C's call sign `call`.
-    #[cfg(test)]
-    fn mesh(call: &str) -> Self {
+    pub fn mesh(call: &str) -> Self {
         Self {
             names: vec!["A".into(), "B".into(), "C".into()],
             hears: vec![vec![false, true, true], vec![true, false, true], vec![true, true, false]],

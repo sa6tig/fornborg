@@ -1,4 +1,5 @@
-//! The call of [`Clean`] under harder conditions, with more data, or through a digipeater.
+//! The call of [`Clean`] under harder conditions, with more data, through a digipeater, or
+//! overheard by a third station.
 
 use crate::clean::Clean;
 use crate::pair::{Event, Pair, PairConfig, Topology};
@@ -22,10 +23,13 @@ impl Variant {
     const BULK_CAP_S: f64 = 1200.0;
     /// D's call sign in [`Variant::digipeater`], which A names after `VIA`.
     const DIGI_CALL: &str = "LA3DDD";
+    /// C's call sign in [`Variant::bystander`].
+    const BYSTANDER_CALL: &str = "LA4CCC";
 
-    // The CNR and seeds of the marginal and fading scenarios come from runs over seeds
-    // 1 to 40: the lowest CNR at which none of them failed. That close to the failing
-    // CNR only some seeds lose bursts, so the marginal default seed is one that does.
+    // The CNR and seeds of the marginal, fading and bystander scenarios come from runs
+    // over seeds 1 to 40: the lowest CNR at which none of them failed. That close to the
+    // failing CNR only some seeds lose bursts, so the marginal default seed is one that
+    // does, and the bystander default seed one where B misses a burst that C decodes.
 
     /// The clean call near the noise floor.
     pub fn marginal() -> Self {
@@ -134,6 +138,24 @@ one.",
             // Clean's channel: the scenario shows the routing, not losses.
             defaults: PairConfig { topology: Topology::chain(Self::DIGI_CALL), ..PairConfig::default() },
             clean: Clean::via(Self::DIGI_CALL),
+        }
+    }
+
+    /// The clean call near the noise floor in a full mesh, where a third station C hears
+    /// both ends and never transmits.
+    pub fn bystander() -> Self {
+        Self {
+            name: "bystander",
+            description: "A calls B near the noise floor, sends a text and disconnects, while a third station \
+C hears both and stays silent. Each burst is for one station only: one that B misses is lost and resent, \
+even when C decoded it.",
+            defaults: PairConfig {
+                cnr_db: Some(5.5),
+                seed: 14,
+                topology: Topology::mesh(Self::BYSTANDER_CALL),
+                ..PairConfig::default()
+            },
+            clean: Clean::overheard_by(Self::BYSTANDER_CALL),
         }
     }
 }

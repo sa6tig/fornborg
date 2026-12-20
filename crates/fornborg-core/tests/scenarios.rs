@@ -7,10 +7,10 @@
 
 mod common;
 
-use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, D};
+use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, C, D};
 use vardefm_modem::{Kind, LEVELS};
 
-/// The seeds on which the marginal, fading and digipeater scenarios must still get through
+/// The seeds on which the marginal, fading, bystander and digipeater scenarios must still get through
 /// at their CNR (digipeater at `ROUTED_CNR_DB`).
 const SEEDS: std::ops::RangeInclusive<u64> = 1..=40;
 
@@ -131,6 +131,11 @@ fn town_car_gets_through_on_every_seed() {
 #[test]
 fn fast_car_gets_through_on_every_seed() {
     assert_eq!(failed_seeds("fast-car"), Vec::<u64>::new());
+}
+
+#[test]
+fn bystander_gets_through_on_every_seed() {
+    assert_eq!(failed_seeds("bystander"), Vec::<u64>::new());
 }
 
 #[test]
@@ -270,4 +275,31 @@ fn every_burst_of_a_direct_call_is_for_the_other_end() {
 fn every_burst_of_a_routed_call_is_for_its_next_hop_with_resends() {
     let (_, log) = run_routed(1);
     addressed_along_the_route(&log, true);
+}
+
+/// Bursts for B that B did not decode in full but C did. A burst counts as decoded at a
+/// station when it reports the burst's header with every codeword good between the
+/// burst's start and 0.1 s past its end, the bound `carried_by_d_alone` explains.
+fn lost_at_b_decoded_at_c(log: &[Event]) -> usize {
+    let decoded_at = |s: usize, start: f64, end: f64, header| {
+        log.iter().any(|r| {
+            matches!(r, Event::Rx { t, station, header: h, codewords_ok, .. }
+                if *station == s && h == header && start <= *t && *t <= end + 0.1 && *codewords_ok == usize::from(h.ncw))
+        })
+    };
+    log.iter()
+        .filter(|e| {
+            let Event::Tx { t, header, seconds, addressee: Some(B), .. } = e else { return false };
+            let end = t + f64::from(*seconds);
+            !decoded_at(B, *t, end, header) && decoded_at(C, *t, end, header)
+        })
+        .count()
+}
+
+#[test]
+fn bystander_loses_bursts_for_b_that_c_decoded_and_c_never_transmits() {
+    let (session, log) = run("bystander", None);
+    assert_eq!(session.state(), State::Done, "ended at {:.2} s", session.now());
+    assert!(!log.iter().any(|e| matches!(e, Event::Tx { station: C, .. })), "C transmitted: {log:#?}");
+    assert!(lost_at_b_decoded_at_c(&log) > 0, "{log:#?}");
 }
