@@ -13,6 +13,7 @@ import {
   readPalette,
   regions,
   stftBin,
+  symbolCount,
 } from "../components/burst-draw";
 import {
   drawConstellation,
@@ -253,7 +254,7 @@ export function Ofdm() {
 }
 
 function status(m: BurstMeta, builds: Record<string, number>, ms: number, busy: boolean) {
-  const symbols = m.leaderSymbols + 2 + m.headerSymbols + m.payloadSymbols;
+  const symbols = symbolCount(m);
   const built = builds[m.mode];
   return (
     `${m.mode}, level ${m.level} (${m.levelName}), ${m.ncw} codeword${m.ncw > 1 ? "s" : ""}: ` +
