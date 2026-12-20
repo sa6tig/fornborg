@@ -92,6 +92,11 @@ and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
 - The page is served cross-origin isolated (COOP and COEP, in `web/public/_headers` and mirrored in
   `web/vite.config.ts`; keep the two in step). Load nothing from another origin: no fonts, scripts
   or embeds from a CDN. Links to other sites are fine.
+- `_headers` also sets a strict Content Security Policy: no inline scripts or styles, no `eval`
+  (only `'wasm-unsafe-eval'`). Set styles through the DOM (`el.style`, Preact `style={}`), never as
+  an inline `<style>` or a `style="..."` string in `innerHTML`. The preview server sends the same
+  policy (`hardening` in `web/vite.config.ts`); the dev server does not, so check new resources with
+  `npm run preview`.
 
 ## Git workflow
 
