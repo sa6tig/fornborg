@@ -4,8 +4,9 @@
 //! its TCP ports, thread, pacing and recording. Like sim-pair, the stepping takes any
 //! number of stations and sends each transmission to every station that hears the
 //! sender, as a [`Topology`] says. Each station's seed follows from its index; for
-//! the pair and the chain A - D - B that gives the seeds sim-pair gives them. Every
-//! station that hears a transmission gets the same channel noise.
+//! the pair and the chain A - D - B that gives the seeds sim-pair gives them. Each
+//! station that hears a transmission gets its own noise and fading, at the one CNR
+//! that all links share (see `Pair::start_tx`).
 //!
 //! Each transmission also names the station it is for, its addressee, so the page can
 //! tell a burst lost at the station that needed it from one only a bystander missed.
@@ -557,14 +558,23 @@ impl Pair {
         self.heard[d].iter().rev().find(|(h, _)| same(h)).and_then(|(_, far_end)| *far_end)
     }
 
+    /// Sends `tx` through the channel once per station that hears `i`, each with its own
+    /// seed, so each link gets its own noise and fading; all links share one channel
+    /// config, and so one CNR. The first hearer's seed depends on the transmission alone,
+    /// which keeps a pair's seeds those of sim-pair; each further hearer's is offset by a
+    /// multiple of 2^32, past any transmission count. The monitor plays what the first
+    /// hearer gets.
     fn start_tx(&mut self, i: usize, tx: TxStart) {
-        let seed = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
-        let channel = FmChannelConfig { seed, ..self.channel.clone() };
-        let heard: Arc<[f32]> = transmit(&channel, &tx.audio).into();
-        for j in (0..self.stations.len()).filter(|&j| self.topology.hears[j][i]) {
-            self.incoming[j].push((self.t, heard.clone()));
+        let base = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
+        let hearers = (0..self.stations.len()).filter(|&j| self.topology.hears[j][i]);
+        for (k, j) in (0u64..).zip(hearers) {
+            let channel = FmChannelConfig { seed: base.wrapping_add(k << 32), ..self.channel.clone() };
+            let heard: Arc<[f32]> = transmit(&channel, &tx.audio).into();
+            if k == 0 {
+                self.on_air.push((self.t, i, heard.clone()));
+            }
+            self.incoming[j].push((self.t, heard));
         }
-        self.on_air.push((self.t, i, heard));
         self.tx_count += 1;
         self.tx_end[i] = Some(self.t + tx.audio.len() as u64);
     }
@@ -758,6 +768,20 @@ mod tests {
             |f: &[[f32; CHANNELS]]| (f.iter().map(|f| f64::from(f[0]).powi(2)).sum::<f64>() / f.len() as f64).sqrt();
         let ratio = rms(&d) / rms(&a);
         assert!((ratio / f64::from(CENTRE) - 1.0).abs() < 0.02, "D's level is {ratio} of A's");
+    }
+
+    #[test]
+    fn each_hearer_gets_its_own_noise_and_the_monitor_plays_the_first() {
+        let mut pair = chain_pair();
+        pair.set_audio(true);
+        pair.host_line(D, "CONNECT LA3DDD LA2BBB");
+        while pair.on_air.is_empty() {
+            pair.step();
+        }
+        let [(_, at_a), (_, at_b)] = [&pair.incoming[A][0], &pair.incoming[B][0]];
+        assert_eq!(at_a.len(), at_b.len());
+        assert_ne!(at_a, at_b);
+        assert!(Arc::ptr_eq(at_a, &pair.on_air[0].2));
     }
 
     /// Each Tx in `events`: (station, repeat, whether it goes towards the caller, addressee).
