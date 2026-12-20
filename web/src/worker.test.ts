@@ -3,6 +3,8 @@ import type {
   BurstRequest,
   FromWorker,
   JsEvent,
+  ProbeRequest,
+  ProbeStep,
   ScenarioInfo,
   SessionConfig,
   ToWorker,
@@ -135,6 +137,35 @@ class FakeBurst {
   }
 }
 
+/// Stands in for the wasm `Probe`: a run ends below the target after `wasm.probeTrials` trials.
+class FakeProbe {
+  /// Every run started, in order.
+  starts: { level: number; cnrDb: number; seed: number }[] = [];
+  trials = 0;
+  constructor(readonly mode: string) {
+    if (mode === "bogus") throw new Error('unknown mode "bogus": must be narrow or wide');
+    wasm.probes.push(this);
+  }
+  start(level: number, cnrDb: number, seed: number) {
+    if (level > 6) throw new Error(`no level ${level}: must be 0 to 6`);
+    this.starts.push({ level, cnrDb, seed });
+    this.trials = 0;
+  }
+  step(): string {
+    if (wasm.probeThrows) throw new Error("the run has its verdict already");
+    this.trials++;
+    const step: ProbeStep = {
+      trial: { outcome: "received", failed: 0, snrDb: 10 },
+      trials: this.trials,
+      lost: 0,
+      lo: 0,
+      hi: 1 / this.trials,
+      verdict: this.trials >= wasm.probeTrials ? "below" : null,
+    };
+    return JSON.stringify(step);
+  }
+}
+
 const wasm = vi.hoisted(() => ({
   /// What the next `init()` call returns.
   load: (): Promise<unknown> => Promise.resolve(),
@@ -147,6 +178,9 @@ const wasm = vi.hoisted(() => ({
   sessions: [] as FakeSession[],
   anatomies: [] as FakeAnatomy[],
   bursts: [] as FakeBurst[],
+  probes: [] as FakeProbe[],
+  probeTrials: 0,
+  probeThrows: false,
 }));
 
 vi.mock("../pkg/fornborg_wasm.js", () => ({
@@ -156,6 +190,7 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
   },
   Session: FakeSession,
   Anatomy: FakeAnatomy,
+  Probe: FakeProbe,
   scenarios: () => {
     if (wasm.listThrows) throw new Error('scenario "quiet": its default channel is noiseless');
     return JSON.stringify(SCENARIOS);
@@ -215,10 +250,13 @@ const audio = () => posted.flatMap((m) => (m.kind === "audio" ? [m] : []));
 
 /// Ids this test opened, closed after it.
 let opened: number[];
+/// Probe runs this test started, stopped after it.
+let probed: number[];
 
 /// Delivers `m` to the worker; resolves once the worker has handled it.
 const send = (m: ToWorker) => {
   if (m.kind === "open") opened.push(m.id);
+  if (m.kind === "probe") probed.push(m.id);
   return scope.onmessage!({ data: m });
 };
 
@@ -242,9 +280,13 @@ beforeEach(async () => {
   wasm.sessions = [];
   wasm.anatomies = [];
   wasm.bursts = [];
+  wasm.probes = [];
+  wasm.probeTrials = 5;
+  wasm.probeThrows = false;
   posted = [];
   transfers = [];
   opened = [];
+  probed = [];
   scope = {
     postMessage: (m, transfer) => {
       posted.push(m);
@@ -262,6 +304,7 @@ afterEach(async () => {
   // The worker posts through the global `self`, so a session left running
   // would post into the next test's scope.
   for (const id of opened) await send({ kind: "close", id });
+  for (const id of probed) await send({ kind: "stop", id });
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -673,5 +716,142 @@ describe("worker", () => {
       expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true),
     );
     expect(wasm.sessions[0].freed).toBe(false);
+  });
+  const probeRequest = (mode = "narrow", level = 2): ProbeRequest => ({
+    mode,
+    level,
+    cnrDb: 6.25,
+    seed: 3,
+  });
+  const steps = (id?: number) =>
+    posted.flatMap((m) =>
+      m.kind === "trial" && (id === undefined || m.id === id) ? [m.step] : [],
+    );
+  /// Every reading of the clock is 10 ms after the last, so a slice of 50 ms holds a few trials.
+  const tickingClock = () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 10));
+  };
+
+  it("posts a run's trials in order under its id, the last with the verdict", async () => {
+    await send({ kind: "probe", id: 1, request: probeRequest() });
+    await vi.waitFor(() => expect(steps().at(-1)?.verdict).toBe("below"));
+    await quiet();
+
+    expect(posted.every((m) => m.kind === "trial" && m.id === 1)).toBe(true);
+    expect(steps().map((s) => s.trials)).toEqual([1, 2, 3, 4, 5]);
+    expect(steps().map((s) => s.verdict)).toEqual([null, null, null, null, "below"]);
+    expect(wasm.probes[0].starts).toEqual([{ level: 2, cnrDb: 6.25, seed: 3 }]);
+  });
+
+  it("yields between slices of a long run, and stops posting once it is stopped", async () => {
+    tickingClock();
+    wasm.probeTrials = Infinity;
+    await send({ kind: "probe", id: 1, request: probeRequest() });
+    // The first slice runs before the message is handled; the rest come after yields.
+    const first = steps().length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(10);
+    await vi.waitFor(() => expect(steps().length).toBeGreaterThan(first));
+    await send({ kind: "stop", id: 1 });
+    const count = posted.length;
+
+    await quiet();
+    expect(posted.length).toBe(count);
+  });
+
+  it("replaces a running run with a newer one on the same modem", async () => {
+    tickingClock();
+    wasm.probeTrials = Infinity;
+    await send({ kind: "probe", id: 1, request: probeRequest() });
+    await send({ kind: "probe", id: 2, request: probeRequest("narrow", 4) });
+    const count = posted.length;
+
+    await vi.waitFor(() => expect(steps(2).length).toBeGreaterThan(10));
+    expect(posted.slice(count).every((m) => m.id === 2)).toBe(true);
+    expect(steps(2)[0].trials).toBe(1);
+    expect(wasm.probes.length).toBe(1);
+    expect(wasm.probes[0].starts.map((s) => s.level)).toEqual([2, 4]);
+  });
+
+  it("builds each mode's probe once", async () => {
+    await send({ kind: "probe", id: 1, request: probeRequest("narrow") });
+    await send({ kind: "probe", id: 2, request: probeRequest("wide") });
+    await send({ kind: "probe", id: 3, request: probeRequest("narrow") });
+    await vi.waitFor(() => expect(steps(3).at(-1)?.verdict).toBe("below"));
+
+    expect(wasm.probes.map((p) => p.mode)).toEqual(["narrow", "wide"]);
+  });
+
+  it("reports a run the wasm refuses under its id, and stops the run before it", async () => {
+    tickingClock();
+    wasm.probeTrials = Infinity;
+    await send({ kind: "probe", id: 1, request: probeRequest() });
+    await send({ kind: "probe", id: 2, request: probeRequest("bogus") });
+    let count = posted.length;
+    await quiet();
+    expect(posted.length).toBe(count);
+
+    await send({ kind: "probe", id: 3, request: probeRequest("narrow", 9) });
+    count = posted.length;
+    await quiet();
+    expect(posted.length).toBe(count);
+    expect(posted.filter((m) => m.kind === "error")).toEqual([
+      { id: 2, kind: "error", message: 'Error: unknown mode "bogus": must be narrow or wide' },
+      { id: 3, kind: "error", message: "Error: no level 9: must be 0 to 6" },
+    ]);
+  });
+
+  it("reports an error from a trial under the run's id and posts no more", async () => {
+    wasm.probeThrows = true;
+    await send({ kind: "probe", id: 1, request: probeRequest() });
+    await quiet();
+
+    expect(posted).toEqual([
+      { id: 1, kind: "error", message: "Error: the run has its verdict already" },
+    ]);
+  });
+
+  it("starts nothing for a run stopped during the wasm load", async () => {
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const started = send({ kind: "probe", id: 1, request: probeRequest() });
+    await send({ kind: "stop", id: 1 });
+    load.resolve();
+    await started;
+
+    expect(posted).toEqual([]);
+    expect(wasm.probes).toEqual([]);
+  });
+
+  it("starts only the newest of runs that wait for the wasm load together", async () => {
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const first = send({ kind: "probe", id: 1, request: probeRequest() });
+    const second = send({ kind: "probe", id: 2, request: probeRequest("narrow", 4) });
+    load.resolve();
+    await Promise.all([first, second]);
+    await vi.waitFor(() => expect(steps(2).at(-1)?.verdict).toBe("below"));
+
+    expect(posted.every((m) => m.id === 2)).toBe(true);
+    expect(wasm.probes[0].starts).toEqual([{ level: 4, cnrDb: 6.25, seed: 3 }]);
+  });
+
+  it("runs a probe and an unpaced session side by side", async () => {
+    tickingClock();
+    wasm.probeTrials = Infinity;
+    await send({ kind: "open", id: 1, config: config(0, false, null) });
+    await send({ kind: "probe", id: 2, request: probeRequest() });
+    const count = posted.length;
+
+    await vi.waitFor(() => {
+      const later = posted.slice(count);
+      expect(later.filter((m) => m.kind === "events" && m.id === 1).length).toBeGreaterThan(2);
+      expect(later.filter((m) => m.kind === "trial" && m.id === 2).length).toBeGreaterThan(2);
+    });
+    await send({ kind: "stop", id: 2 });
+    expect(wasm.sessions[0].freed).toBe(false);
+    await send({ kind: "close", id: 1 });
+    expect(wasm.sessions[0].freed).toBe(true);
   });
 });

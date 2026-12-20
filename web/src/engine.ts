@@ -2,6 +2,7 @@ import type {
   BurstData,
   BurstRequest,
   FromWorker,
+  ProbeRequest,
   ScenarioInfo,
   SessionConfig,
   ToWorker,
@@ -12,6 +13,8 @@ type Handler = (m: FromWorker) => void;
 let worker: Worker | undefined;
 let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
+/// The probe run, apart from the session: the two run side by side in the worker.
+let probing: { id: number; handler: Handler } | undefined;
 /// The scenario list, asked for once and kept; forgotten if the asking fails.
 let list: Promise<ScenarioInfo[]> | undefined;
 
@@ -40,6 +43,14 @@ const get = () => {
       else waiting.reject(new Error(`a ${e.data.kind} reply to a ${waiting.kind} request`));
       return;
     }
+    if (e.data.id === probing?.id) {
+      const { handler } = probing;
+      const last =
+        e.data.kind === "error" || (e.data.kind === "trial" && e.data.step.verdict !== null);
+      if (last) probing = undefined;
+      handler(e.data);
+      return;
+    }
     if (e.data.id !== active?.id) return;
     const { handler } = active;
     if (e.data.kind === "end" || e.data.kind === "error") active = undefined;
@@ -50,6 +61,11 @@ const get = () => {
   w.onerror = (e) => {
     const message = e.message || "the worker failed to load; has npm run wasm been run?";
     if (active) active.handler({ id: active.id, kind: "error", message });
+    if (probing) {
+      const { id, handler } = probing;
+      probing = undefined;
+      handler({ id, kind: "error", message });
+    }
     for (const r of requests.values()) r.reject(new Error(message));
     requests.clear();
     w.terminate();
@@ -122,4 +138,24 @@ export function close(id: number) {
   if (active?.id !== id) return;
   active = undefined;
   send({ kind: "close", id });
+}
+
+/// Starts a run of trials, apart from any open session, replacing the run before; the
+/// replaced run's handler gets a last `error`. `handler` sees only this run's messages:
+/// a `trial` per trial, the last one with a verdict, or an `error`. Returns its id for
+/// `stopProbe`. The replaced run's handler runs inside `probe`, as for `open`.
+export function probe(request: ProbeRequest, handler: Handler): number {
+  const id = nextId++;
+  const replaced = probing;
+  probing = { id, handler };
+  get().postMessage({ kind: "probe", id, request } satisfies ToWorker);
+  replaced?.handler({ id: replaced.id, kind: "error", message: "replaced by a newer run" });
+  return id;
+}
+
+/// Stops run `id` if it is still the running one.
+export function stopProbe(id: number) {
+  if (probing?.id !== id) return;
+  probing = undefined;
+  send({ kind: "stop", id });
 }

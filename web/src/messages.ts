@@ -166,13 +166,47 @@ export type BurstData = {
   ms: number;
 };
 
+/// What a probe request names: a run of trials at `level` (0 to 6) in `mode`, through a
+/// channel at `cnrDb`, dB. `seed` is a whole number that fits a u32; it picks the data
+/// and noise of every trial.
+export type ProbeRequest = { mode: string; level: number; cnrDb: number; seed: number };
+
+/// Mirrors `JsTrial` in `crates/fornborg-wasm/src/lib.rs`. `received`: header and every
+/// codeword as sent. `missed`: the receiver returned no burst. `wrong-header`: it returned
+/// one with another header. `codewords`: `failed` of the burst's codewords were lost.
+/// `snrDb`: the receiver's estimate, null where it returned no burst.
+export type ProbeTrial = {
+  outcome: "received" | "missed" | "wrong-header" | "codewords";
+  failed: number;
+  snrDb: number | null;
+};
+
+/// The verdict of a run: frame error rate below, above or not told apart from the target.
+export type Verdict = "below" | "above" | "undecided";
+
+/// Mirrors `JsStep` in `crates/fornborg-wasm/src/lib.rs`: one trial of a run. `trials` and
+/// `lost` count the run so far; `lo` and `hi` bound its frame error rate. A `verdict`
+/// other than null ends the run.
+export type ProbeStep = {
+  trial: ProbeTrial;
+  trials: number;
+  lost: number;
+  lo: number;
+  hi: number;
+  verdict: Verdict | null;
+};
+
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
 /// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
 /// `scenarios` asks for the list of scenarios and `burst` for one burst, with no session;
 /// their `id` names the reply, not a session, and comes from the same count as the sessions' ids.
+/// `probe` starts a run of trials, apart from any session; at most one run exists, and a
+/// new one replaces the one before. `stop` ends run `id`; `close` is for sessions only.
 export type ToWorker =
   | { kind: "open"; id: number; config: SessionConfig }
+  | { kind: "probe"; id: number; request: ProbeRequest }
+  | { kind: "stop"; id: number }
   | { kind: "scenarios"; id: number }
   | { kind: "burst"; id: number; request: BurstRequest }
   | { kind: "speed"; id: number; speed: number }
@@ -182,7 +216,8 @@ export type ToWorker =
 /// Every message carries the id of the session or request it answers, so the page
 /// can drop the stragglers of a session it has closed. A `scenarios` or `burst` request
 /// gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays are
-/// transferred, not copied.
+/// transferred, not copied. A run sends one `trial` per trial, in order, until one with a
+/// verdict or an `error`.
 export type FromWorker = { id: number } & (
   | { kind: "scenarios"; scenarios: ScenarioInfo[] }
   | { kind: "burst"; burst: BurstData }
@@ -192,6 +227,7 @@ export type FromWorker = { id: number } & (
   | AudioBatch
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
+  | { kind: "trial"; step: ProbeStep }
   | { kind: "error"; message: string }
 );
 
