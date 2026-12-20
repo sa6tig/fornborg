@@ -1,6 +1,6 @@
 //! Each scenario at its own defaults reaches the outcome it is meant to show.
 //!
-//! Marginal and the fading scenarios run close to the CNR at which the call fails,
+//! The marginal and fading scenarios run close to the CNR at which the call fails,
 //! and their default seeds are ones that lose bursts. A vardeFM change can move that
 //! edge for any of them: then the scenario needs retuning, which is not a regression
 //! of the modem.
@@ -10,8 +10,8 @@ mod common;
 use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, D};
 use vardefm_modem::{Kind, LEVELS};
 
-/// The seeds on which Marginal, the fading scenarios and Digipeater must still get through
-/// at their CNR (Digipeater at `ROUTED_CNR_DB`).
+/// The seeds on which the marginal, fading and digipeater scenarios must still get through
+/// at their CNR (digipeater at `ROUTED_CNR_DB`).
 const SEEDS: std::ops::RangeInclusive<u64> = 1..=40;
 
 fn named(name: &str) -> Box<dyn Scenario> {
@@ -179,12 +179,12 @@ fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
     }
 }
 
-/// The lowest CNR at which Digipeater got through on every seed in [`SEEDS`], found as
-/// Marginal's was. Its default channel loses nothing, so the routed session's retries
+/// The lowest CNR at which the digipeater scenario got through on every seed in [`SEEDS`], found as
+/// the marginal scenario's was. Its default channel loses nothing, so the routed session's retries
 /// and resends through D are tested here.
 const ROUTED_CNR_DB: f32 = 5.5;
 
-/// Digipeater at `ROUTED_CNR_DB` with `seed`.
+/// The digipeater scenario at `ROUTED_CNR_DB` with `seed`.
 fn run_routed(seed: u64) -> (Session, Vec<Event>) {
     let cfg = PairConfig { cnr_db: Some(ROUTED_CNR_DB), seed, ..named("digipeater").defaults() };
     common::run(&cfg, named("digipeater"))
@@ -206,7 +206,7 @@ fn digipeater_loses_bursts_and_resends_through_d_near_the_noise_floor() {
     assert!(sent > clean_sent, "{sent} bursts against {clean_sent}");
 }
 
-/// Digipeater at its defaults logs exactly the run in `digipeater-seed-1.log`, as Clean
+/// The digipeater scenario at its defaults logs exactly the run in `digipeater-seed-1.log`, as Clean
 /// does in `clean-seed-1.log`. It pins what Clean's log cannot: D's station seed, its
 /// repeats, and the routing of each burst through it.
 #[test]

@@ -14,7 +14,7 @@ pub use bits::{Coded, Place};
 pub use clean::Clean;
 pub use pair::{ConfigError, Event, Pair, PairConfig, Topology, A, B, CHANNELS, D, KEYUP_S, MONITOR_GAIN, STEP};
 pub use rustfft::num_complex::Complex32;
-pub use scenarios::{Bulk, Digipeated, Faded, Marginal, NoAnswer};
+pub use scenarios::Variant;
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;
 pub use vardefm_modem::{Detector, LEVELS};
@@ -24,13 +24,13 @@ pub use vardefm_sim::Fading;
 pub fn scenarios() -> Vec<Box<dyn Scenario>> {
     vec![
         Box::new(Clean::default()),
-        Box::new(Marginal::default()),
-        Box::new(Faded::walking()),
-        Box::new(Faded::town_car()),
-        Box::new(Faded::fast_car()),
-        Box::new(Bulk::default()),
-        Box::new(NoAnswer::default()),
-        Box::new(Digipeated::default()),
+        Box::new(Variant::marginal()),
+        Box::new(Variant::walking()),
+        Box::new(Variant::town_car()),
+        Box::new(Variant::fast_car()),
+        Box::new(Variant::bulk()),
+        Box::new(Variant::no_answer()),
+        Box::new(Variant::digipeater()),
     ]
 }
 

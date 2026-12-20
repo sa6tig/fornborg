@@ -632,7 +632,7 @@ mod tests {
         let fast_car = list.iter().find(|s| s["name"] == "fast-car").unwrap();
         assert_eq!(
             fast_car["defaults"]["fading"],
-            fornborg_core::Faded::fast_car().defaults().fading.unwrap().to_string()
+            fornborg_core::Variant::fast_car().defaults().fading.unwrap().to_string()
         );
     }
 
@@ -797,7 +797,7 @@ mod tests {
             let session = build("wide", 7.0, 3.0, None, "mf", Some(name)).unwrap();
             assert_eq!(s["stations"], json(session.topology()), "{name}");
         }
-        let chain = json(&Topology::chain(fornborg_core::Digipeated::CALL));
+        let chain = json(&Topology::chain(fornborg_core::Variant::DIGI_CALL));
         let on_chain: Vec<&Value> = list.iter().filter(|s| s["stations"] == chain).map(|s| &s["name"]).collect();
         assert_eq!(on_chain, ["digipeater"]);
     }
