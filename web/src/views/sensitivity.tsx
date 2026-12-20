@@ -90,10 +90,6 @@ export function Sensitivity() {
     };
   }, []);
 
-  useEffect(() => {
-    if (svg.current) draw(svg.current, trials.value);
-  }, [trials.value]);
-
   // The live point and a search's runs belong to their mode, level and detector, so they show
   // only while the pickers name them.
   const r = ran.value;
@@ -108,6 +104,12 @@ export function Sensitivity() {
     x.level === level.value;
   const point = !k && here(r) && step ? { cnrDb: r.cnrDb, step } : undefined;
   const shown = here(k) ? k : undefined;
+  /// Whether the last run or search is of the picked mode, level and detector: its tiles and
+  /// text, like its points on the chart, show only then, so none is read as another pick's.
+  const current = k ? here(k) : r === undefined || here(r);
+  useEffect(() => {
+    if (svg.current) draw(svg.current, current ? trials.value : []);
+  }, [trials.value, current]);
   useEffect(() => {
     if (!chart.current) return;
     waterfall.draw(chart.current, {
@@ -217,9 +219,10 @@ export function Sensitivity() {
   const names = levels.value ?? [];
   const running = busy.value !== undefined;
   const around = recordedDb(mode.value, level.value);
-  const s = last.value;
+  const s = current ? last.value : undefined;
   const status = () => {
     if (error.value !== undefined) return `error: ${error.value}`;
+    if (!current) return "";
     if (!s) {
       if (running) return "Building the modem...";
       return stopped.value && (ran.value || search.value) ? "stopped before a verdict" : "";
@@ -398,7 +401,7 @@ export function Sensitivity() {
           aria-label="One tile per trial, in order"
         />
         <figcaption>
-          {k && (
+          {k && current && (
             <p class="probe-status">
               <span class={k.end ? "verdict" : undefined}>{found()}</span>
               {k.runs.length > 0 && <span class="runs">{runsText(k.runs)}</span>}

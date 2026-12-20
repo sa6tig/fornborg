@@ -319,9 +319,10 @@ impl Probe {
 pub const KNEE_STEP_DB: f32 = 0.25;
 /// The starting bracket, dB below and above the point a search starts around: the level's
 /// recorded decoder-only point. The whole receiver loses bursts the decoder alone would keep,
-/// so its knee lies right of that point. `knee_per_level` (seed 1) found it at most 0.35 dB right
-/// of the point at levels 2 to 6 and wide level 1, 1.1 dB at narrow level 1, 1.4 dB at wide
-/// level 0 and 2.0 dB at narrow level 0, which detection and the header limit; none left of it
+/// so its knee lies right of that point. `knee_per_level` (seed 1, both detectors) found it at
+/// most 0.35 dB right of the point at levels 2 to 6 and wide level 1. Narrow level 1 and level
+/// 0, which detection and the header limit, lie farther right: with Schmidl-Cox up to 2.0 dB
+/// (narrow level 0), with the matched filter up to 0.9 dB (wide level 0). None lay left of it
 /// by more than 0.05 dB. The bracket leaves 2 dB below and 4 dB above those. 8 dB on the 0.25 dB
 /// grid halves to [`KNEE_STEP_DB`] in five verdicts, fewer when a run ends undecided.
 pub const KNEE_BELOW_DB: f32 = 2.0;
@@ -736,8 +737,9 @@ mod tests {
         assert_eq!(p.start_knee(7, 5.0, 1), Err(ProbeError::UnknownLevel(7)));
     }
 
-    /// Finds the knee of every level of both modes with the search the page runs, and reports
-    /// it beside the recorded decoder-only point, with the verdicts and trials it took.
+    /// Finds the knee of every level of both modes, with each detector, by the search the page
+    /// runs, and reports it beside the recorded decoder-only point, with the verdicts and trials
+    /// it took. Takes about 10 min.
     /// `cargo test --release -p fornborg-core knee_per_level -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -747,25 +749,28 @@ mod tests {
             ("wide", [4.86, 6.15, 8.01, 10.91, 14.95, 20.61, 24.18]),
         ];
         for (mode, cnrs) in points {
-            let p = Probe::new(mode, Detector::SchmidlCox).unwrap();
-            for (level, recorded) in cnrs.into_iter().enumerate() {
-                let t0 = std::time::Instant::now();
-                let mut knee = p.start_knee(level as u8, recorded, 1).unwrap();
-                let (mut trials, mut verdicts) = (0, Vec::new());
-                while knee.end().is_none() {
-                    p.step_knee(&mut knee).unwrap();
-                    trials += 1;
-                    if let Some(v) = knee.run().verdict() {
-                        verdicts.push(format!("{:.2} {v:?} n={}", knee.run().cnr_db(), knee.run().tally().trials));
+            for detector in [Detector::SchmidlCox, Detector::MatchedFilter] {
+                let p = Probe::new(mode, detector).unwrap();
+                for (level, recorded) in cnrs.into_iter().enumerate() {
+                    let t0 = std::time::Instant::now();
+                    let mut knee = p.start_knee(level as u8, recorded, 1).unwrap();
+                    let (mut trials, mut verdicts) = (0, Vec::new());
+                    while knee.end().is_none() {
+                        p.step_knee(&mut knee).unwrap();
+                        trials += 1;
+                        if let Some(v) = knee.run().verdict() {
+                            verdicts.push(format!("{:.2} {v:?} n={}", knee.run().cnr_db(), knee.run().tally().trials));
+                        }
                     }
-                }
-                let end = knee.end().unwrap();
-                println!(
-                    "{mode} level {level}: recorded {recorded:.2} dB, knee {:?} ({end:?}), {trials} trials in {:?}: {}",
+                    let end = knee.end().unwrap();
+                    println!(
+                    "{mode} {} level {level}: recorded {recorded:.2} dB, knee {:?} ({end:?}), {trials} trials in {:?}: {}",
+                    detector.name(),
                     end.knee_db(),
                     t0.elapsed(),
                     verdicts.join(", ")
                 );
+                }
             }
         }
     }

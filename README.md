@@ -42,8 +42,8 @@ The sensitivity view draws vardeFM's recorded level curves from `web/src/baselin
 `just baseline` converts from vardeFM's `crates/vardefm-modem/perf/levels.toml` at the pinned rev
 (Python 3.11 or later, run through uv). CI fails when the committed file no longer matches the
 pinned rev. The ignored test `knee_per_level` in `crates/fornborg-core/src/sensitivity.rs` runs the
-view's knee search natively for every level of both modes, with vardeFM's default detector, and
-prints each knee beside its recorded point.
+view's knee search natively for every level of both modes, with both detectors, and prints each knee
+beside its recorded point.
 
 `crates/fornborg-core/src/bits.rs` copies vardeFM's private burst bit layout until vardeFM exposes
 it; a test requires the copy to modulate to vardeFM's own audio sample for sample.

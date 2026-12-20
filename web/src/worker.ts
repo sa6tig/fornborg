@@ -216,7 +216,8 @@ const open = async (id: number, config: SessionConfig) => {
 };
 
 /// The modems of the probe runs, one per mode and detector, built on first use and kept for the
-/// life of the worker.
+/// life of the worker: at most four, each with its own LDPC codes, and wasm memory never
+/// shrinks. Keeping them spares a rebuild each time the visitor switches back.
 const probes = new Map<string, Probe>();
 /// The id of the probe run or knee search that steps; undefined when none does.
 let probing: number | undefined;
