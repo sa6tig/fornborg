@@ -1,6 +1,7 @@
 # fornborg
 
-[vardeFM](https://github.com/notepid/vardeFM) in the browser
+[vardeFM](https://github.com/notepid/vardeFM) in the browser. Try it live at
+<https://fornborg.sa6tig.com>!
 
 Features:
 
@@ -42,8 +43,8 @@ starts the dev server. `just --list` shows the other recipes.
 
 ## Deploy
 
-The page is live at <https://fornborg.sa6tig.com>. How it is deployed and served is in
-[deploy/README.md](deploy/README.md).
+Automatically deploys to <https://fornborg.sa6tig.com> after push to main. How it is deployed and
+served is in [deploy/README.md](deploy/README.md).
 
 ## License
 
