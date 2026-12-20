@@ -2,8 +2,8 @@ import type { ComponentType } from "preact";
 import { COPYRIGHT, LINKS } from "./links";
 import { route, startRouter } from "./router";
 import { About } from "./views/about";
-import { NetSim } from "./views/netsim";
 import { Faq } from "./views/faq";
+import { NetSim } from "./views/netsim";
 import { Ofdm } from "./views/ofdm";
 
 const ROUTES: Record<string, { title: string; view: ComponentType }> = {
