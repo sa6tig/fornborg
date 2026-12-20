@@ -6,10 +6,11 @@
 //! `cargo test --test fold -- --nocapture` prints the measured levels.
 
 use fornborg_core::{Clean, PairConfig, Session, State, CHANNELS};
+use rustfft::{num_complex::Complex, FftPlanner};
 use std::f64::consts::PI;
 
 /// The modem's sample rate, Hz.
-const FS: f64 = 48_000.0;
+const FS: f64 = vardefm_engine::RATE as f64;
 /// DFT length: 94 Hz bins.
 const N: usize = 512;
 
@@ -25,21 +26,20 @@ fn kept_and_folded(cfg: &PairConfig, until_s: f64) -> [(f64, f64); CHANNELS] {
         audio.extend(session.take_audio());
     }
     let hann: Vec<f64> = (0..N).map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / N as f64).cos()).collect();
-    let twiddle: Vec<(f64, f64)> = (0..N).map(|i| (2.0 * PI * i as f64 / N as f64).sin_cos()).collect();
+    let fft = FftPlanner::new().plan_fft_forward(N);
+    let mut bins = vec![Complex::new(0.0, 0.0); N];
     let mut out = [(0.0, 0.0); CHANNELS];
     for (ch, (kept, folded)) in out.iter_mut().enumerate() {
         let x: Vec<f64> = audio.iter().skip(ch).step_by(CHANNELS).map(|&s| f64::from(s)).collect();
         for w in x.as_chunks::<N>().0.iter().filter(|w| w.iter().any(|&s| s != 0.0)) {
-            for k in 1..N / 2 {
-                let (mut re, mut im) = (0.0, 0.0);
-                for (i, s) in w.iter().enumerate() {
-                    let (sin, cos) = twiddle[(k * i) % N];
-                    re += s * hann[i] * cos;
-                    im -= s * hann[i] * sin;
-                }
+            for ((bin, s), h) in bins.iter_mut().zip(w).zip(&hann) {
+                *bin = Complex::new(s * h, 0.0);
+            }
+            fft.process(&mut bins);
+            for (k, bin) in bins.iter().enumerate().take(N / 2).skip(1) {
                 let f = k as f64 * FS / N as f64;
                 // Power gain of the mean of two samples at `f`.
-                let p = (re * re + im * im) * (PI * f / FS).cos().powi(2);
+                let p = bin.norm_sqr() * (PI * f / FS).cos().powi(2);
                 if f < FS / 4.0 {
                     *kept += p;
                 } else {

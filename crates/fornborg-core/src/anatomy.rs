@@ -79,8 +79,18 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// The first header symbol: after the leader and the two preambles.
+    pub fn header_start(&self) -> usize {
+        self.leader + 2
+    }
+
+    /// The first payload symbol, right after the header.
+    pub fn payload_start(&self) -> usize {
+        self.header_start() + self.header
+    }
+
     pub fn symbols(&self) -> usize {
-        self.leader + 2 + self.header + self.payload
+        self.payload_start() + self.payload
     }
 }
 
@@ -256,7 +266,7 @@ impl Anatomy {
             return Err(AnatomyError::AudioLength { samples: audio.len(), expected });
         }
         let ofdm = &self.modem.ofdm;
-        let first = layout.leader + 2;
+        let first = layout.header_start();
         let part = |coded: Coded, first_symbol: usize, modulation: Modulation| {
             let bps = modulation.bits_per_symbol();
             let places = coded.slot.iter().map(|&s| place(first_symbol, &ofdm.data_idx, bps, s)).collect();
@@ -289,7 +299,7 @@ impl Anatomy {
         let ofdm = &self.modem.ofdm;
         let p = &ofdm.p;
         let nc = p.num_carriers;
-        let first = layout.leader + 2;
+        let first = layout.header_start();
         // Preamble B's body starts one cyclic prefix into the symbol after preamble A.
         let b_start = (layout.leader + 1) * p.symbol_len() + p.ncp;
         let frame = ofdm.demodulate(audio, b_start, layout.header + layout.payload)?;
@@ -391,7 +401,7 @@ fn roles(ofdm: &Ofdm, layout: &Layout) -> Vec<Role> {
     let mut pilot = vec![false; nc];
     ofdm.pilot_idx.iter().for_each(|&k| pilot[k] = true);
     let a = layout.leader;
-    let header_end = a + 2 + layout.header;
+    let header_end = layout.payload_start();
     let mut out = Vec::with_capacity(layout.symbols() * nc);
     for s in 0..layout.symbols() {
         out.extend((0..nc).map(|k| match s {
@@ -567,7 +577,7 @@ mod tests {
             let nc = p.num_carriers;
             // 16QAM: wide mode drives only levels 0 to 2 hard enough to clip.
             let b = anatomy.burst(4, 2).unwrap();
-            let start = (b.layout.leader + 2 + b.layout.header) * p.symbol_len();
+            let start = b.layout.payload_start() * p.symbol_len();
             let grid = mean_db(
                 &mut b.roles.iter().zip(&b.magnitude_db).filter(|(r, _)| **r == Role::Payload).map(|(_, &d)| d),
             );
@@ -603,7 +613,7 @@ mod tests {
     /// The header and payload cells' ideal points, as the data-carrier values `Ofdm` takes.
     fn carrier_values(ofdm: &Ofdm, b: &BurstAnatomy) -> Vec<Vec<Complex32>> {
         let nc = ofdm.p.num_carriers;
-        let first = b.layout.leader + 2;
+        let first = b.layout.header_start();
         (first..b.layout.symbols()).map(|s| ofdm.data_idx.iter().map(|&k| b.ideal[s * nc + k]).collect()).collect()
     }
 

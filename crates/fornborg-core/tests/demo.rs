@@ -3,7 +3,7 @@ mod common;
 use fornborg_core::{
     Clean, ConfigError, Detector, Event, Fading, PairConfig, Session, State, A, B, CHANNELS, KEYUP_S, STEP,
 };
-use vardefm_engine::HostOut;
+use vardefm_engine::{HostOut, RATE};
 
 fn clean(cfg: &PairConfig) -> Session {
     Session::new(cfg, Some(Box::new(Clean::default()))).unwrap()
@@ -118,13 +118,13 @@ fn unknown_mode_is_an_error() {
 
 #[test]
 fn a_doppler_at_half_the_sample_rate_is_an_error_not_a_panic() {
-    let fading = Some(Fading { doppler_hz: (FS / 2.0) as f32, k_factor: 0.0 });
+    let fading = Some(Fading::rayleigh((FS / 2.0) as f32));
     let cfg = PairConfig { fading, ..PairConfig::default() };
     assert!(matches!(Session::new(&cfg, None).err(), Some(ConfigError::Channel(_))));
 }
 
 /// The modem's sample rate, Hz.
-const FS: f64 = 48_000.0;
+const FS: f64 = RATE as f64;
 
 /// Runs with audio on until `until_s` or the end; returns each step's events and audio.
 fn run_with_audio(cfg: &PairConfig, until_s: f64) -> Vec<(Vec<Event>, Vec<f32>)> {
