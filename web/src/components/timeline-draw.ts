@@ -181,10 +181,10 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
     const missed = lost === "missed";
     const [x0, x1] = [x(tx.t), x(Math.min(end, now))];
     const ty = y(tx.station);
-    const to = judged && tx.addressee !== null ? stations.names[tx.addressee] : undefined;
+    const to = tx.addressee === null ? "unknown" : esc(stations.names[tx.addressee] ?? "unknown");
     const title =
       esc(tx.text) +
-      (to === undefined ? "\nfor: unknown, not judged" : `\nfor: ${esc(to)}`) +
+      `\nfor: ${to}${judged ? "" : ", not judged"}` +
       (missed ? "\nmissed: not detected or header failed" : "");
     const box = `x="${x0}" y="${ty}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}"`;
     const cls = `${kind(tx)}${tx.repeat ? " repeat" : ""}${judged ? "" : " unjudged"}`;

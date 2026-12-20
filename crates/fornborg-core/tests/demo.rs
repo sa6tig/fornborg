@@ -1,7 +1,8 @@
 mod common;
 
 use fornborg_core::{
-    Clean, ConfigError, Detector, Event, Fading, PairConfig, Session, State, A, B, CHANNELS, KEYUP_S, STEP,
+    Clean, ConfigError, Detector, Event, Fading, PairConfig, Session, State, A, B, CALL_A, CALL_B, CHANNELS, KEYUP_S,
+    STEP,
 };
 use vardefm_engine::HostOut;
 
@@ -71,8 +72,8 @@ fn a_session_without_a_scenario_runs_on_and_keeps_off_the_air() {
 #[test]
 fn a_session_without_a_scenario_runs_on_host_input() {
     let mut session = Session::new(&PairConfig::default(), None).unwrap();
-    session.host_line(A, "MYCALL LA1AAA");
-    session.host_line(A, "CONNECT LA1AAA LA2BBB");
+    session.host_line(A, &format!("MYCALL {CALL_A}"));
+    session.host_line(A, &format!("CONNECT {CALL_A} {CALL_B}"));
     let mut log = Vec::new();
     while session.now() < 2.0 {
         log.extend(session.step());

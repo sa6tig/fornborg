@@ -13,7 +13,7 @@ pub use anatomy::{Anatomy, AnatomyError, BurstAnatomy, Layout, Part, Role, Stft}
 pub use bits::{Coded, Place};
 pub use clean::Clean;
 pub use pair::{
-    ConfigError, Event, Pair, PairConfig, Topology, A, B, C, CALL_A, CALL_B, CHANNELS, D, KEYUP_S, MONITOR_GAIN, STEP,
+    ConfigError, Event, Pair, PairConfig, Topology, A, B, CALL_A, CALL_B, CHANNELS, D, KEYUP_S, MONITOR_GAIN, STEP,
 };
 pub use rustfft::num_complex::Complex32;
 pub use scenarios::{Bulk, Digipeated, Faded, Marginal, NoAnswer};

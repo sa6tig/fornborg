@@ -15,6 +15,7 @@
 //! session in a mesh that also has a digipeater, or a path through more than one
 //! digipeater.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use vardefm_engine::host::valid_call;
 use vardefm_engine::{HostOut, Station, TxStart};
@@ -41,7 +42,8 @@ pub const B: usize = 1;
 /// The digipeater of [`Topology::chain`].
 pub const D: usize = 2;
 /// The third station of [`Topology::mesh`].
-pub const C: usize = 2;
+#[cfg(test)]
+const C: usize = 2;
 /// A's call sign, which the scenarios set with MYCALL.
 pub const CALL_A: &str = "LA1AAA";
 /// B's call sign, which the scenarios set with MYCALL.
@@ -108,7 +110,8 @@ impl Topology {
     }
 
     /// A, B and C in a full mesh, each hearing both others, with C's call sign `call`.
-    pub fn mesh(call: &str) -> Self {
+    #[cfg(test)]
+    fn mesh(call: &str) -> Self {
         Self {
             names: vec!["A".into(), "B".into(), "C".into()],
             hears: vec![vec![false, true, true], vec![true, false, true], vec![true, true, false]],
@@ -326,10 +329,10 @@ pub struct Pair {
     /// Sample index at which each station's transmission ends.
     tx_end: Vec<Option<u64>>,
     /// The last `SENT_KEPT` transmissions, oldest first.
-    sent: Vec<Sent>,
+    sent: VecDeque<Sent>,
     /// By station, the last `HEARD_KEPT` bursts it decoded whose sender is known, oldest
     /// first, with the far end of the sender's burst.
-    heard: Vec<Vec<(Header, Option<usize>)>>,
+    heard: Vec<VecDeque<(Header, Option<usize>)>>,
     /// Current sample index.
     t: u64,
     tx_count: u64,
@@ -381,8 +384,8 @@ impl Pair {
             incoming: vec![Vec::new(); n],
             on_air: Vec::new(),
             tx_end: vec![None; n],
-            sent: Vec::new(),
-            heard: vec![Vec::new(); n],
+            sent: VecDeque::new(),
+            heard: vec![VecDeque::new(); n],
             t: 0,
             tx_count: 0,
             seed: cfg.seed,
@@ -465,9 +468,9 @@ impl Pair {
                     };
                     events.push(Event::Tx { t: now, station: i, name, header, seconds, repeat, addressee });
                     if self.sent.len() == SENT_KEPT {
-                        self.sent.remove(0);
+                        self.sent.pop_front();
                     }
-                    self.sent.push(Sent { station: i, header, far_end });
+                    self.sent.push_back(Sent { station: i, header, far_end });
                     self.start_tx(i, tx);
                 }
             }
@@ -522,24 +525,35 @@ impl Pair {
         events
     }
 
-    /// Station `i` decoded `header`: remembers it with the far end of its sender's
-    /// burst, the last one sent with that exact header by a station `i` hears.
+    /// Station `i` decoded `header`: if `i` is a digipeater, remembers it with the far
+    /// end of its sender's burst, the last one sent with that exact header by a station
+    /// `i` hears.
     fn note_heard(&mut self, i: usize, header: Header) {
+        if self.topology.digi[i].is_none() {
+            return;
+        }
         let hears = &self.topology.hears[i];
         let Some(sent) = self.sent.iter().rev().find(|s| s.header == header && hears[s.station]) else { return };
         let heard = &mut self.heard[i];
         if heard.len() == HEARD_KEPT {
-            heard.remove(0);
+            heard.pop_front();
         }
-        heard.push((header, sent.far_end));
+        heard.push_back((header, sent.far_end));
     }
 
     /// The station a repeat with `header` from digipeater `d` is for: the session's end
     /// station that did not send the original, found from the last burst `d` decoded with
-    /// the same kind, session and burst id. A stopgap, as the module doc says; it assumes
-    /// one digipeater on the path.
+    /// the same kind, session, burst id and direction. Both ends can send a burst of the
+    /// same kind and id; only the direction tells them apart, since a repeat changes
+    /// nothing but the header's route field. A stopgap, as the module doc says; it
+    /// assumes one digipeater on the path.
     fn repeat_addressee(&self, d: usize, header: &Header) -> Option<usize> {
-        let same = |h: &Header| h.kind == header.kind && h.session == header.session && h.burst_id == header.burst_id;
+        let same = |h: &Header| {
+            h.kind == header.kind
+                && h.session == header.session
+                && h.burst_id == header.burst_id
+                && h.up() == header.up()
+        };
         self.heard[d].iter().rev().find(|(h, _)| same(h)).and_then(|(_, far_end)| *far_end)
     }
 
@@ -831,9 +845,21 @@ mod tests {
                 _ if up => A,
                 _ => B,
             };
-            assert!(repeat == (station == D));
+            assert_eq!(repeat, station == D, "{events:#?}");
             assert_eq!(to, Some(want), "{events:#?}");
         }
+    }
+
+    #[test]
+    fn a_repeat_is_for_the_end_its_own_direction_leads_to() {
+        // D decoded a burst from each end with the same kind, session and id; the one
+        // from B came last.
+        let mut pair = with(Topology::chain("LA3DDD")).unwrap();
+        let down = Header { kind: vardefm_modem::Kind::Data, session: 5, burst_id: 3, ..Header::default() };
+        let up = Header { flags: vardefm_modem::FLAG_UP, ..down };
+        pair.heard[D].extend([(down, Some(B)), (up, Some(A))]);
+        assert_eq!(pair.repeat_addressee(D, &down), Some(B));
+        assert_eq!(pair.repeat_addressee(D, &up), Some(A));
     }
 
     #[test]

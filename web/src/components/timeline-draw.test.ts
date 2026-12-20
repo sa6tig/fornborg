@@ -312,4 +312,10 @@ describe("draw", () => {
     expect(html).not.toContain("missed");
     expect(html).not.toContain('class="lost');
   });
+
+  it("names a known addressee that does not hear the sender, and leaves the burst unjudged", () => {
+    // In the chain B does not hear A.
+    const { html } = drawn([tx(1, 0, 0.5, false, 1)], 3, CHAIN);
+    expect(html).toMatch(/<rect class="data unjudged" [^>]*><title>[^<]*for: B, not judged/);
+  });
 });
