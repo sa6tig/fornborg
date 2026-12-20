@@ -7,4 +7,5 @@ compatibility_date = "2026-12-01"
 routes = [{ pattern = "fornborg.sa6tig.com", custom_domain = true }]
 
 [assets]
-directory = "./web/dist"
+# Relative to this file.
+directory = "../web/dist"
