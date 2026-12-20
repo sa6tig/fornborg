@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The advisory database changes daily; this finds a new advisory before an unrelated PR does.
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -44,6 +47,21 @@ jobs:
           npm run build
           npm test
 
+  advisories:
+    name: Rust advisories
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.22.3
+      - name: cargo deny
+        run: cargo deny --locked check advisories
+
   zizmor:
     name: Workflow lint
     runs-on: ubuntu-latest
@@ -64,7 +82,7 @@ jobs:
   # repository settings admits only main.
   deploy:
     name: Deploy
-    needs: [check, zizmor]
+    needs: [check, advisories, zizmor]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:

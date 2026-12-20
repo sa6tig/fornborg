@@ -36,10 +36,11 @@ Open the address Vite prints. The net simulator is at `#/netsim`, the OFDM explo
 `crates/fornborg-core/src/bits.rs` copies vardeFM's private burst bit layout until vardeFM exposes
 it; a test requires the copy to modulate to vardeFM's own audio sample for sample.
 
-With [just](https://github.com/casey/just) 1.42 or later and [uv](https://github.com/astral-sh/uv)
-installed, `just ci` runs the checks that CI runs (zizmor's online audits only when `GH_TOKEN` is
-set), `just fmt` formats the Rust, the web code and the Markdown, and `just dev` builds the wasm and
-starts the dev server. `just --list` shows the other recipes.
+With [just](https://github.com/casey/just) 1.42 or later, [uv](https://github.com/astral-sh/uv) and
+[cargo-deny](https://github.com/EmbarkStudios/cargo-deny) installed, `just ci` runs the checks that
+CI runs (zizmor's online audits only when `GH_TOKEN` is set), `just fmt` formats the Rust, the web
+code and the Markdown, and `just dev` builds the wasm and starts the dev server. `just --list` shows
+the other recipes.
 
 ## Deploy
 

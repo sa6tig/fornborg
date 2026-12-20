@@ -1,5 +1,5 @@
 # Command index for fornborg. `just --list` shows the recipes.
-# Needs just 1.42 or later (`[parallel]`), rustup, wasm-pack, Node and uv on PATH.
+# Needs just 1.42 or later (`[parallel]`), rustup, wasm-pack, cargo-deny, Node and uv on PATH.
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 
@@ -13,10 +13,15 @@ default:
 # their output interleaves; each failing step still names itself. The cargo builds share one target
 # directory and wait for each other, so the overlap gained is mostly npm and zizmor.
 [parallel]
-ci: ci-rust ci-web zizmor
+ci: ci-rust ci-web advisories zizmor
 
 # Rust half of the CI
 ci-rust: fmt-check-rs clippy test-rs
+
+# Check Cargo.lock against the RustSec advisory database, with cargo-deny at the version ci.yml pins
+# (`cargo install cargo-deny@0.22.3 --locked`)
+advisories:
+    cargo deny --locked check advisories
 
 # Web half of the CI: clean install, Prettier, wasm build, type check and bundle, web tests
 ci-web: npm-ci fmt-check-web wasm build-web test-web
