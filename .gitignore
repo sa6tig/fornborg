@@ -1,4 +1,6 @@
 /target
 /web/node_modules
+/deploy/node_modules
+/deploy/.wrangler
 /web/dist
 /web/pkg

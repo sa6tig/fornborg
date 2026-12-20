@@ -35,3 +35,13 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /deploy
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      deploy:
+        patterns: ["*"]

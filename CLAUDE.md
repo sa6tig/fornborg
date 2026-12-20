@@ -10,6 +10,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 |---|---|
 | `crates/fornborg-core` | Station pair, `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it; `bits.rs` is a stopgap copy of vardeFM's private burst bit layout, guarded by the sample-exact test `the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample` in `anatomy.rs`, which must pass at every repin. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
 | `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. |
+| `deploy/` | The Cloudflare Workers config and the npm package that locks wrangler; only the CI deploy job installs it. |
 | `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. |
 
 Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM. Never the reverse.
@@ -48,7 +49,12 @@ CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass 
 
 - Actions are pinned to a full commit SHA with the version in a comment; the repository refuses tag refs. Jobs get `permissions: contents: read` unless they need more, and `actions/checkout` sets `persist-credentials: false`.
 - The `Workflow lint` job runs zizmor on the repository's workflows and Dependabot config. Fix its findings rather than silencing them.
-- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm, only for releases at least 7 days old. It skips the `vardefm-*` crates, `rust-toolchain.toml`, and the zizmor and wasm-pack versions in `ci.yml`, which are bumped by hand.
+- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm (`web/` and `deploy/`), only for releases at least 7 days old. It skips the `vardefm-*` crates, `rust-toolchain.toml`, and the zizmor and wasm-pack versions in `ci.yml`, which are bumped by hand.
+- The `deploy` job in `ci.yml` runs only on pushes to `main`, after the checks pass. It builds afresh with no cache and takes no artifact from other jobs. wrangler comes from the lockfile in `deploy/`, installed with `--ignore-scripts`. Its Cloudflare secrets live in the `production` environment, not as repository secrets; the environment's branch rule is set in the GitHub settings, as `README.md` describes.
+
+## Hosting
+
+- The page is served cross-origin isolated (COOP and COEP, in `web/public/_headers` and mirrored in `web/vite.config.ts`; keep the two in step). Load nothing from another origin: no fonts, scripts or embeds from a CDN. Links to other sites are fine.
 
 ## Git workflow
 
@@ -57,7 +63,7 @@ CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass 
 - Line endings are LF in the repository (`.gitattributes`); `.editorconfig` sets the rest.
 - Commit title of at most 72 characters, imperative; body 0-3 lines plus trailers: what changed and why. A title must make sense in `git log` a year from now: no PR numbers in titles (fine in the body).
 - A new dependency, Rust or npm, needs a one-line justification in the commit body. Prefer none: the page's only runtime npm dependencies are `preact` and `@preact/signals`.
-- Never commit build output (`target/`, `web/pkg/`, `web/dist/`, `web/node_modules/`).
+- Never commit build output (`target/`, `web/pkg/`, `web/dist/`, `web/node_modules/`, `deploy/node_modules/`).
 - Commit messages, PR descriptions and issues are read by people who saw none of the work behind them. Make each one stand on its own:
   - Name only what a reader of the repository can open: files, types, commits, issues and PRs in this repo or vardeFM, and public links. Never cite the owner's plan, a design mockup or canvas, a chat, a session, a notes folder or a local path.
   - Never use labels that only had meaning while the work was planned or reviewed, such as option tags (`4B`, `muted_orange`), deliverable ids (`D1`) or review finding numbers. Say the decision itself in plain words, and its reason when the code does not show it.

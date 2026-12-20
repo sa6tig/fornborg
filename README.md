@@ -29,6 +29,20 @@ The OFDM burst view, `#/ofdm`, builds one burst of fixed English text for a mode
 
 With [just](https://github.com/casey/just) 1.42 or later and [uv](https://github.com/astral-sh/uv) installed, `just ci` runs the checks that CI runs (zizmor's online audits only when `GH_TOKEN` is set), and `just dev` builds the wasm and starts the dev server. `just --list` shows the other recipes.
 
+## Deploy
+
+The page is live at <https://fornborg.sa6tig.com>. Every push to `main` that passes CI deploys it to Cloudflare Workers: the `deploy` job in `.github/workflows/ci.yml` builds `web/dist` and runs `wrangler deploy` in `deploy/`, which serves it as static assets as `deploy/wrangler.toml` sets out. `deploy/` is its own npm package, so the page's install and CI checks never pull in wrangler.
+
+One-time setup, before the first deploy:
+
+| Where | What |
+|---|---|
+| Cloudflare | An API token from the "Edit Cloudflare Workers" template, for the account and the `sa6tig.com` zone. The zone part lets the deploy create the custom domain. |
+| Cloudflare | No DNS record named `fornborg.sa6tig.com`. The first deploy creates it and its certificate, and fails if one already exists. |
+| GitHub | A `production` environment whose deployment branches are limited to `main`, holding the secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. |
+
+The page is served cross-origin isolated: `web/public/_headers` sets `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and the Vite dev and preview servers send the same headers (`web/vite.config.ts`). Under these headers the page can load nothing from another origin unless that origin allows it, and it can use `SharedArrayBuffer`.
+
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.

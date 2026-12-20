@@ -1,0 +1,11 @@
+# A Worker with static assets only: no script, the built page is served as files.
+# Response headers come from web/public/_headers, which Vite copies into web/dist.
+name = "fornborg"
+compatibility_date = "2026-12-01"
+
+# Deploy creates the DNS record and certificate; a record of this name made by hand blocks it.
+routes = [{ pattern = "fornborg.sa6tig.com", custom_domain = true }]
+
+[assets]
+# Relative to this file.
+directory = "../web/dist"
