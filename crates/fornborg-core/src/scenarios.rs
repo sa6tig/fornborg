@@ -23,8 +23,6 @@ impl Variant {
     const BULK_CAP_S: f64 = 1200.0;
     /// D's call sign in [`Variant::digipeater`], which A names after `VIA`.
     const DIGI_CALL: &str = "LA3DDD";
-    /// C's call sign in [`Variant::bystander`].
-    const BYSTANDER_CALL: &str = "LA4CCC";
 
     // The CNR and seeds of the marginal, fading and bystander scenarios come from runs
     // over seeds 1 to 40: the lowest CNR at which none of them failed. That close to the
@@ -152,10 +150,10 @@ even when C decoded it.",
             defaults: PairConfig {
                 cnr_db: Some(5.5),
                 seed: 14,
-                topology: Topology::mesh(Self::BYSTANDER_CALL),
+                topology: Topology::mesh("LA4CCC"),
                 ..PairConfig::default()
             },
-            clean: Clean::overheard_by(Self::BYSTANDER_CALL),
+            clean: Clean::overheard(),
         }
     }
 }
