@@ -11,7 +11,7 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 | Path | Role |
 |---|---|
 | `crates/fornborg-core` | Stations joined by the channel (`Pair`, laid out by a `Topology` in `pair.rs`; `Pair` also infers each burst's addressee, a stopgap until vardeFM exposes the next hop), `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it; `Probe` (`sensitivity.rs`) runs trials of the whole receiver, one burst each, and the sequential test of their frame error rate against a target; `bits.rs` is a stopgap copy of vardeFM's private burst bit layout, guarded by the sample-exact test `the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample` in `anatomy.rs`, which must pass at every repin. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
-| `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. The page sets a session's channel; its stations are always its scenario's `defaults().topology`. |
+| `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. The page sets a session's channel; its stations are always its scenario's `defaults().topology`. It also exports `Anatomy`, the sensitivity view's `Probe`, and `levels()` for the level names without a modem. |
 | `deploy/` | The Cloudflare Workers config and the npm package that locks wrangler; only the CI deploy job installs it. |
 | `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. |
 

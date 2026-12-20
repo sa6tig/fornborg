@@ -12,6 +12,9 @@ export const LOOKS = [50, 100, 200, 400];
 /// Mirrors `CODEWORDS` in `crates/fornborg-core/src/sensitivity.rs`: the most codewords
 /// in one trial's burst.
 export const CODEWORDS = 4;
+/// Mirrors `LEVELS.len()` in vardeFM's `vardefm-modem`: the picker numbers this many
+/// levels until the worker has named them.
+export const LEVEL_COUNT = 7;
 /// The most trials a run takes.
 export const CAP = LOOKS[LOOKS.length - 1];
 
@@ -19,7 +22,8 @@ export const CAP = LOOKS[LOOKS.length - 1];
 const pct = (x: number) => (x * 100).toFixed(1);
 
 /// The confidence of the interval at each check: `Z` in
-/// `crates/fornborg-core/src/sensitivity.rs` splits 5 % over the checks.
+/// `crates/fornborg-core/src/sensitivity.rs` (2.498, pinned with the other copies) splits
+/// 5 % over the checks.
 export const INTERVAL_TEXT = `${(100 - 5 / LOOKS.length).toFixed(2)} % interval`;
 
 /// "FER 7.9 %, 98.75 % interval [5.0, 12.1], n = 240": the run's frame error rate so far

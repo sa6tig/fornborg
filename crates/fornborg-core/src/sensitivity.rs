@@ -61,9 +61,8 @@ pub const LOOKS: [u32; 4] = [50, 100, 200, 400];
 /// gives a wrong verdict with chance of about 5 %. The standard normal quantile of
 /// 1 - 0.0125 / 2 is 2.4977. The bound is only approximate, since Wilson's coverage is
 /// not exact at 50 trials near 10 %, but a wrong verdict errs on one side only, which
-/// leaves room: in simulation, a run at a true FER of 10 % gives a verdict 3.9 % of the
-/// time. Checking a 95 % interval after every trial instead would be wrong 43 % of the
-/// time there.
+/// leaves room: at a true FER of 10 %, `verdict_rates` measures a verdict in about 4 % of
+/// runs, where checking a 95 % interval after every trial gives one in about 43 %.
 pub const Z: f64 = 2.498;
 
 /// What a run concludes about its frame error rate.
@@ -233,7 +232,10 @@ impl Probe {
         for c in heard.chunks(chunk) {
             got.extend(rx.push(c));
         }
-        got.extend(rx.push(&vec![0.0; (self.channel.fs * TAIL_S) as usize]));
+        let silence = vec![0.0; chunk];
+        for _ in 0..(TAIL_S / CHUNK_S).round() as usize {
+            got.extend(rx.push(&silence));
+        }
         Ok(judge(&sent, &got))
     }
 
@@ -271,10 +273,17 @@ impl Probe {
     }
 }
 
-/// What became of `sent`, given every burst the receiver returned: the first burst with
-/// the header sent decides; without one, any burst at all means a wrong header.
+/// What became of `sent`, given every burst the receiver returned: a whole copy of it
+/// counts as received wherever it comes; without one, the first burst with the header
+/// sent decides; without that, any burst at all means a wrong header.
 fn judge(sent: &Burst, got: &[RxBurst]) -> Trial {
-    let Some(burst) = got.iter().find(|b| b.header == sent.header).or(got.first()) else {
+    let whole = |b: &&RxBurst| {
+        b.header == sent.header
+            && b.payload.len() == sent.payload.len()
+            && b.payload.iter().zip(&sent.payload).all(|(got, want)| got.as_ref() == Some(want))
+    };
+    let heard = got.iter().find(whole).or_else(|| got.iter().find(|b| b.header == sent.header));
+    let Some(burst) = heard.or(got.first()) else {
         return Trial { outcome: Outcome::Missed, snr_db: None };
     };
     let outcome = if burst.header != sent.header {
@@ -313,6 +322,9 @@ mod tests {
         assert_eq!(judge(&sent, &got).outcome, Outcome::Received);
         assert_eq!(judge(&sent, &got[..1]).outcome, Outcome::WrongHeader);
         assert_eq!(judge(&sent, &[]).outcome, Outcome::Missed);
+        let partial = rx(sent.header, vec![None; whole.len()]);
+        assert_eq!(judge(&sent, &[partial.clone(), rx(sent.header, whole.clone())]).outcome, Outcome::Received);
+        assert_eq!(judge(&sent, &[rx(other, vec![]), partial]).outcome, Outcome::Codewords { failed: whole.len() });
         let mut one_lost = whole;
         one_lost[2] = None;
         assert_eq!(judge(&sent, &[rx(sent.header, one_lost)]).outcome, Outcome::Codewords { failed: 1 });
@@ -437,6 +449,65 @@ mod tests {
         assert_eq!(p.start(7, 10.0, 1), Err(ProbeError::UnknownLevel(7)));
         for cnr in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             assert!(matches!(p.start(0, cnr, 1), Err(ProbeError::Channel(_))), "{cnr}");
+        }
+    }
+
+    /// Verdicts of simulated runs whose bursts are lost with a fixed chance, by the rule
+    /// of [`Tally::verdict`] and by checking a 95 % interval after every trial instead.
+    /// `cargo test --release -p fornborg-core verdict_rates -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn verdict_rates() {
+        const RUNS: u32 = 4000;
+        // The Wilson interval of `Tally::interval`, at 95 % rather than at `Z`.
+        let wilson95 = |t: &Tally| {
+            let (n, z) = (f64::from(t.trials), 1.96);
+            let p = f64::from(t.lost) / n;
+            let d = 1.0 + z * z / n;
+            let c = (p + z * z / (2.0 * n)) / d;
+            let h = z * (p * (1.0 - p) / n + z * z / (4.0 * n * n)).sqrt() / d;
+            (c - h, c + h)
+        };
+        for fer in [0.05, 0.07, 0.10, 0.13, 0.15] {
+            let mut rng = Prng::new(1);
+            // Below, above, undecided.
+            let mut looks = [0u32; 3];
+            let mut every = [0u32; 3];
+            for _ in 0..RUNS {
+                let mut t = Tally::default();
+                let mut e = Tally::default();
+                let mut e_done = false;
+                while t.verdict().is_none() || !e_done {
+                    let received = f64::from(rng.next_u32()) / 4_294_967_296.0 >= fer;
+                    if t.verdict().is_none() {
+                        t.add(received);
+                    }
+                    if !e_done {
+                        e.add(received);
+                        let (lo, hi) = wilson95(&e);
+                        let i = if hi < TARGET_FER {
+                            Some(0)
+                        } else if lo > TARGET_FER {
+                            Some(1)
+                        } else if Some(&e.trials) == LOOKS.last() {
+                            Some(2)
+                        } else {
+                            None
+                        };
+                        if let Some(i) = i {
+                            every[i] += 1;
+                            e_done = true;
+                        }
+                    }
+                }
+                looks[t.verdict().map_or(2, |v| v as usize)] += 1;
+            }
+            let pct = |c: [u32; 3]| c.map(|k| format!("{:.1} %", 100.0 * f64::from(k) / f64::from(RUNS)));
+            println!(
+                "FER {fer}: below, above, undecided checked at LOOKS {:?}, after every trial {:?}",
+                pct(looks),
+                pct(every)
+            );
         }
     }
 

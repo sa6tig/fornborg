@@ -7,14 +7,12 @@ import {
   CAP,
   CODEWORDS,
   CONFIDENCE,
+  LEVEL_COUNT,
   ferText,
   progressText,
   TARGET_TEXT,
   verdictText,
 } from "../sensitivity";
-
-/// Levels 0 to 6, numbered only until the worker has named them.
-const LEVEL_COUNT = 7;
 
 /// Always 8 characters, so the label does not shift as the slider steps: two decimals, and a
 /// figure space (as wide as a digit) in front of values below 10.

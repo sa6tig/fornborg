@@ -1026,6 +1026,9 @@ mod tests {
         assert_eq!(fornborg_core::LOOKS, [50, 100, 200, 400]);
         assert_eq!(fornborg_core::TARGET_FER, 0.1);
         assert_eq!(fornborg_core::CODEWORDS, 4);
+        assert_eq!(fornborg_core::LEVELS.len(), 7);
+        // The page labels the interval at `Z` as 98.75 %: 5 % split over the four looks.
+        assert_eq!(fornborg_core::Z, 2.498);
     }
 
     /// Numbers that wasm-bindgen would truncate or wrap into a valid `u32`.
