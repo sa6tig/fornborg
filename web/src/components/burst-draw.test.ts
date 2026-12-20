@@ -73,7 +73,7 @@ describe("burst geometry", () => {
       expect(r).toBeDefined();
       if (!r) return;
       for (let k = 0; k < m.numCarriers; k++) {
-        const column = r.x0 + ((stftBin(m, k) + 0.5) / m.stft.bins) * (r.x1 - r.x0);
+        const column = g.left + ((stftBin(m, k) + 0.5) / m.stft.bins) * (g.right - g.left);
         const centre =
           g.left +
           (((m.firstBin + k) * m.binHz - g.fLow) / (g.fHigh - g.fLow)) * (g.right - g.left);

@@ -221,14 +221,28 @@ export function readPalette(): Palette | undefined {
   return undefined;
 }
 
-/// The colour map at `db`, as RGB. Needs at least two stops.
-export function colourAt(cmap: [number, number, number][], db: number): [number, number, number] {
+/// Writes the colour map at `db`, as RGB, into `out` from index `at`. Needs at least two
+/// stops. Allocates nothing: the spectrogram calls it for every cell of its tile.
+function colourInto(
+  cmap: [number, number, number][],
+  db: number,
+  out: Uint8ClampedArray | number[],
+  at: number,
+) {
   const t =
     Math.min(Math.max((db - DB_RANGE[0]) / (DB_RANGE[1] - DB_RANGE[0]), 0), 1) * (cmap.length - 1);
   const i = Math.min(Math.floor(t), cmap.length - 2);
   const f = t - i;
-  const [a, b] = [cmap[i], cmap[Math.min(i + 1, cmap.length - 1)]];
-  return [0, 1, 2].map((c) => Math.round(a[c] + (b[c] - a[c]) * f)) as [number, number, number];
+  const a = cmap[i];
+  const b = cmap[i + 1];
+  for (let c = 0; c < 3; c++) out[at + c] = Math.round(a[c] + (b[c] - a[c]) * f);
+}
+
+/// The colour map at `db`, as RGB. Needs at least two stops.
+export function colourAt(cmap: [number, number, number][], db: number): [number, number, number] {
+  const out: [number, number, number] = [0, 0, 0];
+  colourInto(cmap, db, out, 0);
+  return out;
 }
 
 const css = ([r, g, b]: [number, number, number]) => `rgb(${r} ${g} ${b})`;
@@ -244,6 +258,24 @@ function stripes(ctx: CanvasRenderingContext2D, ink: string, angle: number): Can
   const p = ctx.createPattern(tile, "repeat");
   p?.setTransform(new DOMMatrix().rotate(angle));
   return p;
+}
+
+/// Cell (`s`, `k`) as `[x, y, width, height]`, CSS pixels. Edges are rounded outwards,
+/// so 2 px tall cells leave no seams between them.
+function cellRect(
+  g: Geometry,
+  meta: BurstMeta,
+  s: number,
+  k: number,
+): [number, number, number, number] {
+  const [x0, x1] = carrierX(g, meta, k);
+  const [y0, y1] = symbolY(g, meta, s);
+  return [
+    Math.floor(x0),
+    Math.floor(y0),
+    Math.ceil(x1) - Math.floor(x0),
+    Math.ceil(y1) - Math.floor(y0),
+  ];
 }
 
 /// Draws the whole burst into `canvas`, sized to its CSS box; nothing without a palette.
@@ -266,34 +298,24 @@ export function draw(
 
   if (layer === "spectrogram") drawStft(ctx, g, data, pal);
 
-  // Cell edges are rounded outwards, so 2 px tall cells leave no seams between them.
   const cell = (s: number, k: number, fill: string) => {
-    const [x0, x1] = carrierX(g, meta, k);
-    const [y0, y1] = symbolY(g, meta, s);
     ctx.fillStyle = fill;
-    ctx.fillRect(
-      Math.floor(x0),
-      Math.floor(y0),
-      Math.ceil(x1) - Math.floor(x0),
-      Math.ceil(y1) - Math.floor(y0),
-    );
+    ctx.fillRect(...cellRect(g, meta, s, k));
   };
   const first = g.collapsed ? meta.leaderSymbols : 0;
+  if (g.collapsed) for (let k = 0; k < nc; k++) cell(0, k, pal.roles.leader);
   if (layer === "roles") {
-    if (g.collapsed) for (let k = 0; k < nc; k++) cell(0, k, pal.roles.leader);
     for (let s = first; s < symbols; s++) {
       for (let k = 0; k < nc; k++) {
         const role = meta.roles[data.roles[s * nc + k]];
         if (role !== "preamble-a-empty") cell(s, k, pal.roles[role]);
       }
     }
-  } else {
-    if (g.collapsed) for (let k = 0; k < nc; k++) cell(0, k, pal.roles.leader);
-    if (layer === "magnitude")
-      for (let s = first; s < symbols; s++) {
-        for (let k = 0; k < nc; k++)
-          cell(s, k, css(colourAt(pal.cmap, data.magnitudeDb[s * nc + k])));
-      }
+  } else if (layer === "magnitude") {
+    for (let s = first; s < symbols; s++) {
+      for (let k = 0; k < nc; k++)
+        cell(s, k, css(colourAt(pal.cmap, data.magnitudeDb[s * nc + k])));
+    }
   }
 
   const [bandLeft] = carrierX(g, meta, 0);
@@ -306,22 +328,22 @@ export function draw(
   // Roles never rest on hue alone: the leader and the header are hatched in opposite
   // directions, the leader's outline is dashed, preamble A shows its empty carriers, and
   // every part is outlined and named.
+  const parts = regions(meta);
   if (layer === "roles") {
-    for (const r of regions(meta)) {
+    for (const r of parts) {
       const angle = r.name === "leader" ? -45 : r.name === "header" ? 45 : undefined;
       const pattern = angle === undefined ? null : stripes(ctx, pal.hatch, angle);
       if (!pattern) continue;
       const [y0, y1] = span(r.from, r.to);
       ctx.fillStyle = pattern;
       ctx.fillRect(bandLeft, y0, bandRight - bandLeft, y1 - y0);
+      // Pilot columns stay solid through the header's hatching.
+      if (r.name === "header")
+        for (let s = r.from; s < r.to; s++)
+          for (let k = 0; k < nc; k++) {
+            if (meta.roles[data.roles[s * nc + k]] === "pilot") cell(s, k, pal.roles.pilot);
+          }
     }
-    // Pilot columns stay solid through the header's hatching.
-    const h = regions(meta).find((r) => r.name === "header");
-    if (h)
-      for (let s = h.from; s < h.to; s++)
-        for (let k = 0; k < nc; k++) {
-          if (meta.roles[data.roles[s * nc + k]] === "pilot") cell(s, k, pal.roles.pilot);
-        }
   }
 
   ctx.font = pal.font;
@@ -330,7 +352,7 @@ export function draw(
   // A name may hang below its part, as long as it clears the name above it.
   const lineH = 12;
   let named = -Infinity;
-  for (const r of regions(meta)) {
+  for (const r of parts) {
     const [y0, y1] = span(r.from, r.to);
     ctx.strokeStyle = pal.outline;
     ctx.lineWidth = 1.5;
@@ -349,11 +371,11 @@ export function draw(
 }
 
 /// Where the spectrogram lands: frames `f0` onwards stretched evenly from `y0` to `y1`,
-/// and its bins, one column each, from `x0` to `x1`. Undefined when no frame is drawn.
+/// and its bins, one column each, across the whole axis. Undefined when no frame is drawn.
 export function stftRect(
   g: Geometry,
   meta: BurstMeta,
-): { f0: number; x0: number; x1: number; y0: number; y1: number } | undefined {
+): { f0: number; y0: number; y1: number } | undefined {
   const { stft } = meta;
   // Frames centred before the first sample drawn to scale belong to the collapsed leader.
   const f0 = Math.max(0, Math.ceil((g.sample0 - stft.window / 2) / stft.hop));
@@ -361,7 +383,7 @@ export function stftRect(
   const centre = (f: number) => f * stft.hop + stft.window / 2;
   const y0 = Math.max(yOf(g, centre(f0) - stft.hop / 2), g.y0);
   const y1 = Math.min(yOf(g, centre(stft.frames - 1) + stft.hop / 2), g.bottom);
-  return y1 > y0 ? { f0, x0: g.left, x1: g.right, y0, y1 } : undefined;
+  return y1 > y0 ? { f0, y0, y1 } : undefined;
 }
 
 /// The spectrogram frame drawn at canvas height `y`, CSS pixels; undefined where none is drawn.
@@ -415,11 +437,8 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
   const img = new ImageData(stft.bins, frames);
   for (let f = 0; f < frames; f++) {
     for (let b = 0; b < stft.bins; b++) {
-      const [r, gr, bl] = colourAt(pal.cmap, fit.db[f * stft.bins + b]);
       const i = (f * stft.bins + b) * 4;
-      img.data[i] = r;
-      img.data[i + 1] = gr;
-      img.data[i + 2] = bl;
+      colourInto(pal.cmap, fit.db[f * stft.bins + b], img.data, i);
       img.data[i + 3] = 255;
     }
   }
@@ -428,7 +447,7 @@ function drawStft(ctx: CanvasRenderingContext2D, g: Geometry, data: BurstData, p
   tile.height = frames;
   tile.getContext("2d")?.putImageData(img, 0, 0);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(tile, r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+  ctx.drawImage(tile, g.left, r.y0, g.right - g.left, r.y1 - r.y0);
 }
 
 function drawAxes(ctx: CanvasRenderingContext2D, g: Geometry, meta: BurstMeta, pal: Palette) {
@@ -506,16 +525,7 @@ export function drawTrace(
   ctx.fillStyle = pal.plot;
   ctx.fillRect(bandLeft, g.top, bandRight - bandLeft, g.bottom - g.top);
   ctx.globalAlpha = 1;
-  const rect = (cell: number): [number, number, number, number] => {
-    const [x0, x1] = carrierX(g, meta, cell % nc);
-    const [y0, y1] = symbolY(g, meta, Math.floor(cell / nc));
-    return [
-      Math.floor(x0),
-      Math.floor(y0),
-      Math.ceil(x1) - Math.floor(x0),
-      Math.ceil(y1) - Math.floor(y0),
-    ];
-  };
+  const rect = (cell: number) => cellRect(g, meta, Math.floor(cell / nc), cell % nc);
   for (const cell of traced) ctx.clearRect(...rect(cell));
   if (traced.length > OUTLINED) return;
   ctx.strokeStyle = pal.trace;
