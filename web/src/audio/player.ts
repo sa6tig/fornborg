@@ -8,7 +8,7 @@ import workletUrl from "./player-worklet.ts?worker&url";
 import type { AudioBatch, FromPlayer, ToPlayer } from "../messages";
 
 /// The modem's sample rate, Hz. The worker's audio is at this rate and is not resampled.
-const FS = 48000;
+export const FS = 48000;
 
 /// Plays the worker's audio messages through the speakers.
 export class Player {

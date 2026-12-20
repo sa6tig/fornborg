@@ -3,6 +3,8 @@ import type {
   BurstData,
   BurstRequest,
   FromWorker,
+  KneeRequest,
+  KneeStep,
   ProbeRequest,
   ProbeStep,
   ScenarioInfo,
@@ -417,5 +419,76 @@ describe("engine", () => {
     engine.probe(probeRequest, () => {});
     expect(seen).toHaveLength(1);
     expect(workers[1].sent.map((m) => m.kind)).toEqual(["probe"]);
+  });
+
+  const kneeRequest: KneeRequest = { mode: "wide", level: 1, aroundDb: 6.15, seed: 2 };
+  const kneeStep = (cnrDb: number, last = false): KneeStep => ({
+    cnrDb,
+    step: step(100, "below"),
+    end: last ? { end: "crossing", kneeDb: 6.875, loDb: 6.75, hiDb: 7 } : null,
+  });
+
+  it("sends a knee search and passes its trials to its handler in order, ending at the end", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.findKnee(kneeRequest, (m) => seen.push(m));
+    expect(workers[0].sent).toEqual([{ kind: "knee", id, request: kneeRequest }]);
+    workers[0].reply({ id, kind: "knee", step: kneeStep(8) });
+    workers[0].reply({ id, kind: "knee", step: kneeStep(7, true) });
+    workers[0].reply({ id, kind: "knee", step: kneeStep(6) });
+    engine.stopProbe(id);
+
+    expect(seen.map((m) => m.kind === "knee" && m.step.cnrDb)).toEqual([8, 7]);
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["knee"]);
+  });
+
+  it("stops a knee search and drops its stragglers", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.findKnee(kneeRequest, (m) => seen.push(m));
+    engine.stopProbe(id);
+    workers[0].reply({ id, kind: "knee", step: kneeStep(8) });
+
+    expect(workers[0].sent.at(-1)).toEqual({ kind: "stop", id });
+    expect(seen).toEqual([]);
+  });
+
+  it("replaces a run with a knee search and a knee search with a run, telling the replaced one", () => {
+    const run: FromWorker[] = [];
+    const search: FromWorker[] = [];
+    const a = engine.probe(probeRequest, (m) => run.push(m));
+    const b = engine.findKnee(kneeRequest, (m) => search.push(m));
+    workers[0].reply({ id: a, kind: "trial", step: step(1) });
+    workers[0].reply({ id: b, kind: "knee", step: kneeStep(8) });
+    const c = engine.probe(probeRequest, () => {});
+
+    expect(run).toEqual([{ id: a, kind: "error", message: "replaced by a newer run" }]);
+    expect(search).toEqual([
+      { id: b, kind: "knee", step: kneeStep(8) },
+      { id: b, kind: "error", message: "replaced by a newer run" },
+    ]);
+    expect(workers[0].sent.map((m) => [m.kind, m.id])).toEqual([
+      ["probe", a],
+      ["knee", b],
+      ["probe", c],
+    ]);
+  });
+
+  it("resolves a hear request with its samples, a knee search running meanwhile", async () => {
+    const seen: FromWorker[] = [];
+    const id = engine.findKnee(kneeRequest, (m) => seen.push(m));
+    const heard = engine.hear(probeRequest);
+    expect(workers[0].sent.at(-1)).toEqual({ kind: "hear", id: id + 1, request: probeRequest });
+    const samples = new Float32Array([0.5, -0.5]);
+    workers[0].reply({ id: id + 1, kind: "hear", samples });
+    workers[0].reply({ id, kind: "knee", step: kneeStep(8) });
+
+    expect(await heard).toBe(samples);
+    expect(seen).toEqual([{ id, kind: "knee", step: kneeStep(8) }]);
+  });
+
+  it("rejects a hear request on an error reply", async () => {
+    const heard = engine.hear(probeRequest);
+    workers[0].reply({ id: 1, kind: "error", message: "Error: no level 9" });
+
+    await expect(heard).rejects.toThrow("no level 9");
   });
 });

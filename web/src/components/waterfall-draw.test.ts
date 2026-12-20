@@ -133,4 +133,31 @@ describe("draw", () => {
     expect(Number(bar?.[1])).toBeCloseTo(yOf(0.4), 1);
     expect(Number(bar?.[2])).toBeCloseTo(yOf(0.2), 1);
   });
+
+  it("numbers a knee search's runs in order and marks the knee it found", () => {
+    const svg = { innerHTML: "" };
+    const runs = [
+      { cnrDb: 7, step: step({ verdict: "below", lost: 0, lo: 0, hi: 0.05 }) },
+      { cnrDb: 5, step: step() },
+      { cnrDb: 6, step: step({ verdict: null }) },
+    ];
+    const knee = { end: "crossing", kneeDb: 5.125, loDb: 5, hiDb: 5.25 } as const;
+    draw(svg as unknown as SVGSVGElement, { ...chart, level: 0, runs, knee });
+    const points = [...svg.innerHTML.matchAll(/<circle class="([^"]*)"/g)].map((m) => m[1]);
+    expect(points).toEqual(["live below", "live above", "live running"]);
+    const labels = [...svg.innerHTML.matchAll(/<text class="run-label"[^>]*>(\d+)</g)].map(
+      (m) => m[1],
+    );
+    expect(labels).toEqual(["1", "2", "3"]);
+    const d = xDomain([...levels.flatMap((c) => c.grid_db), 7, 5, 6, 5.125]);
+    const line = /<line class="knee" x1="([^"]*)"/.exec(svg.innerHTML);
+    expect(Number(line?.[1])).toBeCloseTo(xOf(d, 5.125), 1);
+  });
+
+  it("draws no knee where the search found none", () => {
+    const svg = { innerHTML: "" };
+    const knee = { end: "beyond", kneeDb: null, loDb: 25, hiDb: null } as const;
+    draw(svg as unknown as SVGSVGElement, { ...chart, level: 0, runs: [], knee });
+    expect(svg.innerHTML).not.toContain('class="knee"');
+  });
 });

@@ -1,10 +1,12 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import { Clip, stereo } from "../audio/clip";
+import { FS, Player } from "../audio/player";
 import { baseline, levelCurves } from "../baseline";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
 import * as waterfall from "../components/waterfall-draw";
 import * as engine from "../engine";
-import type { ProbeStep, ProbeTrial } from "../messages";
+import type { FromWorker, KneeEnd, ProbeStep, ProbeTrial } from "../messages";
 import {
   CAP,
   CODEWORDS,
@@ -12,7 +14,10 @@ import {
   INTERVAL_TEXT,
   LEVEL_COUNT,
   ferText,
+  kneeText,
+  offsetText,
   progressText,
+  runsText,
   TARGET_TEXT,
   verdictText,
 } from "../sensitivity";
@@ -23,6 +28,23 @@ const cnrText = (db: number) => `${db.toFixed(2).padStart(5, "\u2007")} dB`;
 
 /// The settings of a run, kept with it so its verdict names the CNR it ran at.
 type Ran = { mode: string; level: number; cnrDb: number; seed: number };
+
+/// A knee search: its level's recorded point, dB, each run so far with its last step, in the
+/// order probed, and how it ended, null while it runs.
+type Search = {
+  mode: string;
+  level: number;
+  recordedDb: number;
+  runs: waterfall.Live[];
+  end: KneeEnd | null;
+};
+
+/// Real milliseconds between the batches of a clip handed to the player.
+const CLIP_TICK_MS = 50;
+
+/// The recorded decoder-only point of `level` in `mode`, dB; undefined where none is recorded.
+const recordedDb = (mode: string, level: number) =>
+  levelCurves(mode).find((c) => c.level === level)?.cnr_db;
 
 /// Repeats one burst through the FM channel and counts how often the whole receiver loses it.
 export function Sensitivity() {
@@ -35,11 +57,18 @@ export function Sensitivity() {
   const trials = useSignal<ProbeTrial[]>([]);
   const last = useSignal<ProbeStep | undefined>(undefined);
   const ran = useSignal<Ran | undefined>(undefined);
-  const running = useSignal(false);
+  /// What runs in the worker: a run at one CNR or a knee search; undefined for neither.
+  const busy = useSignal<"run" | "knee" | undefined>(undefined);
+  const search = useSignal<Search | undefined>(undefined);
   const stopped = useSignal(false);
   const error = useSignal<string | undefined>(undefined);
+  /// Whether a clip is being fetched or played, and why the last one failed.
+  const hearing = useSignal(false);
+  const hearError = useSignal<string | undefined>(undefined);
   const run = useRef<number | undefined>(undefined);
   const live = useRef(true);
+  const player = useRef<Player | undefined>(undefined);
+  const clipTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const svg = useRef<SVGSVGElement>(null);
   const chart = useRef<SVGSVGElement>(null);
 
@@ -55,6 +84,8 @@ export function Sensitivity() {
     return () => {
       live.current = false;
       if (run.current !== undefined) engine.stopProbe(run.current);
+      clearTimeout(clipTimer.current);
+      player.current?.close();
     };
   }, []);
 
@@ -62,14 +93,15 @@ export function Sensitivity() {
     if (svg.current) draw(svg.current, trials.value);
   }, [trials.value]);
 
-  // The live point belongs to the run's mode and level, so it shows only while the
-  // pickers name them.
+  // The live point and a search's runs belong to their mode and level, so they show only
+  // while the pickers name them.
   const r = ran.value;
   const step = last.value;
-  const point =
-    r && step && r.mode === mode.value && r.level === level.value
-      ? { cnrDb: r.cnrDb, step }
-      : undefined;
+  const k = search.value;
+  const here = (x: { mode: string; level: number } | undefined) =>
+    x !== undefined && x.mode === mode.value && x.level === level.value;
+  const point = !k && here(r) && r && step ? { cnrDb: r.cnrDb, step } : undefined;
+  const shown = here(k) ? k : undefined;
   useEffect(() => {
     if (!chart.current) return;
     waterfall.draw(chart.current, {
@@ -78,8 +110,29 @@ export function Sensitivity() {
       recordedRate: baseline.target_rate,
       gateMarginDb: baseline.gate_margin_db,
       live: point,
+      runs: shown?.runs,
+      knee: shown?.end ?? undefined,
     });
-  }, [mode.value, level.value, point?.cnrDb, point?.step]);
+  }, [mode.value, level.value, point?.cnrDb, point?.step, shown]);
+
+  /// Clears what the last run or search showed, before a new one starts.
+  const reset = () => {
+    trials.value = [];
+    last.value = undefined;
+    error.value = undefined;
+    stopped.value = false;
+  };
+
+  /// Passes on the errors of run or search `id`; any other message goes to `on`.
+  const handle = (on: (m: FromWorker) => void) => (m: FromWorker) => {
+    if (m.id !== run.current) return;
+    if (m.kind === "error") {
+      error.value = m.message;
+      ended();
+    } else {
+      on(m);
+    }
+  };
 
   const start = () => {
     const request = {
@@ -89,27 +142,50 @@ export function Sensitivity() {
       seed: seed.value,
     };
     ran.value = request;
-    trials.value = [];
-    last.value = undefined;
-    error.value = undefined;
-    stopped.value = false;
-    running.value = true;
-    const id = engine.probe(request, (m) => {
-      if (m.id !== run.current) return;
-      if (m.kind === "trial") {
+    search.value = undefined;
+    reset();
+    busy.value = "run";
+    run.current = engine.probe(
+      request,
+      handle((m) => {
+        if (m.kind !== "trial") return;
         trials.value = [...trials.value, m.step.trial];
         last.value = m.step;
         if (m.step.verdict !== null) ended();
-      } else if (m.kind === "error") {
-        error.value = m.message;
-        ended();
-      }
-    });
-    run.current = id;
+      }),
+    );
+  };
+
+  const findKnee = () => {
+    const around = recordedDb(mode.value, level.value);
+    if (around === undefined) return;
+    const at = { mode: mode.value, level: level.value, seed: seed.value };
+    search.value = { mode: at.mode, level: at.level, recordedDb: around, runs: [], end: null };
+    ran.value = undefined;
+    reset();
+    busy.value = "knee";
+    run.current = engine.findKnee(
+      { ...at, aroundDb: around },
+      handle((m) => {
+        const s = search.value;
+        if (m.kind !== "knee" || !s) return;
+        const { cnrDb: c, step: st, end } = m.step;
+        // A run's first trial starts the next CNR: a new point, and its own tiles.
+        const fresh = st.trials === 1;
+        const runs = fresh
+          ? [...s.runs, { cnrDb: c, step: st }]
+          : [...s.runs.slice(0, -1), { cnrDb: c, step: st }];
+        search.value = { ...s, runs, end };
+        ran.value = { ...at, cnrDb: c };
+        trials.value = fresh ? [st.trial] : [...trials.value, st.trial];
+        last.value = st;
+        if (end !== null) ended();
+      }),
+    );
   };
 
   const ended = () => {
-    running.value = false;
+    busy.value = undefined;
     run.current = undefined;
   };
 
@@ -120,17 +196,92 @@ export function Sensitivity() {
     ended();
   };
 
+  /// Makes the player if there is none: in a click handler, so the browser lets it play.
+  const startPlayer = (): Player | undefined => {
+    if (player.current) return player.current;
+    const fail = (err: unknown) => {
+      hearError.value = err instanceof Error ? err.message : String(err);
+      hearing.value = false;
+      clearTimeout(clipTimer.current);
+      player.current?.close();
+      player.current = undefined;
+    };
+    try {
+      const p = new Player();
+      p.onError = (err) => {
+        if (player.current === p) fail(err);
+      };
+      p.ready.catch((err: unknown) => {
+        if (player.current === p) fail(err);
+      });
+      player.current = p;
+      return p;
+    } catch (err) {
+      fail(err);
+      return undefined;
+    }
+  };
+
+  /// Plays the first trial's burst at the picked level, CNR and seed, as its receiver hears it.
+  const hear = () => {
+    const p = startPlayer();
+    if (!p) return;
+    p.resume();
+    hearing.value = true;
+    hearError.value = undefined;
+    const request = { mode: mode.value, level: level.value, cnrDb: cnrDb.value, seed: seed.value };
+    engine.hear(request).then(
+      (mono) => {
+        if (live.current && player.current === p) play(p, mono);
+      },
+      (err: unknown) => {
+        if (!live.current) return;
+        hearError.value = err instanceof Error ? err.message : String(err);
+        hearing.value = false;
+      },
+    );
+  };
+
+  const play = (p: Player, mono: Float32Array) => {
+    p.flush();
+    const clip = new Clip(stereo(mono), FS);
+    const t0 = performance.now();
+    const tick = () => {
+      const elapsed = (performance.now() - t0) / 1000;
+      const batch = clip.next(elapsed);
+      if (batch) p.play(batch);
+      if (!clip.done) {
+        clipTimer.current = setTimeout(tick, CLIP_TICK_MS);
+        return;
+      }
+      p.drain();
+      clipTimer.current = setTimeout(
+        () => (hearing.value = false),
+        Math.max(0, clip.seconds - elapsed) * 1000,
+      );
+    };
+    tick();
+  };
+
   const names = levels.value ?? [];
+  const running = busy.value !== undefined;
+  const around = recordedDb(mode.value, level.value);
   const s = last.value;
   const status = () => {
     if (error.value !== undefined) return `error: ${error.value}`;
-    if (!ran.value) return "";
     if (!s) {
-      if (running.value) return "Building the modem...";
-      return stopped.value ? "stopped before a verdict" : "";
+      if (running) return "Building the modem...";
+      return stopped.value && (ran.value || search.value) ? "stopped before a verdict" : "";
     }
+    if (!ran.value) return "";
     if (s.verdict !== null) return verdictText(s.verdict, ran.value.cnrDb, s.trials);
     return stopped.value ? "stopped before a verdict" : progressText(s.trials);
+  };
+  const found = () => {
+    if (!k) return "";
+    if (k.end === null) return stopped.value ? "knee search stopped" : "finding the knee...";
+    const text = kneeText(k.end, k.recordedDb);
+    return k.end.kneeDb === null ? text : `${text}; ${offsetText(k.end.kneeDb, k.recordedDb)}`;
   };
 
   return (
@@ -141,7 +292,9 @@ export function Sensitivity() {
         into a fresh receiver. The whole receiver counts: finding the burst, decoding its header,
         and every decoding pass. A trial succeeds only if the receiver returns the header and every
         codeword as sent. A run stops once it can tell whether the frame error rate is below or
-        above {TARGET_TEXT}, or after {CAP} trials.
+        above {TARGET_TEXT}, or after {CAP} trials. Find knee repeats such runs, halving the CNR
+        range around the level's recorded point, until it finds where the rate crosses {TARGET_TEXT}
+        . Hear it plays one trial's burst as the receiver hears it.
       </p>
       <div class="controls">
         <label>
@@ -202,8 +355,21 @@ export function Sensitivity() {
           />
         </label>
         <div class="actions">
-          <button class="primary" onClick={running.value ? stop : start}>
-            {running.value ? "Stop" : "Run"}
+          <button onClick={hear} disabled={hearing.value}>
+            {hearing.value ? "Playing..." : "Hear it"}
+          </button>
+          <button
+            onClick={busy.value === "knee" ? stop : findKnee}
+            disabled={busy.value === "run" || around === undefined}
+          >
+            {busy.value === "knee" ? "Stop" : "Find knee"}
+          </button>
+          <button
+            class="primary"
+            onClick={busy.value === "run" ? stop : start}
+            disabled={busy.value === "knee"}
+          >
+            {busy.value === "run" ? "Stop" : "Run"}
           </button>
         </div>
       </div>
@@ -228,7 +394,10 @@ export function Sensitivity() {
             </span>
             <span class="live-point">
               this run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hollow until
-              decided, hatched if above {TARGET_TEXT}
+              decided, hatched if above {TARGET_TEXT}; a knee search numbers its runs
+            </span>
+            <span class="knee-line">
+              knee: where the whole receiver loses {TARGET_TEXT} of bursts
             </span>
           </div>
           <p class="note">
@@ -249,6 +418,12 @@ export function Sensitivity() {
           aria-label="One tile per trial, in order"
         />
         <figcaption>
+          {k && (
+            <p class="probe-status">
+              <span class={k.end ? "verdict" : undefined}>{found()}</span>
+              {k.runs.length > 0 && <span class="runs">{runsText(k.runs)}</span>}
+            </p>
+          )}
           <p class="probe-status">
             {s && <span class="fer">{ferText(s)}</span>}
             <span class={s?.verdict ? "verdict" : undefined}>{status()}</span>
@@ -256,6 +431,9 @@ export function Sensitivity() {
               <span class="confidence">{CONFIDENCE}</span>
             )}
           </p>
+          {hearError.value !== undefined && (
+            <p class="probe-status">sound failed: {hearError.value}</p>
+          )}
           <div class="legend">
             <span class="data">received</span>
             <span class="failed">lost: header wrong or codewords failed</span>

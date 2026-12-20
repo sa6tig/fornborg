@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { CAP, CONFIDENCE, ferText, nextLook, progressText, verdictText } from "./sensitivity";
+import {
+  CAP,
+  CONFIDENCE,
+  ferText,
+  kneeText,
+  nextLook,
+  offsetText,
+  progressText,
+  runsText,
+  verdictText,
+} from "./sensitivity";
 
 describe("sensitivity text", () => {
   it("writes the rate and its interval in percent with the trial count", () => {
@@ -33,5 +43,44 @@ describe("sensitivity text", () => {
 
   it("says how sure a verdict is and where it is checked", () => {
     expect(CONFIDENCE).toBe("95 % confidence overall (checked at n = 50, 100, 200, 400)");
+  });
+});
+
+describe("knee text", () => {
+  it("names the crossing and the runs on either side of it", () => {
+    expect(kneeText({ end: "crossing", kneeDb: 6.125, loDb: 6, hiDb: 6.25 }, 5.42)).toBe(
+      "knee at 6.13 dB: FER > 10 % at 6.00 dB, < 10 % at 6.25 dB",
+    );
+  });
+
+  it("names an undecided run as the knee", () => {
+    expect(kneeText({ end: "undecided", kneeDb: 6.5, loDb: 6.5, hiDb: 6.5 }, 5.42)).toBe(
+      "knee at 6.50 dB: FER there not told apart from 10 % in 400 trials",
+    );
+  });
+
+  it("says which way a knee out of reach lies", () => {
+    expect(kneeText({ end: "beyond", kneeDb: null, loDb: 25, hiDb: null }, 3)).toBe(
+      "no knee found: FER > 10 % up to 25.00 dB",
+    );
+    expect(kneeText({ end: "beyond", kneeDb: null, loDb: null, hiDb: -15 }, 3)).toBe(
+      "no knee found: FER < 10 % down to -15.00 dB",
+    );
+  });
+
+  it("places the knee right or left of the recorded point", () => {
+    expect(offsetText(6.25, 5.42)).toBe("0.83 dB right of the recorded point (5.42 dB)");
+    expect(offsetText(5, 5.42)).toBe("0.42 dB left of the recorded point (5.42 dB)");
+  });
+
+  it("numbers the runs with their CNR and verdict, the running one open", () => {
+    const run = (cnrDb: number, verdict: "below" | "above" | "undecided" | null) => ({
+      cnrDb,
+      step: { verdict },
+    });
+    expect(runsText([run(7.5, "below"), run(5.5, "above"), run(6.5, null)])).toBe(
+      "1: 7.50 dB < 10 %, 2: 5.50 dB > 10 %, 3: 6.50 dB ...",
+    );
+    expect(runsText([run(6.5, "undecided")])).toBe("1: 6.50 dB undecided");
   });
 });

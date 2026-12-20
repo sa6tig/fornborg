@@ -3,6 +3,8 @@ import type {
   BurstRequest,
   FromWorker,
   JsEvent,
+  KneeRequest,
+  KneeStep,
   ProbeRequest,
   ProbeStep,
   ScenarioInfo,
@@ -164,6 +166,37 @@ class FakeProbe {
     };
     return JSON.stringify(step);
   }
+  /// Every knee search started, in order.
+  knees: { level: number; aroundDb: number; seed: number }[] = [];
+  kneeTrials = 0;
+  start_knee(level: number, aroundDb: number, seed: number) {
+    if (level > 6) throw new Error(`no level ${level}: must be 0 to 6`);
+    this.knees.push({ level, aroundDb, seed });
+    this.kneeTrials = 0;
+  }
+  /// A search whose every trial is a run's last, one CNR per trial, ending after
+  /// `wasm.probeTrials` trials.
+  step_knee(): string {
+    if (wasm.probeThrows) throw new Error("the run has its verdict already");
+    const n = ++this.kneeTrials;
+    const step: KneeStep = {
+      cnrDb: 4 + n,
+      step: {
+        trial: { outcome: "missed", failed: 0, snrDb: null },
+        trials: 1,
+        lost: 1,
+        lo: 0.5,
+        hi: 1,
+        verdict: "above",
+      },
+      end: n >= wasm.probeTrials ? { end: "crossing", kneeDb: 5.125, loDb: 5, hiDb: 5.25 } : null,
+    };
+    return JSON.stringify(step);
+  }
+  heard(level: number, cnrDb: number, seed: number): Float32Array {
+    if (level > 6) throw new Error(`no level ${level}: must be 0 to 6`);
+    return new Float32Array([level, cnrDb, seed]);
+  }
 }
 
 const wasm = vi.hoisted(() => ({
@@ -259,7 +292,7 @@ let probed: number[];
 /// Delivers `m` to the worker; resolves once the worker has handled it.
 const send = (m: ToWorker) => {
   if (m.kind === "open") opened.push(m.id);
-  if (m.kind === "probe") probed.push(m.id);
+  if (m.kind === "probe" || m.kind === "knee") probed.push(m.id);
   return scope.onmessage!({ data: m });
 };
 
@@ -863,5 +896,103 @@ describe("worker", () => {
     expect(wasm.sessions[0].freed).toBe(false);
     await send({ kind: "close", id: 1 });
     expect(wasm.sessions[0].freed).toBe(true);
+  });
+
+  const kneeRequest = (level = 2): KneeRequest => ({
+    mode: "narrow",
+    level,
+    aroundDb: 5.42,
+    seed: 3,
+  });
+  const kneeSteps = (id?: number) =>
+    posted.flatMap((m) => (m.kind === "knee" && (id === undefined || m.id === id) ? [m.step] : []));
+
+  it("posts a knee search's trials in order under its id, the last with the end", async () => {
+    await send({ kind: "knee", id: 1, request: kneeRequest() });
+    await vi.waitFor(() => expect(kneeSteps().at(-1)?.end).not.toBeNull());
+    await quiet();
+
+    expect(posted.every((m) => m.kind === "knee" && m.id === 1)).toBe(true);
+    expect(kneeSteps().map((s) => s.cnrDb)).toEqual([5, 6, 7, 8, 9]);
+    expect(kneeSteps().map((s) => s.end?.kneeDb ?? null)).toEqual([null, null, null, null, 5.125]);
+    expect(wasm.probes[0].knees).toEqual([{ level: 2, aroundDb: 5.42, seed: 3 }]);
+  });
+
+  it("yields between slices of a knee search, and stops posting once it is stopped", async () => {
+    tickingClock();
+    wasm.probeTrials = Infinity;
+    await send({ kind: "knee", id: 1, request: kneeRequest() });
+    const first = kneeSteps().length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(10);
+    await vi.waitFor(() => expect(kneeSteps().length).toBeGreaterThan(first));
+    await send({ kind: "stop", id: 1 });
+    const count = posted.length;
+
+    await quiet();
+    expect(posted.length).toBe(count);
+  });
+
+  it("replaces a run with a knee search on the same modem, and a knee search with a run", async () => {
+    tickingClock();
+    wasm.probeTrials = Infinity;
+    await send({ kind: "probe", id: 1, request: probeRequest() });
+    await send({ kind: "knee", id: 2, request: kneeRequest(4) });
+    let count = posted.length;
+    await vi.waitFor(() => expect(kneeSteps(2).length).toBeGreaterThan(10));
+    expect(posted.slice(count).every((m) => m.id === 2)).toBe(true);
+
+    await send({ kind: "probe", id: 3, request: probeRequest() });
+    count = posted.length;
+    await vi.waitFor(() => expect(steps(3).length).toBeGreaterThan(10));
+    expect(posted.slice(count).every((m) => m.id === 3)).toBe(true);
+    expect(wasm.probes.length).toBe(1);
+  });
+
+  it("reports a knee search the wasm refuses, or a trial of it that fails, under its id", async () => {
+    await send({ kind: "knee", id: 1, request: kneeRequest(9) });
+    wasm.probeThrows = true;
+    await send({ kind: "knee", id: 2, request: kneeRequest() });
+    await quiet();
+
+    expect(posted).toEqual([
+      { id: 1, kind: "error", message: "Error: no level 9: must be 0 to 6" },
+      { id: 2, kind: "error", message: "Error: the run has its verdict already" },
+    ]);
+  });
+
+  it("starts nothing for a knee search stopped during the wasm load", async () => {
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const started = send({ kind: "knee", id: 1, request: kneeRequest() });
+    await send({ kind: "stop", id: 1 });
+    load.resolve();
+    await started;
+
+    expect(posted).toEqual([]);
+  });
+
+  it("answers a hear request under its id with the samples transferred, while a knee search runs", async () => {
+    tickingClock();
+    wasm.probeTrials = Infinity;
+    await send({ kind: "knee", id: 1, request: kneeRequest() });
+    await send({ kind: "hear", id: 2, request: probeRequest("narrow", 3) });
+    const i = posted.findIndex((m) => m.kind === "hear");
+    const reply = posted[i];
+
+    expect(reply.id).toBe(2);
+    const samples = reply.kind === "hear" ? reply.samples : undefined;
+    expect(Array.from(samples ?? [])).toEqual([3, 6.25, 3]);
+    expect(transfers[i]).toEqual([samples?.buffer]);
+    expect(wasm.probes.length).toBe(1);
+    await vi.waitFor(() => expect(kneeSteps(1).length).toBeGreaterThan(i + 2));
+  });
+
+  it("reports a hear request the wasm refuses under its id", async () => {
+    await send({ kind: "hear", id: 1, request: probeRequest("narrow", 9) });
+
+    expect(posted).toEqual([
+      { id: 1, kind: "error", message: "Error: no level 9: must be 0 to 6" },
+    ]);
   });
 });

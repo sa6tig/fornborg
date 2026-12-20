@@ -1,4 +1,4 @@
-import type { ProbeStep, Verdict } from "./messages";
+import type { KneeEnd, ProbeStep, Verdict } from "./messages";
 
 // The test `the_page_s_copies_of_the_probe_constants_match_the_core` in
 // crates/fornborg-wasm/src/lib.rs pins the core values these copies hold.
@@ -62,3 +62,46 @@ export function progressText(trials: number): string {
 
 /// How sure a verdict of below or above is.
 export const CONFIDENCE = `95 % confidence overall (checked at n = ${LOOKS.join(", ")})`;
+
+/// Where `db` lies from the recorded point `recordedDb`: "0.84 dB right of the recorded point
+/// (5.42 dB)", right meaning a higher CNR.
+export function offsetText(db: number, recordedDb: number): string {
+  const off = db - recordedDb;
+  const side = off >= 0 ? "right" : "left";
+  return `${Math.abs(off).toFixed(2)} dB ${side} of the recorded point (${recordedDb.toFixed(2)} dB)`;
+}
+
+/// What a knee search found, against the level's recorded point `recordedDb`.
+export function kneeText(k: KneeEnd, recordedDb: number): string {
+  const db = (x: number | null) => `${(x ?? NaN).toFixed(2)} dB`;
+  switch (k.end) {
+    case "crossing":
+      return `knee at ${db(k.kneeDb)}: FER > ${TARGET_TEXT} at ${db(k.loDb)}, < ${TARGET_TEXT} at ${db(k.hiDb)}`;
+    case "undecided":
+      return `knee at ${db(k.kneeDb)}: FER there not told apart from ${TARGET_TEXT} in ${CAP} trials`;
+    case "beyond":
+      return k.loDb !== null
+        ? `no knee found: FER > ${TARGET_TEXT} up to ${db(k.loDb)}`
+        : `no knee found: FER < ${TARGET_TEXT} down to ${db(k.hiDb)}`;
+  }
+}
+
+/// A knee search's runs so far, numbered as the chart numbers them: "1: 7.50 dB > 10 %, 2: 5.50
+/// dB < 10 %, 3: 6.50 dB ...", the last still running.
+export function runsText(runs: { cnrDb: number; step: Pick<ProbeStep, "verdict"> }[]): string {
+  const mark = (v: Verdict | null) => {
+    switch (v) {
+      case null:
+        return "...";
+      case "below":
+        return `< ${TARGET_TEXT}`;
+      case "above":
+        return `> ${TARGET_TEXT}`;
+      case "undecided":
+        return "undecided";
+    }
+  };
+  return runs
+    .map((r, i) => `${i + 1}: ${r.cnrDb.toFixed(2)} dB ${mark(r.step.verdict)}`)
+    .join(", ");
+}

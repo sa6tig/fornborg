@@ -196,17 +196,42 @@ export type ProbeStep = {
   verdict: Verdict | null;
 };
 
+/// What a knee request names: a search at `level` (0 to 6) in `mode` for the CNR at which the
+/// frame error rate crosses the target, its bracket set around `aroundDb`, the level's recorded
+/// point, dB. `seed` as for `ProbeRequest`; every CNR probed uses it.
+export type KneeRequest = { mode: string; level: number; aroundDb: number; seed: number };
+
+/// Mirrors `JsKneeEnd` in `crates/fornborg-wasm/src/lib.rs`: how a knee search ended.
+/// `crossing`: the rate is above the target at `loDb` and below it at `hiDb`; `undecided`: the
+/// run at `loDb` = `hiDb` could not tell its rate from the target; `beyond`: the search gave up
+/// with the knee past its last probe, the open side null. `kneeDb`: the knee, dB, null for `beyond`.
+export type KneeEnd = {
+  end: "crossing" | "undecided" | "beyond";
+  kneeDb: number | null;
+  loDb: number | null;
+  hiDb: number | null;
+};
+
+/// Mirrors `JsKneeStep` in `crates/fornborg-wasm/src/lib.rs`: one trial of a knee search.
+/// `step` belongs to the run at `cnrDb`, dB; its verdict ends that run, and the next step
+/// starts the run at the next CNR. An `end` other than null ends the search.
+export type KneeStep = { cnrDb: number; step: ProbeStep; end: KneeEnd | null };
+
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
 /// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
 /// `scenarios` asks for the list of scenarios, `levels` for the names of the speed levels
 /// and `burst` for one burst, with no session;
 /// their `id` names the reply, not a session, and comes from the same count as the sessions' ids.
-/// `probe` starts a run of trials, apart from any session; at most one run exists, and a
-/// new one replaces the one before. `stop` ends run `id`; `close` is for sessions only.
+/// `probe` starts a run of trials and `knee` a knee search, apart from any session; at most
+/// one of the two exists, and a new one replaces the one before. `stop` ends run or search
+/// `id`; `close` is for sessions only. `hear` asks for the audio of the first trial of the run
+/// it names, with no run; its `id` is that of a reply, as for `burst`.
 export type ToWorker =
   | { kind: "open"; id: number; config: SessionConfig }
   | { kind: "probe"; id: number; request: ProbeRequest }
+  | { kind: "knee"; id: number; request: KneeRequest }
+  | { kind: "hear"; id: number; request: ProbeRequest }
   | { kind: "stop"; id: number }
   | { kind: "scenarios"; id: number }
   | { kind: "levels"; id: number }
@@ -216,10 +241,11 @@ export type ToWorker =
   | { kind: "close"; id: number };
 
 /// Every message carries the id of the session or request it answers, so the page
-/// can drop the stragglers of a session it has closed. A `scenarios`, `levels` or `burst` request
-/// gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays are
-/// transferred, not copied. A run sends one `trial` per trial, in order, until one with a
-/// verdict or an `error`.
+/// can drop the stragglers of a session it has closed. A `scenarios`, `levels`, `burst` or `hear`
+/// request gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays and
+/// a `hear` reply's samples are transferred, not copied. A run sends one `trial` per trial, in
+/// order, until one with a verdict or an `error`; a knee search one `knee` per trial, until one
+/// with an `end` or an `error`.
 export type FromWorker = { id: number } & (
   | { kind: "scenarios"; scenarios: ScenarioInfo[] }
   /// `names[i]`: the name of level `i`, such as "QPSK 3/4".
@@ -232,6 +258,9 @@ export type FromWorker = { id: number } & (
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "trial"; step: ProbeStep }
+  | { kind: "knee"; step: KneeStep }
+  /// One channel at 48 kHz, full scale 1: what the trial's receiver hears.
+  | { kind: "hear"; samples: Float32Array }
   | { kind: "error"; message: string }
 );
 

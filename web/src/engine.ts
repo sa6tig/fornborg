@@ -2,6 +2,7 @@ import type {
   BurstData,
   BurstRequest,
   FromWorker,
+  KneeRequest,
   ProbeRequest,
   ScenarioInfo,
   SessionConfig,
@@ -13,13 +14,13 @@ type Handler = (m: FromWorker) => void;
 let worker: Worker | undefined;
 let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
-/// The probe run, apart from the session: the two run side by side in the worker.
+/// The probe run or knee search, apart from the session: the two run side by side in the worker.
 let probing: { id: number; handler: Handler } | undefined;
 /// The scenario list, asked for once and kept; forgotten if the asking fails.
 let list: Promise<ScenarioInfo[]> | undefined;
 
 /// The requests that get a reply of their own kind.
-type Request = Extract<ToWorker, { kind: "scenarios" | "levels" | "burst" }>;
+type Request = Extract<ToWorker, { kind: "scenarios" | "levels" | "burst" | "hear" }>;
 type Reply<K> = Extract<FromWorker, { kind: K }>;
 
 /// Requests waiting for their reply, by id.
@@ -46,7 +47,9 @@ const get = () => {
     if (e.data.id === probing?.id) {
       const { handler } = probing;
       const last =
-        e.data.kind === "error" || (e.data.kind === "trial" && e.data.step.verdict !== null);
+        e.data.kind === "error" ||
+        (e.data.kind === "trial" && e.data.step.verdict !== null) ||
+        (e.data.kind === "knee" && e.data.step.end !== null);
       if (last) probing = undefined;
       handler(e.data);
       return;
@@ -145,20 +148,36 @@ export function close(id: number) {
   send({ kind: "close", id });
 }
 
-/// Starts a run of trials, apart from any open session, replacing the run before; the
-/// replaced run's handler gets a last `error`. `handler` sees only this run's messages:
-/// a `trial` per trial, the last one with a verdict, or an `error`. Returns its id for
-/// `stopProbe`. The replaced run's handler runs inside `probe`, as for `open`.
+/// Starts a run of trials, apart from any open session, replacing the run or knee search
+/// before; the replaced one's handler gets a last `error`. `handler` sees only this run's
+/// messages: a `trial` per trial, the last one with a verdict, or an `error`. Returns its id
+/// for `stopProbe`. The replaced run's handler runs inside `probe`, as for `open`.
 export function probe(request: ProbeRequest, handler: Handler): number {
-  const id = nextId++;
-  const replaced = probing;
-  probing = { id, handler };
-  get().postMessage({ kind: "probe", id, request } satisfies ToWorker);
-  replaced?.handler({ id: replaced.id, kind: "error", message: "replaced by a newer run" });
-  return id;
+  return startRun({ kind: "probe", id: nextId++, request }, handler);
 }
 
-/// Stops run `id` if it is still the running one.
+/// Starts a knee search as `probe` starts a run, replacing the run or search before. `handler`
+/// gets a `knee` per trial, the last one with an `end`, or an `error`. Returns its id for
+/// `stopProbe`.
+export function findKnee(request: KneeRequest, handler: Handler): number {
+  return startRun({ kind: "knee", id: nextId++, request }, handler);
+}
+
+function startRun(m: Extract<ToWorker, { kind: "probe" | "knee" }>, handler: Handler): number {
+  const replaced = probing;
+  probing = { id: m.id, handler };
+  get().postMessage(m satisfies ToWorker);
+  replaced?.handler({ id: replaced.id, kind: "error", message: "replaced by a newer run" });
+  return m.id;
+}
+
+/// The audio the receiver of the first trial of the run `request` names hears: one channel at
+/// 48 kHz, full scale 1. A run or session in the worker goes on meanwhile.
+export function hear(request: ProbeRequest): Promise<Float32Array> {
+  return ask({ kind: "hear", id: nextId++, request }).then((m) => m.samples);
+}
+
+/// Stops run or knee search `id` if it is still the running one.
 export function stopProbe(id: number) {
   if (probing?.id !== id) return;
   probing = undefined;

@@ -1,6 +1,6 @@
 import type { Curve } from "../baseline";
-import type { ProbeStep } from "../messages";
-import { ferText, TARGET_FER } from "../sensitivity";
+import type { KneeEnd, ProbeStep } from "../messages";
+import { ferText, TARGET_FER, TARGET_TEXT } from "../sensitivity";
 
 /// The drawing's size and the plot's margins inside it, in SVG user units.
 export const WIDTH = 760;
@@ -81,6 +81,10 @@ export type Chart = {
   recordedRate: number;
   gateMarginDb: number;
   live?: Live;
+  /// The runs of a knee search, in the order probed, each with its last step.
+  runs?: Live[];
+  /// The knee the search found; drawn only where it names one.
+  knee?: KneeEnd;
 };
 
 const DEFS =
@@ -112,12 +116,29 @@ function band(
   );
 }
 
+/// One run at its CNR and rate, with its interval as the bar; `name` heads its tooltip.
+function livePoint(d: [number, number], live: Live, name: string): string {
+  const { step } = live;
+  const x = xOf(d, live.cnrDb);
+  const fer = step.trials > 0 ? step.lost / step.trials : 0;
+  const [y, hi, lo] = [yOf(fer), yOf(step.hi), yOf(step.lo)];
+  const title = `${name} at ${live.cnrDb.toFixed(2)} dB: ${ferText(step)}`;
+  return (
+    `<g class="live-group"><title>${title}</title>` +
+    `<path class="errbar" d="M${f(x)},${f(hi)}V${f(lo)}M${f(x - CAP_W)},${f(hi)}H${f(x + CAP_W)}M${f(x - CAP_W)},${f(lo)}H${f(x + CAP_W)}"/>` +
+    `<circle class="${liveClass(step)}" cx="${f(x)}" cy="${f(y)}" r="${LIVE_R}"/></g>`
+  );
+}
+
 /// Draws the recorded level curves of one mode, the target line, each recorded point with its
-/// gate margin, and the live point with its interval, into `svg`.
+/// gate margin, the live point or a knee search's runs with their intervals, and the knee found,
+/// into `svg`.
 export function draw(svg: SVGSVGElement, chart: Chart) {
   const { levels, level, live } = chart;
   const cnrs = levels.flatMap((c) => c.grid_db);
   if (live) cnrs.push(live.cnrDb);
+  for (const r of chart.runs ?? []) cnrs.push(r.cnrDb);
+  if (chart.knee?.kneeDb != null) cnrs.push(chart.knee.kneeDb);
   const d = xDomain(cnrs);
   const left = MARGIN.left;
   const right = WIDTH - MARGIN.right;
@@ -158,16 +179,21 @@ export function draw(svg: SVGSVGElement, chart: Chart) {
     );
   }
 
-  if (live) {
-    const { step } = live;
-    const x = xOf(d, live.cnrDb);
-    const fer = step.trials > 0 ? step.lost / step.trials : 0;
-    const [y, hi, lo] = [yOf(fer), yOf(step.hi), yOf(step.lo)];
-    const title = `this run at ${live.cnrDb.toFixed(2)} dB: ${ferText(step)}`;
+  if (live) parts.push(livePoint(d, live, "this run"));
+  (chart.runs ?? []).forEach((r, i) => {
+    parts.push(livePoint(d, r, `run ${i + 1}`));
+    const x = f(xOf(d, r.cnrDb));
+    const y = f(yOf(r.step.hi) - 6);
+    parts.push(`<text class="run-label" x="${x}" y="${y}" text-anchor="middle">${i + 1}</text>`);
+  });
+  const k = chart.knee;
+  if (k && k.kneeDb !== null) {
+    const x = f(xOf(d, k.kneeDb));
+    const title = `knee at ${k.kneeDb.toFixed(2)} dB: ${TARGET_TEXT} of bursts lost`;
     parts.push(
-      `<g class="live-group"><title>${title}</title>` +
-        `<path class="errbar" d="M${f(x)},${f(hi)}V${f(lo)}M${f(x - CAP_W)},${f(hi)}H${f(x + CAP_W)}M${f(x - CAP_W)},${f(lo)}H${f(x + CAP_W)}"/>` +
-        `<circle class="${liveClass(step)}" cx="${f(x)}" cy="${f(y)}" r="${LIVE_R}"/></g>`,
+      `<g class="knee-group"><title>${title}</title>` +
+        `<line class="knee" x1="${x}" x2="${x}" y1="${top}" y2="${bottom}"/>` +
+        `<text class="knee-label" x="${x}" y="${bottom - 6}" text-anchor="end" dx="-4">knee</text></g>`,
     );
   }
   svg.innerHTML = parts.join("");
