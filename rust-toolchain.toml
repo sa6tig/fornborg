@@ -1,3 +1,5 @@
+# Pinned so a new release's lints cannot turn CI red on an unrelated PR. Bump it on purpose,
+# in its own PR.
 [toolchain]
 channel = "1.99.1"
 profile = "minimal"

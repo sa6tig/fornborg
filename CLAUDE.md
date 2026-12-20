@@ -66,8 +66,8 @@ The CI checks must pass before merge. Run `just ci` before declaring a branch re
 ## Supply chain
 
 - Pin a new action to a full commit SHA with the version in a comment; the repository refuses tag
-  refs. A new job gets `permissions: contents: read` unless it needs more, and `actions/checkout`
-  sets `persist-credentials: false`.
+  refs. The workflow-level `permissions: contents: read` stays; a job widens it only when it needs
+  more. `actions/checkout` sets `persist-credentials: false`.
 - Fix zizmor's findings rather than silencing them.
 - Dependabot skips the `vardefm-*` crates, `rust-toolchain.toml`, and the tool versions pinned in
   `ci.yml` and the `justfile`; bump those by hand.
