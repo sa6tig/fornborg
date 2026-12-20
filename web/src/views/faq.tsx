@@ -68,59 +68,6 @@ const ENTRIES: Entry[] = [
       </>
     ),
   },
-  {
-    q: "What is the leader?",
-    a: (
-      <p>
-        The leader is the start of every burst: a run of OFDM symbols filled with random values that
-        carry no data. A radio needs a moment after it keys up before its transmitter is at full power
-        and the far receiver's squelch has opened. Whatever is sent in that time may be lost, so the
-        leader fills it, and the receiver ignores it. The <a href="#/ofdm">OFDM burst</a> view shows it
-        collapsed by default.
-      </p>
-    ),
-  },
-  {
-    q: "What are the preambles?",
-    a: (
-      <>
-        <p>
-          Two known symbols follow the leader. Each subcarrier completes a whole number of cycles over
-          a symbol's body. Preamble A fills only the subcarriers that complete an even number, so each
-          of them also completes a whole number in half the body. The sum of them therefore repeats
-          after half a body: the body's second half is an exact copy of its first.
-        </p>
-        <p>
-          The radios' filters and a slow fade change both halves alike, so they still match on arrival,
-          apart from noise. The receiver can therefore find a burst before it knows anything about the
-          channel: it compares the audio with itself half a body later, and a burst starts where the
-          two halves match. The Schmidl-Cox detector does this, then confirms against preamble B; the
-          matched-filter detector looks for the known shape of both preambles instead.
-        </p>
-        <p>
-          Preamble B fills every subcarrier with known values. It pins down the timing and gives the
-          receiver its first measurement of the channel, which it needs to read the header.
-        </p>
-      </>
-    ),
-  },
-  {
-    q: "What is a codeword?",
-    a: (
-      <>
-        <p>
-          A codeword is the unit of error correction. The payload is cut into pieces, each piece gets a
-          CRC-32, and an LDPC code adds check bits until every codeword is 2400 bits long. How many of
-          those bits are data and CRC depends on the speed level's code rate: half at rate 1/2, five
-          sixths at rate 5/6. A faster level packs a codeword into fewer symbols.
-        </p>
-        <p>
-          The receiver decodes each codeword and checks its CRC, so one burst can deliver some
-          codewords and lose others. The header says how many codewords the burst carries.
-        </p>
-      </>
-    ),
-  },
 ];
 
 /// Short answers about what the simulator shows and plays.
