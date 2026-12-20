@@ -92,17 +92,18 @@ One-time setup, before the first deploy:
 
 The page is served cross-origin isolated: `web/public/_headers` sets
 `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`, and the
-Vite dev and preview servers send the same headers (`web/vite.config.ts`). Under these headers the
-page can load nothing from another origin unless that origin allows it, and it can use
+Vite dev and preview servers read the same file (`web/vite.config.ts`). Under these headers the page
+can load nothing from another origin unless that origin allows it, and it can use
 `SharedArrayBuffer`.
 
 `_headers` also sets a Content Security Policy (same-origin resources only, plus WebAssembly
-compilation; no inline scripts or styles, no framing), HSTS, `nosniff`, `no-referrer` and a
-Permissions Policy that denies devices. The preview server sends all of these except HSTS; the dev
-server sends only the isolation headers, because it injects CSS inline. Check a change that loads
-something new with `npm run build` and `npm run preview`. Cloudflare's bot features (Bot Fight Mode,
-JavaScript detections) inject an inline script that this policy blocks, so they stay off for the
-`sa6tig.com` zone.
+compilation; no inline scripts or styles, no `data:` URLs, no framing), HSTS, `nosniff`,
+`no-referrer` and a Permissions Policy that denies devices. The preview server sends all of these
+except HSTS; the dev server sends only the isolation headers, because it injects CSS inline. Check a
+change that loads something new with `npm run build` and `npm run preview`. Cloudflare features that
+inject scripts into the page (for example Bot Fight Mode, JavaScript detections, Rocket Loader,
+Email Address Obfuscation and Web Analytics auto-injection) are blocked by this policy, so they stay
+off for the `sa6tig.com` zone.
 
 ## License
 
