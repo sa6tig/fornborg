@@ -1,8 +1,11 @@
 # fornborg
 
-vardeFM in the browser. Two stations run over vardeFM's simulated FM channel in a Web Worker and
-play a scenario; the page draws each burst on a timeline and prints the log. A second view lays one
-OFDM burst open, cell by cell.
+[vardeFM](https://github.com/notepid/vardeFM) in the browser
+
+Features:
+
+- Net simulator: two vardeFM stations play out scenarios over a simulated FM channel
+- OFDM explorer: interactive demo of how vardeFM constructs its bursts
 
 <!-- prettier-ignore -->
 | Path | What |
@@ -24,7 +27,7 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints. The simulator is at `#/netsim`, the burst view at `#/ofdm`.
+Open the address Vite prints. The net simulator is at `#/netsim`, the OFDM explorer at `#/ofdm`.
 
 `cargo test` runs the scenarios natively and checks that each reaches its intended outcome.
 `npm test` in `web/` tests the page and worker logic in Node, with the wasm replaced by a fake.
