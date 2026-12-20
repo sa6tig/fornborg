@@ -1,8 +1,11 @@
 //! Two stations, A and B, joined by the FM channel simulator.
 //!
-//! The stepping follows `vardefm-tnc/src/simpair.rs` (sim-pair) for a plain pair,
-//! without its TCP ports, thread, pacing and recording. Seeds are derived as sim-pair
-//! derives them.
+//! A stopgap copy of the stepping of `vardefm-tnc/src/simpair.rs` (sim-pair), without
+//! its TCP ports, thread, pacing and recording. Like sim-pair, the stepping takes any
+//! number of stations and sends each transmission to every station that hears the
+//! sender. Only the plain pair is built, and the rest assumes it: the names in the log,
+//! `A` and `B`, the monitor channels and the channel noise seeds. Seeds are derived as
+//! sim-pair derives them for a pair.
 
 use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};
@@ -122,12 +125,13 @@ impl std::fmt::Display for Event {
 }
 
 pub struct Pair {
-    stations: [Station; 2],
+    /// A, then B.
+    stations: Vec<Station>,
     channel: FmChannelConfig,
     /// Audio on its way to each station: (start sample, samples).
-    incoming: [Vec<(u64, Vec<f32>)>; 2],
+    incoming: Vec<Vec<(u64, Vec<f32>)>>,
     /// Sample index at which each station's transmission ends.
-    tx_end: [Option<u64>; 2],
+    tx_end: Vec<Option<u64>>,
     /// Current sample index.
     t: u64,
     tx_count: u64,
@@ -156,14 +160,16 @@ impl Pair {
         let modem = Arc::new(Modem::new(params, TXDELAY_S).with_detector(cfg.detector));
         let link = LinkConfig::default();
         let seed = (cfg.seed as u32).wrapping_mul(2);
+        let stations = vec![
+            Station::new("A", modem.clone(), link.clone(), seed.wrapping_add(1)),
+            Station::new("B", modem, link, seed.wrapping_add(2)),
+        ];
+        let n = stations.len();
         Ok(Self {
-            stations: [
-                Station::new("A", modem.clone(), link.clone(), seed.wrapping_add(1)),
-                Station::new("B", modem, link, seed.wrapping_add(2)),
-            ],
+            stations,
             channel,
-            incoming: [Vec::new(), Vec::new()],
-            tx_end: [None; 2],
+            incoming: vec![Vec::new(); n],
+            tx_end: vec![None; n],
             t: 0,
             tx_count: 0,
             seed: cfg.seed,
@@ -173,6 +179,11 @@ impl Pair {
 
     fn fs(&self) -> f64 {
         self.stations[0].modem().fs() as f64
+    }
+
+    /// Whether station `to` hears station `from`: in the pair, each hears the other.
+    fn hears(to: usize, from: usize) -> bool {
+        to != from
     }
 
     /// Simulated time, seconds.
@@ -216,14 +227,15 @@ impl Pair {
             s.tick(now);
         }
 
-        for i in 0..2 {
+        let n = self.stations.len();
+        for i in 0..n {
             if self.tx_end[i].is_some_and(|e| e <= self.t) {
                 self.tx_end[i] = None;
                 self.stations[i].tx_done(now);
             }
         }
 
-        for i in 0..2 {
+        for i in 0..n {
             if self.tx_end[i].is_none() {
                 if let Some(tx) = self.stations[i].poll_tx(now) {
                     events.push(Event::Tx { t: now, station: i, header: tx.header, seconds: tx.seconds });
@@ -234,7 +246,7 @@ impl Pair {
 
         let (a, b) = (self.t, self.t + STEP as u64);
         let mut frames = self.audio.is_some().then(|| vec![0f32; STEP * CHANNELS]);
-        for i in 0..2 {
+        for i in 0..n {
             let mut chunk = vec![0f32; STEP];
             for (s, audio) in &self.incoming[i] {
                 let end = s + audio.len() as u64;
@@ -260,7 +272,7 @@ impl Pair {
             audio.extend(frames);
         }
 
-        for i in 0..2 {
+        for i in 0..n {
             for out in self.stations[i].take_output() {
                 events.push(Event::Host { t: now, station: i, out });
             }
@@ -271,10 +283,11 @@ impl Pair {
     }
 
     fn start_tx(&mut self, i: usize, tx: TxStart) {
-        let j = 1 - i;
         let seed = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
-        let channel = FmChannelConfig { seed, ..self.channel.clone() };
-        self.incoming[j].push((self.t, transmit(&channel, &tx.audio)));
+        for j in (0..self.stations.len()).filter(|&j| Self::hears(j, i)) {
+            let channel = FmChannelConfig { seed, ..self.channel.clone() };
+            self.incoming[j].push((self.t, transmit(&channel, &tx.audio)));
+        }
         self.tx_count += 1;
         self.tx_end[i] = Some(self.t + tx.audio.len() as u64);
     }

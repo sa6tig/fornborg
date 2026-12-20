@@ -58,6 +58,18 @@ fn clean_loses_nothing() {
     assert_eq!(bursts_missed(&log), 0, "{log:#?}");
 }
 
+/// Clean at its defaults logs exactly the run in `clean-seed-1.log`. It pins the
+/// stepping, the routing of each burst and the seeds of the stations and the channel,
+/// which no outcome test can see. A vardeFM change may move this log; then check the
+/// new log reads as a sound run and replace the file with it.
+#[test]
+fn clean_logs_the_pinned_run_at_its_defaults() {
+    let (_, log) = run("clean", None);
+    let lines: Vec<String> = log.iter().map(Event::to_string).collect();
+    let pinned: Vec<&str> = include_str!("clean-seed-1.log").lines().collect();
+    assert_eq!(lines, pinned, "log:\n{}", lines.join("\n"));
+}
+
 #[test]
 fn marginal_loses_bursts_and_resends_at_its_defaults() {
     let (session, log) = run("marginal", None);

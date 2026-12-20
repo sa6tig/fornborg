@@ -1,0 +1,54 @@
+    0.00 s A tx    ConnectReq level 0 cw  1 air 1.85 s
+    0.00 s A host  OK
+    0.00 s A host  OK
+    0.00 s A host  PTT ON
+    0.00 s B host  OK
+    0.00 s B host  OK
+    0.05 s B host  BUSY ON
+    0.39 s B host  BUSY OFF
+    0.40 s B host  BUSY ON
+    1.84 s B rx    ConnectReq cw  1/1  SNR  19.3 dB
+    1.84 s B host  BUSY OFF
+    1.84 s B host  PENDING
+    1.84 s B host  CONNECTED LA1AAA LA2BBB NARROW
+    1.85 s A host  PTT OFF
+    1.85 s B host  BUSY ON
+    2.04 s B tx    ConnectAck level 0 cw  1 air 1.85 s
+    2.04 s B host  PTT ON
+    2.44 s A host  BUSY ON
+    3.88 s A rx    ConnectAck cw  1/1  SNR  19.6 dB
+    3.88 s A host  BUSY OFF
+    3.88 s A host  CONNECTED LA1AAA LA2BBB NARROW
+    3.89 s A host  OK
+    3.89 s A host  BUFFER 237
+    3.89 s B host  PTT OFF
+    3.89 s B host  BUSY OFF
+    3.90 s A host  BUSY ON
+    4.14 s A host  BUSY OFF
+    5.33 s A tx    Data       level 6 cw  1 air 0.65 s
+    5.33 s A host  PTT ON
+    5.38 s B host  BUSY ON
+    5.97 s B rx    Data       cw  1/1  SNR  21.1 dB
+    5.97 s B data  237 bytes "Fornborg demo. LA1AAA calling LA2BBB over a simulated FM cha"…
+    5.98 s A host  PTT OFF
+    6.17 s B tx    Data       level 0 cw  0 air 0.41 s
+    6.17 s B host  PTT ON
+    6.25 s A host  BUSY ON
+    6.57 s A rx    Data       cw  0/0  SNR  18.8 dB
+    6.57 s A host  BUFFER 0
+    6.58 s B host  PTT OFF
+    6.58 s B host  BUSY OFF
+    6.84 s A host  BUSY OFF
+    6.86 s A tx    Disc       level 0 cw  0 air 0.41 s
+    6.86 s A host  PTT ON
+    6.94 s B host  BUSY ON
+    7.26 s B rx    Disc       cw  0/0  SNR  18.9 dB
+    7.27 s A host  PTT OFF
+    7.46 s B tx    DiscAck    level 0 cw  0 air 0.41 s
+    7.46 s B host  PTT ON
+    7.54 s A host  BUSY ON
+    7.86 s A rx    DiscAck    cw  0/0  SNR  20.3 dB
+    7.86 s A host  DISCONNECTED
+    7.87 s B host  PTT OFF
+    7.87 s B host  BUSY OFF
+    7.87 s B host  DISCONNECTED
