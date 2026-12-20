@@ -317,9 +317,17 @@ impl Probe {
 /// likely to run all 400 trials and end undecided.
 pub const KNEE_STEP_DB: f32 = 0.25;
 /// How far from its first probe, dB, a search gallops before it gives up. Its probes step out by
-/// [`KNEE_STEP_DB`] times a power of two, so the last lies this far out. A safety net: every knee
-/// `knee_per_level` measured lies within 2.0 dB of the recorded point.
+/// [`KNEE_STEP_DB`] times a power of two, so the last lies this far out only if this is such a
+/// multiple too, which the assertion below checks. A safety net: every knee `knee_per_level`
+/// measured lies within 2.0 dB of the recorded point.
 pub const KNEE_REACH_DB: f32 = 16.0;
+const _: () = {
+    let k = KNEE_REACH_DB / KNEE_STEP_DB;
+    assert!(
+        k == (k as u32) as f32 && (k as u32).is_power_of_two(),
+        "KNEE_REACH_DB must be KNEE_STEP_DB times a power of two"
+    );
+};
 
 /// How a knee search ended.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -663,8 +671,10 @@ mod tests {
 
     #[test]
     fn a_knee_out_of_reach_ends_beyond_the_last_probe() {
-        let (end, probed) = search(3.0, 3.0 + KNEE_REACH_DB - 0.1);
-        assert!((end.knee_db().unwrap() - (3.0 + KNEE_REACH_DB - 0.1)).abs() <= KNEE_STEP_DB / 2.0, "{probed:?}");
+        for knee in [3.0 + KNEE_REACH_DB - 0.1, 3.0 - KNEE_REACH_DB + 0.1] {
+            let (end, probed) = search(3.0, knee);
+            assert!((end.knee_db().unwrap() - knee).abs() <= KNEE_STEP_DB / 2.0, "{knee}: {probed:?}");
+        }
         let (end, _) = search(3.0, 3.0 + KNEE_REACH_DB + 0.1);
         assert_eq!(end, KneeEnd::Beyond { cnr_db: 3.0 + KNEE_REACH_DB, verdict: Verdict::Above });
         let (end, _) = search(3.0, 3.0 - KNEE_REACH_DB - 0.1);
