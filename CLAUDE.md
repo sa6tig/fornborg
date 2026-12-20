@@ -54,70 +54,45 @@ Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM.
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs the checks on every PR, and they must pass before merge. The
-`justfile` recipe `ci` runs the same checks locally. Run `just ci` before declaring a branch ready,
-and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
+The CI checks must pass before merge. Run `just ci` before declaring a branch ready, and keep the
+`justfile` and `ci.yml` in step.
 
-- `rust-toolchain.toml` pins the Rust version for local builds and CI, so a new release's lints
-  cannot turn CI red on an unrelated PR. Bump it on purpose, in its own PR, and fix what the new
-  clippy finds there.
-- `[profile.dev] opt-level = 2` is deliberate: at opt-level 0 the LDPC decode makes `cargo test` far
-  too slow.
-- Prettier (`.prettierrc.json`) formats `web/` and the Markdown files at the root, in `.github/` and
-  in `deploy/`, and rewraps their prose, including text in JSX, at 100 columns. Run `just fmt` (or
-  `npm run fmt` in `web/`) after editing; CI runs `npm run fmt-check`. A Markdown table too wide to
-  pad gets `<!-- prettier-ignore -->` above it. Rust is rustfmt's.
+- Bump `rust-toolchain.toml` on purpose, in its own PR, and fix what the new clippy finds there.
+- Run `just fmt` after editing. A Markdown table too wide to pad gets `<!-- prettier-ignore -->`
+  above it.
 - Visual changes to the page are checked in the browser (dev server `npm run dev`); say what was
   looked at.
 
 ## Supply chain
 
-- Actions are pinned to a full commit SHA with the version in a comment; the repository refuses tag
-  refs. Jobs get `permissions: contents: read` unless they need more, and `actions/checkout` sets
-  `persist-credentials: false`.
-- The `Workflow lint` job runs zizmor on the repository's workflows and Dependabot config. Fix its
-  findings rather than silencing them.
-- Dependabot (`.github/dependabot.yml`) proposes grouped weekly updates for actions, cargo and npm
-  (`web/` and `deploy/`), only for releases at least 7 days old. It skips the `vardefm-*` crates,
-  `rust-toolchain.toml`, and the zizmor, wasm-pack and cargo-deny versions in `ci.yml`, which are
-  bumped by hand.
-- The `Rust advisories` job runs `cargo deny check advisories` (config in `deny.toml`) against the
-  RustSec database, on every PR and weekly on a schedule, since a new advisory can turn any branch
-  red. Update or replace the affected crate; an `ignore` entry in `deny.toml` needs a reason and the
-  owner's approval.
-- The `deploy` job in `ci.yml` runs only on pushes to `main`, after the checks pass. It builds
-  afresh with no cache and takes no artifact from other jobs. wrangler comes from the lockfile in
-  `deploy/`, installed with `--ignore-scripts`. Its Cloudflare secrets live in the `production`
-  environment, not as repository secrets; the environment's branch rule is set in the GitHub
-  settings, as `deploy/README.md` describes. It also needs the `Rust advisories` job, so a new
-  advisory blocks every deploy, urgent fixes included, until the crate is updated or ignored.
+- Pin a new action to a full commit SHA with the version in a comment; the repository refuses tag
+  refs. The workflow-level `permissions: contents: read` stays; a job widens it only when it needs
+  more. `actions/checkout` sets `persist-credentials: false`.
+- Fix zizmor's findings rather than silencing them.
+- Dependabot skips the `vardefm-*` crates, `rust-toolchain.toml`, and the tool versions pinned in
+  `ci.yml` and the `justfile`; bump those by hand.
+- A RustSec advisory blocks every deploy. Update or replace the affected crate; an `ignore` entry in
+  `deny.toml` needs a reason and the owner's approval.
 
 ## Hosting
 
-- The page is served cross-origin isolated (COOP and COEP). `web/public/_headers` is the one copy of
-  the response headers; `web/vite.config.ts` reads it for the dev and preview servers. Load nothing
-  from another origin: no fonts, scripts or embeds from a CDN. Links to other sites are fine.
-- `_headers` also sets a strict Content Security Policy: no inline scripts or styles, no `eval`
-  (only `'wasm-unsafe-eval'`), no `data:` or `blob:` URLs. Set styles through the DOM (`el.style`,
-  Preact `style={}`), never as an inline `<style>` or a `style="..."` string in `innerHTML`. The
-  preview server sends the policy; the dev server does not, so check new resources with
-  `npm run preview`.
-- Cloudflare features that inject scripts into the page stay off for the zone; the policy blocks
-  them.
+The response headers and their reasons are in `web/public/_headers` and `deploy/README.md`.
+
+- Load nothing from another origin: no fonts, scripts or embeds from a CDN. Links to other sites are
+  fine.
+- The Content Security Policy forbids inline styles: set them through the DOM (`el.style`, Preact
+  `style={}`), never as an inline `<style>` or a `style="..."` string in `innerHTML`. The dev server
+  does not send the policy, so check new resources with `npm run preview`.
 
 ## Git workflow
 
 - One branch per task off `main`. The owner reviews the PR and squash-merges. `main` takes changes
   only through PRs; GitHub enforces it.
 - The PR description follows `.github/PULL_REQUEST_TEMPLATE.md`.
-- Line endings are LF in the repository (`.gitattributes`); `.editorconfig` sets the rest.
 - Commit title of at most 72 characters, imperative; body 0-3 lines plus trailers: what changed and
   why. A title must make sense in `git log` a year from now: no PR numbers in titles (fine in the
   body).
-- A new dependency, Rust or npm, needs a one-line justification in the commit body. Prefer none: the
-  page's only runtime npm dependencies are `preact` and `@preact/signals`.
-- Never commit build output (`target/`, `web/pkg/`, `web/dist/`, `web/node_modules/`,
-  `deploy/node_modules/`).
+- A new dependency, Rust or npm, needs a one-line justification in the commit body. Prefer none.
 - Commit messages, PR descriptions and issues are read by people who saw none of the work behind
   them. Make each one stand on its own:
     - Name only what a reader of the repository can open: files, types, commits, issues and PRs in
@@ -160,9 +135,7 @@ and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
   a thin wrapper. The same goes for the page's hold queue (`web/src/hold.ts`): while sound plays,
   the timeline and the log read only from what it releases. The core always makes both channels,
   interleaved; the worklet applies the read rate (2 at 2x), mono and the fixed stereo crossfeed, and
-  the page switches rate and mono with no message to the worker. The worklet is loaded through a
-  `?worker&url` import: the dev server serves it as an ES module with imports, and the build bundles
-  it into one file.
+  the page switches rate and mono with no message to the worker.
 - The worker protocol is tested with vitest in Node, in `web/src/worker.test.ts` and
   `web/src/engine.test.ts`, with the wasm module and the `Worker` replaced by fakes. A change to
   `worker.ts` or `engine.ts` keeps them passing and adds a case for a new path.
