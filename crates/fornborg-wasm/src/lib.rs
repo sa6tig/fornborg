@@ -497,10 +497,10 @@ mod tests {
 
     #[test]
     fn every_burst_is_one_tx_and_one_rx_in_the_json() {
-        let mut demo = JsSession(build("narrow", 1.0, 20.0, None, "sc", Some("clean")).unwrap());
+        let mut session = JsSession(build("narrow", 1.0, 20.0, None, "sc", Some("clean")).unwrap());
         let mut events: Vec<Value> = Vec::new();
-        while demo.0.state() == State::Running {
-            events.extend(serde_json::from_str::<Vec<Value>>(&demo.run(100.0).unwrap()).unwrap());
+        while session.0.state() == State::Running {
+            events.extend(serde_json::from_str::<Vec<Value>>(&session.run(100.0).unwrap()).unwrap());
         }
         let of = |kind: &str| events.iter().filter(|e| e["kind"] == kind).collect::<Vec<_>>();
         let (tx, rx) = (of("tx"), of("rx"));

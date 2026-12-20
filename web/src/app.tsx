@@ -2,17 +2,17 @@ import type { ComponentType } from "preact";
 import { COPYRIGHT, LINKS } from "./links";
 import { route, startRouter } from "./router";
 import { About } from "./views/about";
-import { Demo } from "./views/demo";
 import { Faq } from "./views/faq";
+import { NetSim } from "./views/netsim";
 import { Ofdm } from "./views/ofdm";
 
 const ROUTES: Record<string, { title: string; view: ComponentType }> = {
-  "/demo": { title: "Demo", view: Demo },
+  "/netsim": { title: "Net Simulator", view: NetSim },
   "/ofdm": { title: "OFDM burst", view: Ofdm },
   "/faq": { title: "FAQ", view: Faq },
   "/about": { title: "About", view: About },
 };
-startRouter(Object.keys(ROUTES), "/demo");
+startRouter(Object.keys(ROUTES), "/netsim");
 
 export function App() {
   const page = ROUTES[route.value];

@@ -495,11 +495,11 @@ describe("worker", () => {
   it("sends audio only while sound is on and the speed is 1 or 2", async () => {
     wasm.steps = Infinity;
     await send({ kind: "open", id: 1, config: config(1) });
-    const demo = wasm.sessions[0];
+    const session = wasm.sessions[0];
 
     await send({ kind: "sound", id: 1, on: true });
     await vi.waitFor(() => expect(audio().length).toBeGreaterThan(0));
-    // Speed 2 keeps the audio on: the demo is not told twice.
+    // Speed 2 keeps the audio on: the session is not told twice.
     await send({ kind: "speed", id: 1, speed: 2 });
     let count = posted.length;
     await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(true));
@@ -515,7 +515,7 @@ describe("worker", () => {
     await quiet();
     expect(posted.slice(count).some((m) => m.kind === "audio")).toBe(false);
 
-    expect(demo.audioCalls).toEqual([true, false, true, false]);
+    expect(session.audioCalls).toEqual([true, false, true, false]);
   });
 
   it("applies a sound change sent while the wasm loads", async () => {

@@ -1,6 +1,6 @@
 import { signal } from "@preact/signals";
 
-/// The hash route without its leading `#`, such as `/demo`. Holds only known
+/// The hash route without its leading `#`, such as `/netsim`. Holds only known
 /// paths; empty until the router has started.
 export const route = signal("");
 

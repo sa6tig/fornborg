@@ -29,7 +29,7 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints. The page opens on `#/demo`. Pick a scenario: its description shows
+Open the address Vite prints. The page opens on `#/netsim`. Pick a scenario: its description shows
 next to the picker, and its defaults load into the mode, CNR and burst detector controls, which can
 then be changed. The scenario's fading and seed have no control and always apply. Press Run. The
 speed, from real time to as fast as possible, can also change while the session runs. With Sound set
