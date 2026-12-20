@@ -2,9 +2,9 @@ import type { AudioBatch } from "../messages";
 import { CHANNELS } from "./mix";
 
 /// Seconds of a clip handed to the player ahead of the time played. The player starts one lead
-/// (`LEAD_S`, 0.15 s) behind the newest frame it holds and buffers 2 s, so a whole clip pushed
-/// at once would lose its start, and one longer than 2 s its start too; fed this far ahead, it
-/// loses only a part of the silence that leads every heard burst.
+/// (`LEAD_S`, 0.15 s) behind the newest frame it holds, so a whole clip pushed at once would play
+/// only its last lead; and it buffers 2 s, so a longer clip would also lose the frames past that.
+/// Fed this far ahead, a clip loses only part of the silence that leads every heard burst.
 export const AHEAD_S = 0.3;
 
 /// Both channels of the player from one: the same sample on each, interleaved.

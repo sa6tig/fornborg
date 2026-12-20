@@ -1168,6 +1168,10 @@ mod tests {
         assert_eq!(fornborg_core::LEVELS.len(), 7);
         // The page labels the interval at `Z` as 98.75 %: 5 % split over the four looks.
         assert_eq!(fornborg_core::Z, 2.498);
+        // web/src/audio/player.ts plays `heard` at its `FS`, 48 kHz, without resampling.
+        for mode in ["narrow", "wide"] {
+            assert_eq!(Probe::new(mode).unwrap().fs_hz(), 48_000.0, "{mode}");
+        }
     }
 
     /// Numbers that wasm-bindgen would truncate or wrap into a valid `u32`.

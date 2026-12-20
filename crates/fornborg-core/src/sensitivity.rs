@@ -342,6 +342,7 @@ pub const KNEE_STEP_DB: f32 = 0.25;
 /// by more than 0.05 dB. The bracket leaves 2 dB below and 4 dB above those. 8 dB on the 0.25 dB
 /// grid halves to [`KNEE_STEP_DB`] in five verdicts, fewer when a run ends undecided.
 pub const KNEE_BELOW_DB: f32 = 2.0;
+/// The starting bracket's reach above the recorded point, dB; see [`KNEE_BELOW_DB`].
 pub const KNEE_ABOVE_DB: f32 = 6.0;
 /// The times a search moves its bracket on by its whole starting width when the verdicts all
 /// point past one of its ends, before it gives up. A safety net: the starting bracket holds

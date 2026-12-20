@@ -63,7 +63,7 @@ export function progressText(trials: number): string {
 /// How sure a verdict of below or above is.
 export const CONFIDENCE = `95 % confidence overall (checked at n = ${LOOKS.join(", ")})`;
 
-/// Where `db` lies from the recorded point `recordedDb`: "0.84 dB right of the recorded point
+/// Where `db` lies from the recorded point `recordedDb`: "0.83 dB right of the recorded point
 /// (5.42 dB)", right meaning a higher CNR.
 export function offsetText(db: number, recordedDb: number): string {
   const off = db - recordedDb;
@@ -86,8 +86,8 @@ export function kneeText(k: KneeEnd, recordedDb: number): string {
   }
 }
 
-/// A knee search's runs so far, numbered as the chart numbers them: "1: 7.50 dB > 10 %, 2: 5.50
-/// dB < 10 %, 3: 6.50 dB ...", the last still running.
+/// A knee search's runs so far, numbered as the chart numbers them: "1: 7.50 dB < 10 %, 2: 5.50
+/// dB > 10 %, 3: 6.50 dB ...", the last still running.
 export function runsText(runs: { cnrDb: number; step: Pick<ProbeStep, "verdict"> }[]): string {
   const mark = (v: Verdict | null) => {
     switch (v) {

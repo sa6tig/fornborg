@@ -8,6 +8,8 @@ import workletUrl from "./player-worklet.ts?worker&url";
 import type { AudioBatch, FromPlayer, ToPlayer } from "../messages";
 
 /// The modem's sample rate, Hz. The worker's audio is at this rate and is not resampled.
+/// The test `the_page_s_copies_of_the_probe_constants_match_the_core` in
+/// `crates/fornborg-wasm/src/lib.rs` pins it against the sensitivity probe's rate.
 export const FS = 48000;
 
 /// Plays the worker's audio messages through the speakers.
@@ -82,9 +84,9 @@ export class Player {
     this.send({ kind: "flush", epoch: this.epoch });
   }
 
-  /// Resumes playback if the browser suspended the context.
-  resume() {
-    if (this.ctx.state === "suspended") void this.ctx.resume();
+  /// Resumes playback if the browser suspended the context; settles once it runs.
+  resume(): Promise<void> {
+    return this.ctx.state === "suspended" ? this.ctx.resume() : Promise.resolve();
   }
 
   /// Seconds from the worklet handing a sample over to it being heard.

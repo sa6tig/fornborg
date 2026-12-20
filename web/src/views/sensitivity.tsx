@@ -241,14 +241,21 @@ export function Sensitivity() {
   const hear = () => {
     const p = startPlayer();
     if (!p) return;
-    p.resume();
+    // The pacing clock starts only once the worklet is loaded and the context runs: batches
+    // queued before then would reach the player together and cost the burst its start.
+    const ready = Promise.all([p.ready, p.resume()]);
     hearing.value = true;
     hearError.value = undefined;
     const request = { mode: mode.value, level: level.value, cnrDb: cnrDb.value, seed: seed.value };
     engine.hear(request).then(
-      (mono) => {
-        if (live.current && player.current === p) play(p, mono);
-      },
+      (mono) =>
+        ready.then(
+          () => {
+            if (live.current && player.current === p) play(p, mono);
+          },
+          // A player that fails to load reports through `onError`.
+          () => {},
+        ),
       (err: unknown) => {
         if (!live.current) return;
         hearError.value = err instanceof Error ? err.message : String(err);
@@ -294,7 +301,10 @@ export function Sensitivity() {
   };
   const found = () => {
     if (!k) return "";
-    if (k.end === null) return stopped.value ? "knee search stopped" : "finding the knee...";
+    if (k.end === null) {
+      if (error.value !== undefined) return "knee search failed";
+      return stopped.value ? "knee search stopped" : "finding the knee...";
+    }
     const text = kneeText(k.end, k.recordedDb);
     return k.end.kneeDb === null ? text : `${text}; ${offsetText(k.end.kneeDb, k.recordedDb)}`;
   };
@@ -367,7 +377,7 @@ export function Sensitivity() {
                 type="range"
                 min="0"
                 max="30"
-                step="0.25"
+                step="any"
                 value={cnrDb}
                 disabled={running}
                 onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
