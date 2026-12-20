@@ -24,6 +24,8 @@ export type CodedBit = {
 
 /// Coded bits of the header; the payload's are numbered after them.
 const headerBits = (m: BurstMeta) => m.header.codewords * m.header.codeBits;
+/// Information bits of the header.
+const headerInfoBits = (m: BurstMeta) => m.header.codewords * m.header.infoBits;
 
 /// The bit at `place` of `bits`, a point of `bps` bits, its first bit highest.
 export const pointBit = (bits: number, bps: number, place: number) =>
@@ -49,7 +51,7 @@ export function codedBit(data: BurstData, g: number): CodedBit {
     sent: pointBit(data.cellBits[cell], c.bitsPerPoint, bit),
   };
   if (index < c.infoBits) {
-    const i = (header ? 0 : m.header.codewords * m.header.infoBits) + codeword * c.infoBits + index;
+    const i = (header ? 0 : headerInfoBits(m)) + codeword * c.infoBits + index;
     out.data = data.dataBits[i];
     out.scramble = data.scrambleBits[i];
   }
@@ -82,7 +84,7 @@ export function bitsByCell(data: BurstData): Int32Array {
 /// The information bytes of payload codeword `j`, before scrambling: its data, then its CRC-32.
 export function codewordBytes(data: BurstData, j: number): number[] {
   const m = data.meta;
-  const from = m.header.codewords * m.header.infoBits + j * m.payload.infoBits;
+  const from = headerInfoBits(m) + j * m.payload.infoBits;
   const bytes: number[] = [];
   for (let b = 0; b < m.payload.infoBits / 8; b++) {
     let v = 0;
