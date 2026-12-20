@@ -1,20 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { baseline, headerCurves, levelCurves } from "./baseline";
+import { baseline, levelCurves } from "./baseline";
 import { LEVEL_COUNT } from "./sensitivity";
 
 describe("baseline", () => {
   it("records every level of both modes, in order", () => {
     for (const mode of ["narrow", "wide"]) {
       expect(levelCurves(mode).map((c) => c.level)).toEqual([...Array(LEVEL_COUNT).keys()]);
-    }
-  });
-
-  it("has a header curve for every drive a level is sent at, which the chart picks by drive", () => {
-    for (const mode of ["narrow", "wide"]) {
-      const drives = new Set(levelCurves(mode).map((c) => c.drive));
-      const headers = headerCurves(mode).map((c) => c.drive);
-      expect(new Set(headers)).toEqual(drives);
-      expect(headers).toHaveLength(drives.size);
     }
   });
 

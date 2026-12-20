@@ -75,20 +75,11 @@ export function liveClass(step: Pick<ProbeStep, "verdict">): string {
 /// What the chart draws for one mode.
 export type Chart = {
   levels: Curve[];
-  headers: Curve[];
-  /// The level the picker names; its curve, and the header curve of its drive, stand out.
+  /// The level the picker names; its curve stands out.
   level: number;
   gateMarginDb: number;
-  headerMarginDb: number;
   live?: Live;
 };
-
-/// The levels sent at `drive`, as "levels 0-4" or "level 5".
-function levelsAt(levels: Curve[], drive: number): string {
-  const at = levels.filter((c) => c.drive === drive).map((c) => c.level);
-  if (at.length === 1) return `level ${at[0]}`;
-  return `levels ${at[0]}-${at[at.length - 1]}`;
-}
 
 const DEFS =
   `<defs><pattern id="live-hatch" width="3" height="3" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
@@ -108,18 +99,17 @@ function band(cls: string, d: [number, number], cnrDb: number, marginDb: number)
   const x0 = xOf(d, cnrDb - marginDb);
   const x1 = xOf(d, cnrDb + marginDb);
   const x = xOf(d, cnrDb);
-  const tail = cls ? ` ${cls}` : "";
   return (
-    `<rect class="band${tail}" x="${f(x0)}" y="${f(y - BAND)}" width="${f(x1 - x0)}" height="${2 * BAND}"/>` +
-    `<line class="point${tail}" x1="${f(x)}" x2="${f(x)}" y1="${f(y - POINT)}" y2="${f(y + POINT)}"/>`
+    `<rect class="band${cls}" x="${f(x0)}" y="${f(y - BAND)}" width="${f(x1 - x0)}" height="${2 * BAND}"/>` +
+    `<line class="point${cls}" x1="${f(x)}" x2="${f(x)}" y1="${f(y - POINT)}" y2="${f(y + POINT)}"/>`
   );
 }
 
-/// Draws the recorded curves of one mode, the target line, each recorded point with its
+/// Draws the recorded level curves of one mode, the target line, each recorded point with its
 /// gate margin, and the live point with its interval, into `svg`.
 export function draw(svg: SVGSVGElement, chart: Chart) {
-  const { levels, headers, level, live } = chart;
-  const cnrs = [...levels, ...headers].flatMap((c) => c.grid_db);
+  const { levels, level, live } = chart;
+  const cnrs = levels.flatMap((c) => c.grid_db);
   if (live) cnrs.push(live.cnrDb);
   const d = xDomain(cnrs);
   const left = MARGIN.left;
@@ -151,18 +141,11 @@ export function draw(svg: SVGSVGElement, chart: Chart) {
     `<text class="target-label" x="${right + 6}" y="${ty}" dominant-baseline="middle">target</text>`,
   );
 
-  const drive = levels.find((c) => c.level === level)?.drive;
-  for (const c of headers) {
-    const sel = c.drive === drive ? " selected" : "";
-    const title = `header, drive ${c.drive} (${levelsAt(levels, c.drive)}): 10 % at ${c.cnr_db} dB`;
-    parts.push(polyline(`curve header${sel}`, d, c, title));
-    parts.push(band(`header${sel}`, d, c.cnr_db, chart.headerMarginDb));
-  }
   for (const c of levels) {
     const sel = c.level === level ? " selected" : "";
     const title = `level ${c.level}, ${c.name}: codewords, 10 % at ${c.cnr_db} dB`;
     parts.push(polyline(`curve${sel}`, d, c, title));
-    parts.push(band(sel.trim(), d, c.cnr_db, chart.gateMarginDb));
+    parts.push(band(sel, d, c.cnr_db, chart.gateMarginDb));
     parts.push(
       `<text class="curve-label${sel}" x="${f(xOf(d, c.cnr_db))}" y="${top - 6}" text-anchor="middle">${c.level}</text>`,
     );

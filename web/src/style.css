@@ -669,7 +669,7 @@ input[type="checkbox"] {
 }
 
 /* Waterfall chart (components/waterfall-draw.ts). Recorded curves are muted; the picked
-   level's curve, and the header curve of its drive, stand out in the data colour. */
+   level's curve stands out in the data colour. */
 .waterfall-card {
   display: flex;
   flex-direction: column;
@@ -708,10 +708,6 @@ input[type="checkbox"] {
   fill: none;
   stroke: var(--tl-control);
   stroke-width: 1.5;
-}
-
-.waterfall .curve.header {
-  stroke-dasharray: 5 3;
 }
 
 .waterfall .curve.selected {
@@ -781,15 +777,10 @@ input[type="checkbox"] {
   max-width: var(--measure);
 }
 
-.legend .recorded::before,
-.legend .recorded-header::before {
+.legend .recorded::before {
   height: 0;
   vertical-align: middle;
   border-top: 2px solid var(--tl-control);
-}
-
-.legend .recorded-header::before {
-  border-top-style: dashed;
 }
 
 .legend .gate::before {

@@ -34,8 +34,3 @@ export const baseline: Baseline = data;
 export function levelCurves(mode: string, b: Baseline = baseline): Curve[] {
   return b.level.filter((c) => c.mode === mode).sort((p, q) => p.level - q.level);
 }
-
-/// The recorded header curves of `mode`, one per drive.
-export function headerCurves(mode: string, b: Baseline = baseline): Curve[] {
-  return b.header.filter((c) => c.mode === mode);
-}

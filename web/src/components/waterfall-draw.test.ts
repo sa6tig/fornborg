@@ -96,14 +96,13 @@ describe("live point", () => {
 
 describe("draw", () => {
   const levels = [curve(0, 0.3, 3, [0.9, 0.1, 0]), curve(5, 0.25, 12.5, [0.9, 0.1, 0])];
-  const headers = [curve(0, 0.3, 3.7, [0.5, 0.1, 0.02]), curve(5, 0.25, 4.2, [0.3, 0.05])];
-  const chart = { levels, headers, gateMarginDb: 0.25, headerMarginDb: 0.35 };
+  const chart = { levels, gateMarginDb: 0.25 };
 
-  it("draws every curve, dashes the headers, and marks the picked level and its drive", () => {
+  it("draws every level's curve and marks the picked level", () => {
     const svg = { innerHTML: "" };
     draw(svg as unknown as SVGSVGElement, { ...chart, level: 5 });
     const lines = [...svg.innerHTML.matchAll(/<polyline class="([^"]*)"/g)].map((m) => m[1]);
-    expect(lines).toEqual(["curve header", "curve header selected", "curve", "curve selected"]);
+    expect(lines).toEqual(["curve", "curve selected"]);
     expect(svg.innerHTML).not.toContain("<circle");
   });
 
@@ -113,11 +112,10 @@ describe("draw", () => {
     const widths = [
       ...svg.innerHTML.matchAll(/<rect class="band[^"]*" x="[^"]*" y="[^"]*" width="([^"]*)"/g),
     ].map((m) => Number(m[1]));
-    const d = xDomain([...levels, ...headers].flatMap((c) => c.grid_db));
+    const d = xDomain(levels.flatMap((c) => c.grid_db));
     const px = (db: number) => xOf(d, db) - xOf(d, 0);
-    expect(widths).toHaveLength(4);
-    expect(widths[0]).toBeCloseTo(px(0.7), 0);
-    expect(widths[2]).toBeCloseTo(px(0.5), 0);
+    expect(widths).toHaveLength(2);
+    expect(widths[0]).toBeCloseTo(px(0.5), 0);
   });
 
   it("draws the live point at its CNR and rate, with its interval as the bar", () => {
@@ -127,7 +125,7 @@ describe("draw", () => {
       level: 0,
       live: { cnrDb: 20, step: step() },
     });
-    const d = xDomain([...[...levels, ...headers].flatMap((c) => c.grid_db), 20]);
+    const d = xDomain([...levels.flatMap((c) => c.grid_db), 20]);
     const m = /<circle class="live above" cx="([^"]*)" cy="([^"]*)"/.exec(svg.innerHTML);
     expect(Number(m?.[1])).toBeCloseTo(xOf(d, 20), 1);
     expect(Number(m?.[2])).toBeCloseTo(yOf(0.3), 1);

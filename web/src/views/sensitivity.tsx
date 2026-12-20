@@ -1,6 +1,6 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { baseline, headerCurves, levelCurves } from "../baseline";
+import { baseline, levelCurves } from "../baseline";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
 import * as waterfall from "../components/waterfall-draw";
 import * as engine from "../engine";
@@ -74,10 +74,8 @@ export function Sensitivity() {
     if (!chart.current) return;
     waterfall.draw(chart.current, {
       levels: levelCurves(mode.value),
-      headers: headerCurves(mode.value),
       level: level.value,
       gateMarginDb: baseline.gate_margin_db,
-      headerMarginDb: baseline.header_margin_db,
       live: point,
     });
   }, [mode.value, level.value, point?.cnrDb, point?.step]);
@@ -223,13 +221,9 @@ export function Sensitivity() {
               recorded: codeword error rate of the decoder only (burst position known, first
               decoding pass), measured natively at vardeFM {baseline.source.commit}
             </span>
-            <span class="recorded-header">
-              recorded: header error rate, one curve per drive; the picked level's curve and the
-              header curve of its drive stand out
-            </span>
             <span class="gate">
-              recorded 10 % point, &plusmn; {baseline.gate_margin_db} dB (header &plusmn;{" "}
-              {baseline.header_margin_db} dB), the margin vardeFM checks it to
+              recorded 10 % point, &plusmn; {baseline.gate_margin_db} dB, the margin vardeFM checks
+              it to
             </span>
             <span class="live-point">
               this run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hatched if above{" "}
