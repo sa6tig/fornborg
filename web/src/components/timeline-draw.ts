@@ -1,4 +1,4 @@
-import { type JsEvent, STATION_NAMES } from "../messages";
+import type { JsEvent, Stations } from "../messages";
 
 type Tx = Extract<JsEvent, { kind: "tx" }>;
 type Rx = Extract<JsEvent, { kind: "rx" }>;
@@ -16,19 +16,23 @@ const MIN_SPAN_S = 4;
 /// continuously and a quiet stretch still shows the axis moving instead of a frozen one.
 const HEADROOM_S = 1;
 
-const LANE_Y = [16, 82];
+/// The top of the first lane, and the distance from one lane's top to the next.
+const LANE_TOP = 16;
+const LANE_PITCH = 66;
 const LANE_H = 26;
 /// The busy strip sits this far above its lane.
 const BUSY_GAP = 2;
 const BUSY_H = 4;
 const LEFT = 24;
 const RIGHT = 10;
-/// Below B's lane: room for its decode marks and notes.
-const AXIS_Y = LANE_Y[1] + LANE_H + 26;
-/// Room for the tick labels under the axis.
-export const HEIGHT = AXIS_Y + 18;
+/// The top of the lane in row `row`, counting from 0 at the top.
+const laneY = (row: number) => LANE_TOP + row * LANE_PITCH;
+/// Below the last lane: room for its decode marks and notes.
+const axisY = (lanes: number) => laneY(lanes - 1) + LANE_H + 26;
+/// The drawing's height for `lanes` lanes: room for the tick labels under the axis.
+export const height = (lanes: number) => axisY(lanes) + 18;
 
-/// The CSS class of a burst's bar; `style.css` colours it.
+/// The CSS class of a burst's kind; `style.css` colours it.
 const kind = (tx: Tx) => {
   if (tx.burst === "Data") return tx.ncw > 0 ? "data" : "ack";
   return "control";
@@ -39,17 +43,54 @@ const label = (tx: Tx) => {
   return tx.ncw > 0 ? `Data L${tx.level} ×${tx.ncw}` : "Ack";
 };
 
-/// The Rx of `tx` at the other station, if there is one.
-export const decodeOf = (tx: Tx, rxs: Rx[]) => {
+/// Whether the Rx `r` may be the decode of `tx`, by its burst kind and its time.
+const matches = (tx: Tx, r: Rx) => {
   const end = tx.t + tx.seconds;
-  return rxs.find(
-    (r) =>
-      r.station !== tx.station &&
-      r.burst === tx.burst &&
-      r.t >= end - STEP_S - ROUNDING_S &&
-      r.t <= end + DECODE_WINDOW_S,
-  );
+  return r.burst === tx.burst && r.t >= end - STEP_S - ROUNDING_S && r.t <= end + DECODE_WINDOW_S;
 };
+
+/// The Rxs that may be the decode of each burst in `txs`. Each Rx goes to one burst
+/// only: of the bursts whose sender its station hears and that it `matches`, the one
+/// that ends closest to it, the earlier on a tie. When two senders that a station
+/// hears send the same kind of burst at once, the station decodes at most one of
+/// them, so its one Rx must not mark both as decoded.
+export function assign(txs: Tx[], rxs: Rx[], stations: Stations): Map<Tx, Rx[]> {
+  const out = new Map<Tx, Rx[]>(txs.map((tx) => [tx, []]));
+  for (const r of rxs) {
+    let best: Tx | undefined;
+    for (const tx of txs) {
+      if (!stations.hears[r.station]?.[tx.station] || !matches(tx, r)) continue;
+      const off = (t: Tx) => Math.abs(t.t + t.seconds - r.t);
+      if (best === undefined || off(tx) < off(best)) best = tx;
+    }
+    if (best) out.get(best)?.push(r);
+  }
+  return out;
+}
+
+/// How `tx` fared at the stations that hear its sender, as far as is known at `now`.
+/// `rxs`: the Rxs that `assign` gave `tx`. In the result, `rxs` is the first matching
+/// Rx of each of those stations that has one, in station order. `missedAt`: the stations that hear the sender but had no Rx by the end of the
+/// decode window. `lost`: whether no station that hears the sender decoded every
+/// codeword, once each has reported or the window has passed: "missed" if none
+/// reported it at all, "failed" if some decoded its header but none all its codewords.
+export type Outcome = { rxs: Rx[]; missedAt: number[]; lost?: "missed" | "failed" };
+
+export function outcome(tx: Tx, rxs: Rx[], stations: Stations, now: number): Outcome {
+  const hearers = stations.hears.flatMap((row, to) => (row[tx.station] ? [to] : []));
+  const found: Rx[] = [];
+  const missedAt: number[] = [];
+  const over = now > tx.t + tx.seconds + DECODE_WINDOW_S;
+  for (const to of hearers) {
+    const r = rxs.find((r) => r.station === to && matches(tx, r));
+    if (r) found.push(r);
+    else if (over) missedAt.push(to);
+  }
+  const decoded = found.some((r) => r.ok === r.ncw);
+  const settled = over || found.length === hearers.length;
+  if (decoded || !settled) return { rxs: found, missedAt };
+  return { rxs: found, missedAt, lost: found.length === 0 ? "missed" : "failed" };
+}
 
 type Span = [number, number];
 
@@ -89,57 +130,66 @@ export function busySpans(events: JsEvent[], station: number, now: number): Span
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
-/// Draws the whole session so far into `svg`, scaled to fit its width.
-export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
+/// Draws the whole session so far into `svg`, scaled to fit its width, one lane per
+/// station in `stations.order`. Events of a station that `stations` lacks are left out.
+export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, stations: Stations) {
   const width = svg.clientWidth || 800;
+  const row = new Map(stations.order.map((station, i) => [station, i]));
+  const y = (station: number) => laneY(row.get(station) ?? 0);
   const span = Math.max(now + HEADROOM_S, MIN_SPAN_S);
   const x = (t: number) => LEFT + (t / span) * (width - LEFT - RIGHT);
-  const txs = events.filter((e): e is Tx => e.kind === "tx");
-  const rxs = events.filter((e): e is Rx => e.kind === "rx");
+  const known = (e: JsEvent) => row.has(e.station);
+  const txs = events.filter((e): e is Tx => e.kind === "tx" && known(e));
+  const rxs = assign(
+    txs,
+    events.filter((e): e is Rx => e.kind === "rx" && known(e)),
+    stations,
+  );
   const parts: string[] = [
     `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern>` +
       `<pattern id="tl-hatch-ack" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe on-ack" width="2" height="6"/></pattern></defs>`,
   ];
 
-  for (const i of [0, 1]) {
+  for (const i of stations.order) {
+    const name = esc(stations.names[i]);
     parts.push(
-      `<text class="name" x="4" y="${LANE_Y[i] + 18}">${STATION_NAMES[i]}</text>`,
-      `<line class="lane" x1="${LEFT}" x2="${width - RIGHT}" y1="${LANE_Y[i] + LANE_H / 2}" y2="${LANE_Y[i] + LANE_H / 2}"/>`,
+      `<text class="name" x="4" y="${y(i) + 18}">${name}</text>`,
+      `<line class="lane" x1="${LEFT}" x2="${width - RIGHT}" y1="${y(i) + LANE_H / 2}" y2="${y(i) + LANE_H / 2}"/>`,
     );
-    const busyY = LANE_Y[i] - BUSY_GAP - BUSY_H;
+    const busyY = y(i) - BUSY_GAP - BUSY_H;
     for (const [t0, t1] of busySpans(events, i, now)) {
       parts.push(
         `<rect class="busy" x="${x(t0)}" y="${busyY}" width="${Math.max(x(t1) - x(t0), 1)}" height="${BUSY_H}">` +
-          `<title>${STATION_NAMES[i]} hears the channel busy</title></rect>`,
+          `<title>${name} hears the channel busy</title></rect>`,
       );
     }
   }
 
   for (const tx of txs) {
     const end = tx.t + tx.seconds;
-    const rx = decodeOf(tx, rxs);
-    // Two ways to lose a burst: no Rx at all means the receiver missed it or its
-    // header failed; an Rx with ok < ncw means the header decoded and codewords failed.
-    const missed = !rx && now > end + DECODE_WINDOW_S;
-    const cwFailed = rx !== undefined && rx.ok < rx.ncw;
+    // Two ways to lose a burst: no Rx at all means the receivers missed it or its
+    // header failed; only Rxs with ok < ncw mean the header decoded and codewords failed.
+    const { rxs: decodes, missedAt, lost } = outcome(tx, rxs.get(tx) ?? [], stations, now);
+    const missed = lost === "missed";
     const [x0, x1] = [x(tx.t), x(Math.min(end, now))];
-    const y = LANE_Y[tx.station];
+    const ty = y(tx.station);
     const title = esc(tx.text) + (missed ? "\nmissed: not detected or header failed" : "");
-    const box = `x="${x0}" y="${y}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}"`;
-    parts.push(`<rect class="${kind(tx)}" ${box}><title>${title}</title></rect>`);
+    const box = `x="${x0}" y="${ty}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}"`;
+    const repeat = tx.repeat ? " repeat" : "";
+    parts.push(`<rect class="${kind(tx)}${repeat}" ${box}><title>${title}</title></rect>`);
     // A lost burst is hatched as well as outlined, so it does not rely on colour.
-    if (missed || cwFailed) {
+    if (lost) {
       const cls = `lost${missed ? " missed" : ""}${kind(tx) === "ack" ? " on-ack" : ""}`;
       parts.push(`<rect class="${cls}" ${box} pointer-events="none"/>`);
     }
     const text = label(tx);
     if (x1 - x0 > text.length * 7 + 6) {
       const on = kind(tx) === "ack" ? " on-ack" : "";
-      parts.push(`<text class="label${on}" x="${x0 + 4}" y="${y + 17}">${esc(text)}</text>`);
+      parts.push(`<text class="label${on}" x="${x0 + 4}" y="${ty + 17}">${esc(text)}</text>`);
     }
-    if (rx) {
+    for (const rx of decodes) {
       const rxX = x(rx.t);
-      const ry = LANE_Y[rx.station];
+      const ry = y(rx.station);
       const failed = rx.ok < rx.ncw ? " failed" : "";
       // Math.round, not toFixed: toFixed(0) prints -0.3 as "-0".
       const note = `${rx.ok}/${rx.ncw} ${Math.round(rx.snr_db)} dB`;
@@ -151,9 +201,9 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
         `<text class="note${failed}" ${at} y="${ry + LANE_H + 10}">${note}</text>`,
       );
     }
-    if (missed) {
+    for (const at of missedAt) {
       const mx = x(end);
-      const my = LANE_Y[1 - tx.station];
+      const my = y(at);
       parts.push(
         `<path class="mark missed" d="M${mx} ${my + LANE_H + 2} l-4 7 h8 z"><title>missed: not detected or header failed</title></path>`,
         `<text class="note failed" x="${mx + 6}" y="${my + LANE_H + 10}">missed</text>`,
@@ -161,17 +211,16 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
     }
   }
 
-  parts.push(
-    `<line class="axis" x1="${LEFT}" x2="${width - RIGHT}" y1="${AXIS_Y}" y2="${AXIS_Y}"/>`,
-  );
+  const axis = axisY(stations.order.length);
+  parts.push(`<line class="axis" x1="${LEFT}" x2="${width - RIGHT}" y1="${axis}" y2="${axis}"/>`);
   const every = span > 30 ? 5 : 1;
   for (let s = 0; s <= span; s += every) {
     parts.push(
-      `<line class="axis" x1="${x(s)}" x2="${x(s)}" y1="${AXIS_Y}" y2="${AXIS_Y + 4}"/>`,
-      `<text class="tick" x="${x(s)}" y="${AXIS_Y + 15}" text-anchor="middle">${s} s</text>`,
+      `<line class="axis" x1="${x(s)}" x2="${x(s)}" y1="${axis}" y2="${axis + 4}"/>`,
+      `<text class="tick" x="${x(s)}" y="${axis + 15}" text-anchor="middle">${s} s</text>`,
     );
   }
 
-  svg.setAttribute("viewBox", `0 0 ${width} ${HEIGHT}`);
+  svg.setAttribute("viewBox", `0 0 ${width} ${height(stations.order.length)}`);
   svg.innerHTML = parts.join("");
 }

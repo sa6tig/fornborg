@@ -3,11 +3,18 @@ import { useEffect, useRef } from "preact/hooks";
 import { Player } from "../audio/player";
 import { Log } from "../components/log";
 import { Timeline } from "../components/timeline";
+import { height } from "../components/timeline-draw";
 import { type Controls, loadDefaults, toConfig } from "../controls";
 import * as engine from "../engine";
 import { goodputLines } from "../goodput";
 import { type End, Hold, type Released, STALL_MS } from "../hold";
-import { type Detector, type JsEvent, type ScenarioInfo, sendsAudio } from "../messages";
+import {
+  type Detector,
+  type JsEvent,
+  type ScenarioInfo,
+  sendsAudio,
+  type Stations,
+} from "../messages";
 
 /// The speed slider's steps, simulated seconds per real second; 0 = as fast as possible.
 const SPEEDS = [1, 2, 5, 10, 0];
@@ -42,6 +49,8 @@ export function NetSim() {
   const running = useSignal(false);
   const lines = useSignal<string[]>([]);
   const events = useSignal<JsEvent[]>([]);
+  /// The stations of the run that made `events`; undefined before the first run.
+  const ran = useSignal<Stations | undefined>(undefined);
   const now = useSignal(0);
   const sound = useSignal(false);
   const stereo = useSignal(true);
@@ -111,11 +120,13 @@ export function NetSim() {
     if (r.end) finish(r.end);
   };
 
+  const names = () => ran.value?.names ?? [];
+
   const finish = (m: End) => {
     print(
       `${m.state}: ${m.simS.toFixed(2)} s simulated in ${(m.ms / 1000).toFixed(2)} s, ` +
         `${(m.simS / (m.ms / 1000)).toFixed(1)}x real time`,
-      ...goodputLines(events.value, m.simS),
+      ...goodputLines(events.value, m.simS, names()),
     );
     ended();
   };
@@ -136,7 +147,7 @@ export function NetSim() {
     if (!running.value) return;
     print(
       `stopped: ${reached.current.toFixed(2)} s simulated`,
-      ...goodputLines(events.value, reached.current),
+      ...goodputLines(events.value, reached.current, names()),
     );
     ended();
   };
@@ -158,6 +169,7 @@ export function NetSim() {
     running.value = true;
     lines.value = [];
     events.value = [];
+    ran.value = scenario.value.stations;
     now.value = 0;
     reached.current = 0;
     hold.current.clear();
@@ -267,6 +279,9 @@ export function NetSim() {
       return false;
     }
   };
+
+  // A run's events stay drawn with its stations after another scenario is picked.
+  const drawn = events.value.length > 0 ? ran.value : scenario.value?.stations;
 
   return (
     <>
@@ -382,7 +397,12 @@ export function NetSim() {
         </div>
       </div>
       <figure class="card">
-        <Timeline events={events.value} now={now.value} />
+        {drawn ? (
+          <Timeline events={events.value} now={now.value} stations={drawn} />
+        ) : (
+          // Holds the place of two lanes while the scenarios load, so the page does not jump.
+          <svg class="timeline" width="100%" height={height(2)} />
+        )}
         <figcaption class="legend">
           <span class="control">control</span>
           <span class="data">data</span>

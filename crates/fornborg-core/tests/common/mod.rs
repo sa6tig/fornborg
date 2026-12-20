@@ -16,7 +16,7 @@ pub fn run(cfg: &PairConfig, scenario: Box<dyn Scenario>) -> (Session, Vec<Event
 /// When A's host first reported DISCONNECTED, seconds.
 pub fn a_gave_up_at(log: &[Event]) -> Option<f64> {
     log.iter().find_map(|e| match e {
-        Event::Host { t, station: A, out: HostOut::Line(l) } if l == "DISCONNECTED" => Some(*t),
+        Event::Host { t, station: A, out: HostOut::Line(l), .. } if l == "DISCONNECTED" => Some(*t),
         _ => None,
     })
 }

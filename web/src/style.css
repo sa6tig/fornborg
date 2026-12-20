@@ -525,6 +525,12 @@ input[type="checkbox"] {
   fill: var(--tl-ack);
 }
 
+.timeline .repeat {
+  stroke: var(--text-strong);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 2;
+}
+
 .timeline .label {
   fill: var(--tl-label);
   pointer-events: none;

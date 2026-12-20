@@ -11,7 +11,7 @@ Features:
 <!-- prettier-ignore -->
 | Path | What |
 |---|---|
-| `crates/fornborg-core` | The station pair, a session that takes host input, the scenarios that drive it, and one burst built and measured on its own. No I/O. |
+| `crates/fornborg-core` | Stations joined by a simulated channel (the pair, or another topology), a session that takes host input, the scenarios that drive it, and one burst built and measured on its own. No I/O. |
 | `crates/fornborg-wasm` | wasm-bindgen wrapper. |
 | `web/` | Preact page and worker, built with Vite. |
 

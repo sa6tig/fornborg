@@ -112,11 +112,11 @@ mod tests {
     // A real run cannot be made to lose the link after B connected, so these feed
     // made-up host events.
     fn line(station: usize, l: &str) -> Event {
-        Event::Host { t: 0.0, station, out: HostOut::Line(l.into()) }
+        Event::Host { t: 0.0, station, name: ["A", "B"][station].into(), out: HostOut::Line(l.into()) }
     }
 
     fn data(d: &[u8]) -> Event {
-        Event::Host { t: 0.0, station: B, out: HostOut::Data(d.to_vec()) }
+        Event::Host { t: 0.0, station: B, name: "B".into(), out: HostOut::Data(d.to_vec()) }
     }
 
     fn pair() -> Pair {

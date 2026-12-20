@@ -1,6 +1,6 @@
-//! A pair of stations that takes host input from outside, optionally driven by a scenario.
+//! Stations that take host input from outside, optionally driven by a scenario.
 
-use crate::pair::{ConfigError, Event, Pair, PairConfig};
+use crate::pair::{ConfigError, Event, Pair, PairConfig, Topology};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -55,6 +55,11 @@ impl Session {
     /// Simulated time, seconds.
     pub fn now(&self) -> f64 {
         self.pair.now()
+    }
+
+    /// See [`Pair::topology`].
+    pub fn topology(&self) -> &Topology {
+        self.pair.topology()
     }
 
     /// See [`Pair::host_line`].

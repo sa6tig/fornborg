@@ -29,20 +29,29 @@ export type ScenarioDefaults = {
   detector: Detector;
 };
 
+/// Mirrors `JsStations` in `crates/fornborg-wasm/src/lib.rs`: the stations of a
+/// session. `names[i]` is the name of station `i` as events number stations;
+/// `hears[to][from]` whether station `to` receives what station `from` transmits;
+/// `order` every station index once, in the order of their lanes from top to bottom.
+export type Stations = { names: string[]; hears: boolean[][]; order: number[] };
+
 /// Mirrors `JsScenario` in `crates/fornborg-wasm/src/lib.rs`. `name` is what
-/// `SessionConfig.scenario` takes.
-export type ScenarioInfo = { name: string; description: string; defaults: ScenarioDefaults };
+/// `SessionConfig.scenario` takes; `stations` are those its sessions run.
+export type ScenarioInfo = {
+  name: string;
+  description: string;
+  defaults: ScenarioDefaults;
+  stations: Stations;
+};
 
 /// Whether the worker sends `audio` messages for a session at `speed` with `sound`.
 /// The worker and the page both follow this one rule. At 5x, the next speed the
 /// page offers, the wide mode's band would pass the output's Nyquist frequency.
 export const sendsAudio = (speed: number, sound: boolean) => sound && (speed === 1 || speed === 2);
 
-/// Station names by index, as events number them: 0 is A, 1 is B.
-export const STATION_NAMES = ["A", "B"];
-
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
-/// `data`: `bytes` of payload reached the host of `station`.
+/// `station` indexes `Stations.names`. `data`: `bytes` of payload reached the host of
+/// `station`. `repeat`: a digipeater repeats another station's burst.
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
   | { kind: "data"; t: number; station: number; bytes: number; text: string }
@@ -54,6 +63,7 @@ export type JsEvent =
       level: number;
       ncw: number;
       seconds: number;
+      repeat: boolean;
       text: string;
     }
   | {
@@ -172,7 +182,8 @@ export type FromWorker = { id: number } & (
   /// `now`: simulated time after these events, seconds.
   | { kind: "events"; events: JsEvent[]; now: number }
   /// The channel's audio for the steps of the `events` message before it: 48 kHz,
-  /// full scale 1, frames of `channels` samples (left: what A transmits, right: B).
+  /// full scale 1, frames of `channels` samples (left: what A transmits, right: B,
+  /// any other station on both at half its level).
   /// `t`: simulated time of the first frame, seconds. `samples` is transferred, not copied.
   | { kind: "audio"; t: number; channels: number; samples: Float32Array }
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.

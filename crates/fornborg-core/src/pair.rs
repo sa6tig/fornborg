@@ -1,11 +1,10 @@
-//! Two stations, A and B, joined by the FM channel simulator.
+//! Stations joined by the FM channel simulator: A and B, and in other topologies more.
 //!
 //! A stopgap copy of the stepping of `vardefm-tnc/src/simpair.rs` (sim-pair), without
 //! its TCP ports, thread, pacing and recording. Like sim-pair, the stepping takes any
 //! number of stations and sends each transmission to every station that hears the
-//! sender. Only the plain pair is built, and the rest assumes it: the names in the log,
-//! `A` and `B`, the monitor channels and the channel noise seeds. Seeds are derived as
-//! sim-pair derives them for a pair.
+//! sender, as a [`Topology`] says. Seeds are derived as sim-pair derives them for a
+//! pair; every station that hears a transmission gets the same channel noise.
 
 use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};
@@ -16,8 +15,9 @@ use vardefm_sim::{transmit, Fading, FmChannelConfig};
 /// Samples per step: 10 ms at 48 kHz.
 pub const STEP: usize = 480;
 
-/// Channels of the monitor audio: left is what A transmits as heard on the channel
-/// (what B receives), right is what B transmits.
+/// Channels of the monitor audio: left is what A transmits as heard on the channel,
+/// right is what B transmits, and what any other station transmits is in the centre
+/// (see `CENTRE`).
 pub const CHANNELS: usize = 2;
 
 /// Scales the monitor audio into full scale. Unscaled, the sum of both channels peaked
@@ -29,9 +29,78 @@ pub const MONITOR_GAIN: f32 = 0.15;
 pub const A: usize = 0;
 pub const B: usize = 1;
 
-// `step` puts each transmitter's audio in the channel of its station index:
-// A's on the left, B's on the right.
-const _: () = assert!(CHANNELS == 2 && A == 0 && B == 1);
+/// Share of a centre station's audio on each monitor channel. Half, not the
+/// equal-power 1/sqrt(2): the page's mono plays the sum of both channels, where a
+/// centre station then has the level of a station on one side, and while one station
+/// transmits, neither channel peaks higher than with A or B, so `MONITOR_GAIN` keeps
+/// its headroom. A centre station overlapping A or B raises that side to 1.5 times.
+pub(crate) const CENTRE: f32 = 0.5;
+
+/// The share of station `i`'s audio on each monitor channel.
+fn pan(i: usize) -> [f32; CHANNELS] {
+    match i {
+        A => [1.0, 0.0],
+        B => [0.0, 1.0],
+        _ => [CENTRE, CENTRE],
+    }
+}
+
+/// The stations of a [`Pair`]: their names, who hears whom, and the order the page
+/// draws them in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Topology {
+    /// Station names by index. A station's log lines and its lane on the page carry its name.
+    pub names: Vec<String>,
+    /// `hears[to][from]`: whether station `to` receives what station `from` transmits.
+    /// No station hears itself.
+    pub hears: Vec<Vec<bool>>,
+    /// Every station index once, in the order the page draws the lanes from top to
+    /// bottom: along the chain, so a digipeater sits between the stations it joins.
+    pub order: Vec<usize>,
+}
+
+impl Topology {
+    /// A and B, each hearing the other.
+    pub fn pair() -> Self {
+        Self {
+            names: vec!["A".into(), "B".into()],
+            hears: vec![vec![false, true], vec![true, false]],
+            order: vec![A, B],
+        }
+    }
+
+    /// Refuses a topology that has fewer than A and B or does not name stations 0 and 1
+    /// so (`pan` places them by index), an empty or repeated name, is
+    /// not square, has a station hear itself or one that no station hears, or orders
+    /// the stations other than once each.
+    fn check(&self) -> Result<(), String> {
+        let n = self.names.len();
+        if n < 2 {
+            return Err(format!("{n} stations: need at least A and B"));
+        }
+        if self.names[A] != "A" || self.names[B] != "B" {
+            return Err(format!("stations 0 and 1 must be A and B, not {:?}", &self.names[..2]));
+        }
+        if let Some(i) = (0..n).find(|&i| self.names[i].is_empty() || self.names[..i].contains(&self.names[i])) {
+            return Err(format!("station {i} has an empty or repeated name {:?}", self.names[i]));
+        }
+        if self.hears.len() != n || self.hears.iter().any(|row| row.len() != n) {
+            return Err(format!("hears is not {n} by {n}"));
+        }
+        if let Some(i) = (0..n).find(|&i| self.hears[i][i]) {
+            return Err(format!("station {i} hears itself"));
+        }
+        if let Some(i) = (0..n).find(|&i| !self.hears.iter().any(|row| row[i])) {
+            return Err(format!("no station hears station {i}"));
+        }
+        let mut sorted = self.order.clone();
+        sorted.sort_unstable();
+        if sorted != (0..n).collect::<Vec<_>>() {
+            return Err(format!("order {:?} does not list stations 0 to {} once each", self.order, n - 1));
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct PairConfig {
@@ -47,6 +116,13 @@ pub struct PairConfig {
     pub detector: Detector,
 }
 
+impl PairConfig {
+    /// The stations a [`Pair`] built from this config runs: A and B, each hearing the other.
+    pub fn topology(&self) -> Topology {
+        Topology::pair()
+    }
+}
+
 impl Default for PairConfig {
     fn default() -> Self {
         Self { mode: "narrow".into(), cnr_db: Some(20.0), fading: None, seed: 1, detector: Detector::default() }
@@ -60,6 +136,8 @@ pub enum ConfigError {
     UnknownMode(String),
     /// The channel the config gives refuses `FmChannelConfig::check`; its message.
     Channel(String),
+    /// The stations do not form a [`Topology`] the pair can run; why.
+    Topology(String),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -67,6 +145,7 @@ impl std::fmt::Display for ConfigError {
         match self {
             Self::UnknownMode(mode) => write!(f, "unknown mode {mode:?}: must be narrow or wide"),
             Self::Channel(msg) => f.write_str(msg),
+            Self::Topology(msg) => write!(f, "bad topology: {msg}"),
         }
     }
 }
@@ -83,40 +162,40 @@ pub(crate) const TXDELAY_S: f32 = 0.1;
 /// burst, several kilobytes.
 const DATA_CHARS: usize = 60;
 
+/// What happened at station `station`, whose name is `name`: the name travels with the
+/// event so that its log line needs no [`Topology`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// A station's host got a line or data.
-    Host { t: f64, station: usize, out: HostOut },
-    /// A station keyed up.
-    Tx { t: f64, station: usize, header: Header, seconds: f32 },
+    Host { t: f64, station: usize, name: Arc<str>, out: HostOut },
+    /// A station keyed up. `repeat`: a digipeater repeats another station's burst.
+    Tx { t: f64, station: usize, name: Arc<str>, header: Header, seconds: f32, repeat: bool },
     /// A station's receiver found a burst.
-    Rx { t: f64, station: usize, header: Header, codewords_ok: usize, snr_db: f32 },
+    Rx { t: f64, station: usize, name: Arc<str>, header: Header, codewords_ok: usize, snr_db: f32 },
 }
 
 /// One log line, in the style of sim-pair's log.
 impl std::fmt::Display for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let name = |i: usize| ["A", "B"][i];
         match self {
-            Event::Host { t, station, out: HostOut::Line(l) } => write!(f, "{t:8.2} s {} host  {l}", name(*station)),
-            Event::Host { t, station, out: HostOut::Data(d) } => {
+            Event::Host { t, name, out: HostOut::Line(l), .. } => write!(f, "{t:8.2} s {name} host  {l}"),
+            Event::Host { t, name, out: HostOut::Data(d), .. } => {
                 let text = String::from_utf8_lossy(d);
                 let shown: String = text.chars().take(DATA_CHARS).collect();
                 let more = if shown.len() < text.len() { "…" } else { "" };
-                write!(f, "{t:8.2} s {} data  {} bytes {shown:?}{more}", name(*station), d.len())
+                write!(f, "{t:8.2} s {name} data  {} bytes {shown:?}{more}", d.len())
             }
-            Event::Tx { t, station, header: h, seconds } => write!(
+            Event::Tx { t, name, header: h, seconds, repeat, .. } => write!(
                 f,
-                "{t:8.2} s {} tx    {:<10} level {} cw {:>2} air {seconds:.2} s",
-                name(*station),
+                "{t:8.2} s {name} tx    {:<10} level {} cw {:>2} air {seconds:.2} s{}",
                 format!("{:?}", h.kind),
                 h.level,
-                h.ncw
+                h.ncw,
+                if *repeat { " repeat" } else { "" }
             ),
-            Event::Rx { t, station, header: h, codewords_ok, snr_db } => write!(
+            Event::Rx { t, name, header: h, codewords_ok, snr_db, .. } => write!(
                 f,
-                "{t:8.2} s {} rx    {:<10} cw {codewords_ok:>2}/{:<2} SNR {snr_db:5.1} dB",
-                name(*station),
+                "{t:8.2} s {name} rx    {:<10} cw {codewords_ok:>2}/{:<2} SNR {snr_db:5.1} dB",
                 format!("{:?}", h.kind),
                 h.ncw
             ),
@@ -125,11 +204,18 @@ impl std::fmt::Display for Event {
 }
 
 pub struct Pair {
-    /// A, then B.
+    /// By index, as `topology` names them.
     stations: Vec<Station>,
+    /// `topology.names`, shared with the events.
+    names: Vec<Arc<str>>,
+    topology: Topology,
     channel: FmChannelConfig,
     /// Audio on its way to each station: (start sample, samples).
-    incoming: Vec<Vec<(u64, Vec<f32>)>>,
+    incoming: Vec<Vec<(u64, Arc<[f32]>)>>,
+    /// Each transmission as heard on the channel, for the monitor: (start sample,
+    /// transmitter, samples). Kept while audio is off too, so audio turned on during a
+    /// burst plays the rest of it.
+    on_air: Vec<(u64, usize, Arc<[f32]>)>,
     /// Sample index at which each station's transmission ends.
     tx_end: Vec<Option<u64>>,
     /// Current sample index.
@@ -145,6 +231,12 @@ impl Pair {
     /// checked first, since `transmit` panics on a channel that `FmChannelConfig::check`
     /// refuses.
     pub fn new(cfg: &PairConfig) -> Result<Self, ConfigError> {
+        Self::with_topology(cfg, cfg.topology())
+    }
+
+    /// [`Pair::new`] with the stations of `topology` instead of the config's.
+    pub(crate) fn with_topology(cfg: &PairConfig, topology: Topology) -> Result<Self, ConfigError> {
+        topology.check().map_err(ConfigError::Topology)?;
         let unknown = || ConfigError::UnknownMode(cfg.mode.clone());
         let params = OfdmParams::by_name(&cfg.mode).ok_or_else(unknown)?;
         let channel = FmChannelConfig::by_name(&cfg.mode).ok_or_else(unknown)?;
@@ -160,15 +252,18 @@ impl Pair {
         let modem = Arc::new(Modem::new(params, TXDELAY_S).with_detector(cfg.detector));
         let link = LinkConfig::default();
         let seed = (cfg.seed as u32).wrapping_mul(2);
-        let stations = vec![
-            Station::new("A", modem.clone(), link.clone(), seed.wrapping_add(1)),
-            Station::new("B", modem, link, seed.wrapping_add(2)),
-        ];
+        let stations: Vec<Station> = (0u32..)
+            .zip(&topology.names)
+            .map(|(i, name)| Station::new(name, modem.clone(), link.clone(), seed.wrapping_add(i + 1)))
+            .collect();
         let n = stations.len();
         Ok(Self {
             stations,
+            names: topology.names.iter().map(|s| Arc::from(s.as_str())).collect(),
+            topology,
             channel,
             incoming: vec![Vec::new(); n],
+            on_air: Vec::new(),
             tx_end: vec![None; n],
             t: 0,
             tx_count: 0,
@@ -181,9 +276,9 @@ impl Pair {
         self.stations[0].modem().fs() as f64
     }
 
-    /// Whether station `to` hears station `from`: in the pair, each hears the other.
-    fn hears(to: usize, from: usize) -> bool {
-        to != from
+    /// The stations: their names, who hears whom, and their order on the page.
+    pub fn topology(&self) -> &Topology {
+        &self.topology
     }
 
     /// Simulated time, seconds.
@@ -211,9 +306,10 @@ impl Pair {
         }
     }
 
-    /// Drains the monitor audio made since the last call: what each station receives,
-    /// scaled by `MONITOR_GAIN`, at the modem's sample rate, interleaved by frame with
-    /// the channel of its transmitter (see `CHANNELS`). Empty while audio is off.
+    /// Drains the monitor audio made since the last call: each transmission as heard
+    /// on the channel, scaled by `MONITOR_GAIN`, at the modem's sample rate,
+    /// interleaved by frame, placed by its transmitter (see `CHANNELS`). Empty while
+    /// audio is off.
     pub fn take_audio(&mut self) -> Vec<f32> {
         self.audio.as_mut().map(std::mem::take).unwrap_or_default()
     }
@@ -238,14 +334,33 @@ impl Pair {
         for i in 0..n {
             if self.tx_end[i].is_none() {
                 if let Some(tx) = self.stations[i].poll_tx(now) {
-                    events.push(Event::Tx { t: now, station: i, header: tx.header, seconds: tx.seconds });
+                    let name = self.names[i].clone();
+                    let (header, seconds, repeat) = (tx.header, tx.seconds, tx.repeat);
+                    events.push(Event::Tx { t: now, station: i, name, header, seconds, repeat });
                     self.start_tx(i, tx);
                 }
             }
         }
 
         let (a, b) = (self.t, self.t + STEP as u64);
-        let mut frames = self.audio.is_some().then(|| vec![0f32; STEP * CHANNELS]);
+        if let Some(audio) = &mut self.audio {
+            let mut frames = vec![0f32; STEP * CHANNELS];
+            for (s, from, heard) in &self.on_air {
+                let end = s + heard.len() as u64;
+                if end <= a || *s >= b {
+                    continue;
+                }
+                let share = pan(*from).map(|p| p * MONITOR_GAIN);
+                let frames = frames.as_chunks_mut::<CHANNELS>().0;
+                for k in a.max(*s)..b.min(end) {
+                    let x = heard[(k - s) as usize];
+                    frames[(k - a) as usize].iter_mut().zip(share).for_each(|(f, g)| *f += g * x);
+                }
+            }
+            audio.extend(frames);
+        }
+        self.on_air.retain(|(s, _, heard)| s + heard.len() as u64 > b);
+
         for i in 0..n {
             let mut chunk = vec![0f32; STEP];
             for (s, audio) in &self.incoming[i] {
@@ -258,23 +373,16 @@ impl Pair {
                 }
             }
             self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
-            if let Some(frames) = &mut frames {
-                // Station i hears the other station's transmission, whose channel is its index.
-                let ch = 1 - i;
-                frames.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(&chunk).for_each(|(f, x)| f[ch] = x * MONITOR_GAIN);
-            }
             for burst in self.stations[i].rx_audio(now, &chunk) {
                 let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
-                events.push(Event::Rx { t: now, station: i, header: burst.header, codewords_ok, snr_db: burst.snr_db });
+                let (name, header, snr_db) = (self.names[i].clone(), burst.header, burst.snr_db);
+                events.push(Event::Rx { t: now, station: i, name, header, codewords_ok, snr_db });
             }
-        }
-        if let (Some(audio), Some(frames)) = (&mut self.audio, frames) {
-            audio.extend(frames);
         }
 
         for i in 0..n {
             for out in self.stations[i].take_output() {
-                events.push(Event::Host { t: now, station: i, out });
+                events.push(Event::Host { t: now, station: i, name: self.names[i].clone(), out });
             }
         }
 
@@ -284,10 +392,12 @@ impl Pair {
 
     fn start_tx(&mut self, i: usize, tx: TxStart) {
         let seed = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
-        for j in (0..self.stations.len()).filter(|&j| Self::hears(j, i)) {
-            let channel = FmChannelConfig { seed, ..self.channel.clone() };
-            self.incoming[j].push((self.t, transmit(&channel, &tx.audio)));
+        let channel = FmChannelConfig { seed, ..self.channel.clone() };
+        let heard: Arc<[f32]> = transmit(&channel, &tx.audio).into();
+        for j in (0..self.stations.len()).filter(|&j| self.topology.hears[j][i]) {
+            self.incoming[j].push((self.t, heard.clone()));
         }
+        self.on_air.push((self.t, i, heard));
         self.tx_count += 1;
         self.tx_end[i] = Some(self.t + tx.audio.len() as u64);
     }
@@ -298,7 +408,164 @@ mod tests {
     use super::*;
 
     fn data_line(d: &[u8]) -> String {
-        Event::Host { t: 1.0, station: B, out: HostOut::Data(d.to_vec()) }.to_string()
+        Event::Host { t: 1.0, station: B, name: "B".into(), out: HostOut::Data(d.to_vec()) }.to_string()
+    }
+
+    const D: usize = 2;
+
+    /// A chain A - D - B: D hears both ends, which do not hear each other.
+    fn chain() -> Topology {
+        Topology {
+            names: vec!["A".into(), "B".into(), "D".into()],
+            hears: vec![vec![false, false, true], vec![false, false, true], vec![true, true, false]],
+            order: vec![A, D, B],
+        }
+    }
+
+    fn chain_pair() -> Pair {
+        let mut pair = Pair::with_topology(&PairConfig::default(), chain()).unwrap();
+        for (i, call) in [(A, "LA1AAA"), (B, "LA2BBB"), (D, "LA3DDD")] {
+            pair.host_line(i, &format!("MYCALL {call}"));
+        }
+        pair
+    }
+
+    /// Steps `pair` for `seconds`; returns the events and the monitor audio.
+    fn run(pair: &mut Pair, seconds: f64) -> (Vec<Event>, Vec<f32>) {
+        let (mut events, mut audio) = (Vec::new(), Vec::new());
+        while pair.now() < seconds {
+            events.extend(pair.step());
+            audio.extend(pair.take_audio());
+        }
+        (events, audio)
+    }
+
+    #[test]
+    fn the_pair_is_a_and_b_hearing_each_other_in_that_order() {
+        let pair = Pair::new(&PairConfig::default()).unwrap();
+        assert_eq!(pair.topology(), &Topology::pair());
+        assert_eq!(pair.topology().hears, [[false, true], [true, false]]);
+        assert_eq!(pair.topology().order, [A, B]);
+    }
+
+    #[test]
+    fn a_topology_the_pair_cannot_run_is_refused() {
+        let refused = |t: Topology| Pair::with_topology(&PairConfig::default(), t).err();
+        let mut alone = Topology::pair();
+        alone.names.truncate(1);
+        let mut ragged = chain();
+        ragged.hears[1].pop();
+        let mut deaf_to_self = chain();
+        deaf_to_self.hears[D][D] = true;
+        let mut twice = chain();
+        twice.order = vec![A, D, D];
+        let mut swapped = chain();
+        swapped.names.swap(A, B);
+        let mut same_name = chain();
+        same_name.names[D] = "A".into();
+        let mut unnamed = chain();
+        unnamed.names[D] = String::new();
+        let mut unheard = chain();
+        unheard.hears[A][D] = false;
+        unheard.hears[B][D] = false;
+        for (t, why) in [
+            (alone, "1 stations"),
+            (swapped, "stations 0 and 1 must be A and B, not [\"B\", \"A\"]"),
+            (same_name, "station 2 has an empty or repeated name \"A\""),
+            (unnamed, "station 2 has an empty or repeated name \"\""),
+            (unheard, "no station hears station 2"),
+            (ragged, "hears is not 3 by 3"),
+            (deaf_to_self, "station 2 hears itself"),
+            (twice, "order [0, 2, 2]"),
+        ] {
+            let e = refused(t).map(|e| e.to_string()).unwrap_or_default();
+            assert!(e.contains(why), "{why}: {e}");
+        }
+    }
+
+    #[test]
+    fn each_event_carries_its_station_s_name_into_the_log() {
+        let mut pair = chain_pair();
+        pair.host_line(A, "CONNECT LA1AAA LA2BBB");
+        let (events, _) = run(&mut pair, 2.0);
+        let line = |station: usize, kind: &str| {
+            events
+                .iter()
+                .filter(|e| matches!(e, Event::Tx { station: s, .. } | Event::Rx { station: s, .. } if *s == station))
+                .map(Event::to_string)
+                .find(|l| l.contains(kind))
+                .unwrap_or_else(|| panic!("no {kind} at station {station}: {events:#?}"))
+        };
+        assert!(line(A, " tx ").contains(" s A tx    ConnectReq"), "{}", line(A, " tx "));
+        assert!(line(D, " rx ").contains(" s D rx    ConnectReq"), "{}", line(D, " rx "));
+    }
+
+    #[test]
+    fn a_burst_reaches_only_the_stations_that_hear_its_sender() {
+        let mut pair = chain_pair();
+        pair.host_line(A, "CONNECT LA1AAA LA2BBB");
+        let (events, _) = run(&mut pair, 3.0);
+        let rx_at: Vec<usize> = events
+            .iter()
+            .filter_map(|e| if let Event::Rx { station, .. } = e { Some(*station) } else { None })
+            .collect();
+        // B hears only D, and D, not addressed and no digipeater, never answers.
+        assert!(rx_at.contains(&D), "{events:#?}");
+        assert!(!rx_at.contains(&B), "{events:#?}");
+        assert!(events.iter().all(|e| !matches!(e, Event::Tx { station: B | D, .. })), "{events:#?}");
+    }
+
+    #[test]
+    fn a_burst_goes_where_hears_says_from_sender_to_receiver_not_back() {
+        // One way round: D hears A, B hears D, A hears B, and none hears back.
+        let topology = Topology {
+            hears: vec![vec![false, true, false], vec![false, false, true], vec![true, false, false]],
+            ..chain()
+        };
+        let mut pair = Pair::with_topology(&PairConfig::default(), topology).unwrap();
+        pair.host_line(A, "MYCALL LA1AAA");
+        pair.host_line(A, "CONNECT LA1AAA LA2BBB");
+        let (events, _) = run(&mut pair, 2.5);
+        let rx_at: Vec<usize> = events
+            .iter()
+            .filter_map(|e| if let Event::Rx { station, .. } = e { Some(*station) } else { None })
+            .collect();
+        assert_eq!(rx_at, [D], "{events:#?}");
+    }
+
+    #[test]
+    fn a_repeat_says_so_in_its_log_line() {
+        let tx = |repeat| {
+            let header = Header { ncw: 2, level: 1, ..Header::default() };
+            Event::Tx { t: 1.0, station: D, name: "D".into(), header, seconds: 0.5, repeat }.to_string()
+        };
+        assert!(tx(true).ends_with(" air 0.50 s repeat"), "{}", tx(true));
+        assert!(tx(false).ends_with(" air 0.50 s"), "{}", tx(false));
+    }
+
+    #[test]
+    fn the_monitor_puts_a_left_and_a_third_station_in_the_centre() {
+        let frames = |caller: usize, line: &str| {
+            let mut pair = chain_pair();
+            pair.host_line(caller, "MYCALL LA9ZZZ");
+            pair.set_audio(true);
+            pair.host_line(caller, line);
+            let (events, audio) = run(&mut pair, 0.5);
+            // Only the caller keys up this early: its first burst outlasts the run.
+            assert!(events.iter().all(|e| !matches!(e, Event::Tx { station, .. } if *station != caller)));
+            assert_eq!(audio.len(), (pair.now() * pair.fs()).round() as usize * CHANNELS);
+            audio.as_chunks::<CHANNELS>().0.to_vec()
+        };
+        // A and D send the same call, so their bursts are alike, though not sample for
+        // sample: each station's own seed goes into its burst.
+        let a = frames(A, "CONNECT LA9ZZZ LA2BBB");
+        let d = frames(D, "CONNECT LA9ZZZ LA2BBB");
+        assert!(a.iter().all(|f| f[1] == 0.0));
+        assert!(d.iter().all(|f| f[0] == f[1]));
+        let rms =
+            |f: &[[f32; CHANNELS]]| (f.iter().map(|f| f64::from(f[0]).powi(2)).sum::<f64>() / f.len() as f64).sqrt();
+        let ratio = rms(&d) / rms(&a);
+        assert!((ratio / f64::from(CENTRE) - 1.0).abs() < 0.02, "D's level is {ratio} of A's");
     }
 
     #[test]

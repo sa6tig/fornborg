@@ -47,6 +47,14 @@ const list: ScenarioInfo[] = [
     name: "clean",
     description: "Calls.",
     defaults: { mode: "narrow", seed: 1, cnrDb: 20, fading: null, detector: "sc" },
+    stations: {
+      names: ["A", "B"],
+      hears: [
+        [false, true],
+        [true, false],
+      ],
+      order: [0, 1],
+    },
   },
 ];
 
