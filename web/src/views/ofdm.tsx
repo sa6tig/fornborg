@@ -112,9 +112,10 @@ export function Ofdm() {
   return (
     <>
       <p class="intro">
-        One vardeFM burst as the transmitter sends it, laid out like an audio waterfall frozen in time:
-        frequency runs across and time runs down. Each row is one OFDM symbol and each column one
-        subcarrier. The page builds the burst from a fixed English text and measures the audio it would key up with.
+        One vardeFM burst, built from a fixed English text, laid out as the transmitter sends it. Frequency
+        runs across, time runs down. Each row is one OFDM symbol, each column one subcarrier, and each cell
+        is one subcarrier in one symbol: one constellation point. The sections below follow how the burst is
+        built, from the text out to the radio.
       </p>
       <div class="controls">
         <label>
@@ -564,91 +565,96 @@ function Legend({ layer, meta }: { layer: Layer; meta: BurstMeta | undefined }) 
 
 const DB_TEXT = `${DB_RANGE[0]} dB to +${DB_RANGE[1]} dB`;
 
-/// What the parts of the burst are for.
+/// How the burst is built, in the order the transmitter builds it.
 function Explainer() {
   return (
     <div class="explainer">
       <section>
-        <h2>The grid</h2>
+        <h2>Text into codewords</h2>
         <p>
-          vardeFM is OFDM: many subcarriers side by side, each carrying one value per symbol. One symbol is a
-          short stretch of sound made of a cyclic prefix and a body.
-          The page takes the FFT of each body in the transmitted audio and reads how strong each subcarrier
-          is. Narrow mode keeps its subcarriers within any radio's microphone input; wide mode spreads them
-          wider, tilted up towards the top, for a radio's flat data port.
+          The payload is cut into codewords, the unit the error-correcting code works on. Each codeword starts as a
+          slice of the text plus a CRC-32 of that slice, so the receiver can tell a codeword it decoded right from one
+          it did not. These are the codeword's information bits. The speed level sets how many of them fit and how
+          many bits each cell carries. The codeword slider picks how many codewords the burst carries, up to what the
+          level allows.
         </p>
       </section>
       <section>
-        <h2>Leader and preambles</h2>
+        <h2>Scrambling</h2>
         <p>
-          A burst opens with a leader of filler symbols that covers the radio's key-up, collapsed here by
-          default. Preamble A fills only every other subcarrier, those that complete an even number of
-          cycles per body, so the body's second half copies its first; the Schmidl-Cox detector finds a
-          burst by that copy, which needs no knowledge of the channel. Preamble B fills every subcarrier
-          with known values, which fixes the timing and gives the receiver its first measurement of the
-          channel.
+          The information bits are XORed with a fixed pseudo-random sequence, a different one for each codeword, so a
+          long run of equal bytes does not give a repeating pattern on air.
         </p>
       </section>
       <section>
-        <h2>Pilots</h2>
+        <h2>LDPC coding</h2>
         <p>
-          In every symbol after the preambles, the same subcarriers carry pilots: known values. They sit on fixed carriers, which shows as vertical columns. The
-          receiver compares them with what it expected and so follows the channel's gain, phase and timing
-          as they drift through the burst.
+          An LDPC code adds parity bits until every codeword is 2400 bits long. Each parity bit is a sum of many
+          information bits, which lets the decoder repair bits that arrive wrong. The code is systematic: the codeword
+          is the scrambled information bits, unchanged, followed by the parity bits. A faster level keeps more
+          information bits and fewer parity bits, from rate 1/2 to rate 5/6.
         </p>
       </section>
       <section>
-        <h2>Header and payload</h2>
+        <h2>Bits to points</h2>
         <p>
-          The header names the burst's kind, speed level and codeword count. It is LDPC coded and
-          sent as BPSK, the most robust way, so a receiver can read it before it knows the level. The
-          payload follows at the chosen level: from BPSK, one bit per subcarrier, to 64QAM, six. Every
-          codeword has the same number of coded bits; a faster level packs it into fewer symbols, and the burst grows by
-          that many symbols per codeword.
-        </p>
-        <p>
-          The cell magnitude view shows the levels. In narrow mode, BPSK and QPSK cells along one subcarrier
-          all measure alike, while 16QAM and 64QAM cells vary with the point they carry. Wide mode sends its
-          three most robust levels loud enough to clip, and the clipping spreads their cells too, most on the
-          weak low subcarriers. The constellation shows the same spread as points that leave their crosses.
+          An interleaver shuffles the coded bits of all the burst's codewords together and deals them out over the
+          payload cells: a point's bits first, then the next carrier, then the next symbol. A fade or a click that hits
+          neighbouring cells so damages a few bits of many codewords, which the decoder can repair, instead of many
+          bits of one. Each cell's bits pick its point: BPSK carries 1 bit, QPSK 2, 16QAM 4 and 64QAM 6. At 16QAM and
+          64QAM one point often carries bits of several codewords. Every codeword has the same 2400 bits, so a denser
+          level needs fewer symbols per codeword.
         </p>
       </section>
       <section>
-        <h2>Scrambling, coding and interleaving</h2>
+        <h2>Points to sound</h2>
         <p>
-          Each payload codeword starts as a slice of the text plus a CRC-32 of that slice, so the receiver can
-          tell a codeword it decoded right from one it did not. These information bits are first scrambled:
-          XORed with a fixed pseudo-random sequence, a different one for each codeword, so a long run of equal
-          bytes does not give a repeating pattern on air.
-        </p>
-        <p>
-          LDPC coding then adds parity bits until the codeword is 2400 bits long. The code is systematic: the
-          codeword is the scrambled information bits, unchanged, followed by the parity bits. Each parity bit
-          is a sum of many information bits, which lets the decoder repair bits that arrive wrong. A faster
-          level keeps more information bits and fewer parity bits, from half the codeword at rate 1/2 to five
-          sixths at rate 5/6. The header is coded the same way, 96 bits to 400, with its own code.
-        </p>
-        <p>
-          Last, an interleaver shuffles the coded bits of all the burst's codewords together and deals them
-          out over every payload cell, a point's bits first, then the next carrier, then the next symbol. A
-          fade or a click that hits a few neighbouring cells so damages a few bits of many codewords, which
-          the decoder can repair, instead of many bits of one. At 16QAM and 64QAM one point often carries
-          bits of several codewords. The header has its own interleaver over its 400 bits.
+          Each symbol is the inverse FFT of its row of cells, preceded by a cyclic prefix. In every symbol after the
+          preambles, some carriers send pilots instead of data: known points on fixed carriers, which show as vertical
+          columns. The receiver compares them with what it expected and so follows the channel's gain, phase and
+          timing as they drift through the burst. Narrow mode keeps its subcarriers within any radio's microphone
+          input; wide mode spreads them wider, tilted up towards the top, for a radio's flat data port.
         </p>
       </section>
       <section>
-        <h2>What the trace shows</h2>
+        <h2>Header</h2>
         <p>
-          Picking a byte lights up the cells that send its 8 bits. Because the code is systematic, a byte's
-          bits are sent as they are after scrambling, so the table shows each bit before scrambling, the
-          scramble bit, and the bit on air, with the cell and the bit of its point that carries it. Hover a
-          cell to see the same for every bit of its point. A byte's 8 bits land far apart in the burst: that
-          is the interleaver at work.
+          A receiver must know the speed level and the number of codewords before it can read the payload. The header
+          carries them, and the burst's kind: 96 bits, LDPC coded to 400 with its own code and interleaver, and sent
+          as BPSK so it is the most robust part of the burst.
+        </p>
+      </section>
+      <section>
+        <h2>Preambles</h2>
+        <p>
+          Two preamble symbols come before the header. Preamble A fills only the even subcarriers, so the body's
+          second half repeats its first; the receiver finds the burst by that repeat (Schmidl-Cox), without knowing
+          the channel. Preamble B fills every subcarrier with known points; it fixes the timing and gives the receiver
+          its first channel estimate.
+        </p>
+      </section>
+      <section>
+        <h2>Leader</h2>
+        <p>
+          A leader of filler symbols opens the burst and covers the radio's key-up. It is collapsed to one row by
+          default; "to scale" shows its full length.
+        </p>
+      </section>
+      <section>
+        <h2>What the views show</h2>
+        <p>
+          Roles colours each cell by its part of the burst. Cell magnitude is the FFT of each symbol body in the
+          transmitted audio, one value per cell. In narrow mode, BPSK and QPSK cells along one subcarrier measure
+          alike, while 16QAM and 64QAM cells vary with their point. Wide mode drives its three most robust levels into
+          clipping, which spreads their cells too, most on the weak low subcarriers. Spectrogram uses a sliding Hann
+          window instead of one FFT per body. The constellation shows each payload cell's point as read back from this
+          clean burst.
         </p>
         <p>
-          Parity bits belong to no single byte, so they are not traced byte by byte. Picking a whole codeword
-          lights up all 2400 of its coded bits, parity included; picking the header lights up its 400, which
-          fill every header cell.
+          Trace lights up the cells that send one byte's 8 bits, a whole codeword, or the header. Because the code is
+          systematic, a byte's bits go on air as they are after scrambling; the table shows each bit before and after,
+          and the cell and point bit that carry it. A byte's 8 bits land far apart in the burst: that is the
+          interleaver at work. Parity bits belong to no byte, so only a whole codeword shows them.
         </p>
       </section>
     </div>
