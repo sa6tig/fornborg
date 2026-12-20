@@ -668,6 +668,143 @@ input[type="checkbox"] {
   color: var(--text-muted);
 }
 
+/* Waterfall chart (components/waterfall-draw.ts). Recorded curves are muted; the picked
+   level's curve, and the header curve of its drive, stand out in the data colour. */
+.waterfall-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.waterfall {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  font-family: var(--font);
+}
+
+.waterfall .grid {
+  stroke: var(--tl-lane);
+}
+
+.waterfall .frame {
+  fill: none;
+  stroke: var(--tl-axis);
+}
+
+.waterfall .tick,
+.waterfall .axis-title,
+.waterfall .target-label {
+  font-size: var(--fs-chart);
+  fill: var(--text-muted);
+}
+
+.waterfall .target {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+
+.waterfall .curve {
+  fill: none;
+  stroke: var(--tl-control);
+  stroke-width: 1.5;
+}
+
+.waterfall .curve.header {
+  stroke-dasharray: 5 3;
+}
+
+.waterfall .curve.selected {
+  stroke: var(--tl-data);
+  stroke-width: 2.5;
+}
+
+.waterfall .curve-label {
+  font-size: var(--fs-chart);
+  fill: var(--text-muted);
+}
+
+.waterfall .curve-label.selected {
+  fill: var(--text-strong);
+  font-weight: bold;
+}
+
+.waterfall .band {
+  fill: var(--tl-control);
+  opacity: 0.45;
+}
+
+.waterfall .band.selected {
+  fill: var(--tl-data);
+}
+
+.waterfall .point {
+  stroke: var(--tl-control);
+  stroke-width: 1.5;
+}
+
+.waterfall .point.selected {
+  stroke: var(--text-strong);
+}
+
+.waterfall .errbar {
+  fill: none;
+  stroke: var(--text-strong);
+  stroke-width: 1.5;
+}
+
+.waterfall .live {
+  stroke: var(--accent);
+  stroke-width: 2;
+  fill: var(--accent);
+}
+
+.waterfall .live.running,
+.waterfall .live.undecided {
+  fill: var(--surface);
+}
+
+.waterfall .live.above {
+  fill: url(#live-hatch);
+  stroke: var(--fail);
+}
+
+.waterfall .live-stripe {
+  fill: var(--fail);
+}
+
+.waterfall-card .note {
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-1);
+  font-size: var(--fs-small);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.legend .recorded::before,
+.legend .recorded-header::before {
+  height: 0;
+  vertical-align: middle;
+  border-top: 2px solid var(--tl-control);
+}
+
+.legend .recorded-header::before {
+  border-top-style: dashed;
+}
+
+.legend .gate::before {
+  vertical-align: middle;
+  background: var(--tl-control);
+  opacity: 0.6;
+}
+
+.legend .live-point::before {
+  width: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: var(--accent);
+}
+
 /* Burst view (views/ofdm.tsx). */
 .burst {
   display: flex;

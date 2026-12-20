@@ -1,12 +1,15 @@
 import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
+import { baseline, headerCurves, levelCurves } from "../baseline";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
+import * as waterfall from "../components/waterfall-draw";
 import * as engine from "../engine";
 import type { ProbeStep, ProbeTrial } from "../messages";
 import {
   CAP,
   CODEWORDS,
   CONFIDENCE,
+  INTERVAL_TEXT,
   LEVEL_COUNT,
   ferText,
   progressText,
@@ -38,6 +41,7 @@ export function Sensitivity() {
   const run = useRef<number | undefined>(undefined);
   const live = useRef(true);
   const svg = useRef<SVGSVGElement>(null);
+  const chart = useRef<SVGSVGElement>(null);
 
   useEffect(() => {
     live.current = true;
@@ -57,6 +61,26 @@ export function Sensitivity() {
   useEffect(() => {
     if (svg.current) draw(svg.current, trials.value);
   }, [trials.value]);
+
+  // The live point belongs to the run's mode and level, so it shows only while the
+  // pickers name them.
+  const r = ran.value;
+  const step = last.value;
+  const point =
+    r && step && r.mode === mode.value && r.level === level.value
+      ? { cnrDb: r.cnrDb, step }
+      : undefined;
+  useEffect(() => {
+    if (!chart.current) return;
+    waterfall.draw(chart.current, {
+      levels: levelCurves(mode.value),
+      headers: headerCurves(mode.value),
+      level: level.value,
+      gateMarginDb: baseline.gate_margin_db,
+      headerMarginDb: baseline.header_margin_db,
+      live: point,
+    });
+  }, [mode.value, level.value, point?.cnrDb, point?.step]);
 
   const start = () => {
     const request = {
@@ -184,6 +208,43 @@ export function Sensitivity() {
           </button>
         </div>
       </div>
+      <figure class="card waterfall-card">
+        <svg
+          ref={chart}
+          class="waterfall"
+          viewBox={`0 0 ${waterfall.WIDTH} ${waterfall.HEIGHT}`}
+          width={waterfall.WIDTH}
+          height={waterfall.HEIGHT}
+          aria-label={`Error rate against CNR for each ${mode.value} level`}
+        />
+        <figcaption>
+          <div class="legend">
+            <span class="recorded">
+              recorded: codeword error rate of the decoder only (burst position known, first
+              decoding pass), measured natively at vardeFM {baseline.source.commit}
+            </span>
+            <span class="recorded-header">
+              recorded: header error rate, one curve per drive; the picked level's curve and the
+              header curve of its drive stand out
+            </span>
+            <span class="gate">
+              recorded 10 % point, &plusmn; {baseline.gate_margin_db} dB (header &plusmn;{" "}
+              {baseline.header_margin_db} dB), the margin vardeFM checks it to
+            </span>
+            <span class="live-point">
+              this run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hatched if above{" "}
+              {TARGET_TEXT}
+            </span>
+          </div>
+          <p class="note">
+            The live point and the curves measure different things, so the gap between them is not a
+            regression: a burst is lost if the receiver misses it, gets its header wrong or loses
+            any of its {CODEWORDS} codewords. Levels 0 and 1 sit farthest right of their recorded
+            point because finding the burst and decoding its header limit them, not the code: narrow
+            level 0 still loses about 45 % of bursts 1 dB above it.
+          </p>
+        </figcaption>
+      </figure>
       <figure class="card probe">
         <svg
           ref={svg}
