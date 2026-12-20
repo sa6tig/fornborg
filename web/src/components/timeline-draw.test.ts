@@ -32,7 +32,12 @@ describe("busySpans", () => {
   });
 
   it("ignores other host lines and a BUSY OFF without a BUSY ON", () => {
-    const other: JsEvent = { kind: "host", t: 1, station: 0, text: "    1.00 s A host  CONNECTED B" };
+    const other: JsEvent = {
+      kind: "host",
+      t: 1,
+      station: 0,
+      text: "    1.00 s A host  CONNECTED B",
+    };
     expect(busySpans([other, busy(2, 0, false)], 0, 5)).toEqual([]);
   });
 
@@ -45,7 +50,14 @@ describe("busySpans", () => {
   });
 
   it("drops every span that one of the station's own bursts covers", () => {
-    const events = [busy(1, 0, true), tx(1.5, 0, 3), busy(2, 0, false), busy(3, 0, true), busy(4, 0, false), busy(5, 0, true)];
+    const events = [
+      busy(1, 0, true),
+      tx(1.5, 0, 3),
+      busy(2, 0, false),
+      busy(3, 0, true),
+      busy(4, 0, false),
+      busy(5, 0, true),
+    ];
     expect(busySpans(events, 0, 6)).toEqual([
       [1, 1.5],
       [5, 6],

@@ -647,12 +647,20 @@ input[type="checkbox"] {
 }
 
 .legend .role-leader::before {
-  background: repeating-linear-gradient(-45deg, var(--burst-hatch) 0 2px, var(--burst-leader) 2px 5px);
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--burst-hatch) 0 2px,
+    var(--burst-leader) 2px 5px
+  );
   border: 1.5px dashed var(--burst-outline);
 }
 
 .legend .role-preamble-a::before {
-  background: repeating-linear-gradient(90deg, var(--burst-preamble-a) 0 2px, var(--burst-plot) 2px 4px);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--burst-preamble-a) 0 2px,
+    var(--burst-plot) 2px 4px
+  );
 }
 
 .legend .role-preamble-b::before {
@@ -665,7 +673,11 @@ input[type="checkbox"] {
 }
 
 .legend .role-header::before {
-  background: repeating-linear-gradient(45deg, var(--burst-hatch) 0 2px, var(--burst-header) 2px 5px);
+  background: repeating-linear-gradient(
+    45deg,
+    var(--burst-hatch) 0 2px,
+    var(--burst-header) 2px 5px
+  );
 }
 
 .legend .role-payload::before {

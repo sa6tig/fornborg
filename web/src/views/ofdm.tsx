@@ -1,8 +1,33 @@
 import { type Signal, useSignal } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
-import { canvasHeight, cellAt, DB_RANGE, draw, drawHover, drawTrace, frameAt, geometry, type Layer, readPalette, regions, stftBin } from "../components/burst-draw";
-import { drawConstellation, drawConstellationHover, extent } from "../components/constellation-draw";
-import { bitsByCell, cellsOf, codedBit, codewordBytes, pointBit, type Trace, tracedBits } from "../components/trace";
+import {
+  canvasHeight,
+  cellAt,
+  DB_RANGE,
+  draw,
+  drawHover,
+  drawTrace,
+  frameAt,
+  geometry,
+  type Layer,
+  readPalette,
+  regions,
+  stftBin,
+} from "../components/burst-draw";
+import {
+  drawConstellation,
+  drawConstellationHover,
+  extent,
+} from "../components/constellation-draw";
+import {
+  bitsByCell,
+  cellsOf,
+  codedBit,
+  codewordBytes,
+  pointBit,
+  type Trace,
+  tracedBits,
+} from "../components/trace";
 import * as engine from "../engine";
 import type { BurstData, BurstMeta, LevelInfo, Role } from "../messages";
 
@@ -107,16 +132,22 @@ export function Ofdm() {
   const table = levels.value[mode.value] ?? Object.values(levels.value).at(0);
   const max = maxNcw(mode.value, level.value) ?? ncw.value;
   const b = data.value;
-  const traced = useMemo(() => (b && trace.value ? cellsOf(b, tracedBits(b.meta, trace.value)) : []), [b, trace.value]);
+  const traced = useMemo(
+    () => (b && trace.value ? cellsOf(b, tracedBits(b.meta, trace.value)) : []),
+    [b, trace.value],
+  );
 
   return (
     <>
       <p class="intro">
-        One vardeFM burst, built from a fixed English text, laid out as the transmitter sends it. Frequency
-        runs across, time runs down. Each row is one OFDM symbol, each column one subcarrier, and each cell
-        is one subcarrier in one symbol. The sections below follow how the burst is built, from the text out to
-        the radio. The exact layout of every part is in vardeFM's{" "}
-        <a href="https://github.com/notepid/vardeFM/blob/master/docs/PROTOCOL.md">protocol specification</a>.
+        One vardeFM burst, built from a fixed English text, laid out as the transmitter sends it.
+        Frequency runs across, time runs down. Each row is one OFDM symbol, each column one
+        subcarrier, and each cell is one subcarrier in one symbol. The sections below follow how the
+        burst is built, from the text out to the radio. vardeFM's{" "}
+        <a href="https://github.com/notepid/vardeFM/blob/master/docs/PROTOCOL.md">
+          protocol specification
+        </a>{" "}
+        gives the exact layout of every part.
       </p>
       <div class="controls">
         <label>
@@ -187,7 +218,13 @@ export function Ofdm() {
       <figure class="card burst">
         <Inspect data={b} at={hover} layer={layer.value} showLeader={showLeader.value} />
         {b ? (
-          <Grid data={b} layer={layer.value} showLeader={showLeader.value} hover={hover} traced={traced} />
+          <Grid
+            data={b}
+            layer={layer.value}
+            showLeader={showLeader.value}
+            hover={hover}
+            traced={traced}
+          />
         ) : (
           <div class="burst-empty">{error.value ? "" : "Building the modem..."}</div>
         )}
@@ -227,7 +264,10 @@ function status(m: BurstMeta, builds: Record<string, number>, ms: number, busy: 
 /// Whether `trace` still names bits of a burst laid out as `m`.
 function traceFits(trace: Trace | undefined, m: BurstMeta): boolean {
   if (!trace || trace.kind === "header") return true;
-  return trace.codeword < m.payload.codewords && (trace.kind === "codeword" || trace.byte < m.payload.infoBits / 8);
+  return (
+    trace.codeword < m.payload.codewords &&
+    (trace.kind === "codeword" || trace.byte < m.payload.infoBits / 8)
+  );
 }
 
 /// The canvas palette, read again on a resize of `el` and on a change of colour
@@ -290,7 +330,8 @@ function Grid({
     const cell = cellAt(g, data.meta, e.clientX - r.left, y);
     const at = cell && { ...cell, frame: frameAt(g, data.meta, y) };
     const h = hover.value;
-    const same = at && h && at.symbol === h.symbol && at.carrier === h.carrier && at.frame === h.frame;
+    const same =
+      at && h && at.symbol === h.symbol && at.carrier === h.carrier && at.frame === h.frame;
     if (!same) hover.value = at;
   };
 
@@ -298,7 +339,12 @@ function Grid({
     <div class="burst-grid" style={{ height: `${canvasHeight(data.meta, showLeader)}px` }}>
       <canvas ref={canvas} aria-label="Burst grid: subcarriers across, OFDM symbols down" />
       <canvas ref={traceLayer} class="burst-layer" />
-      <canvas ref={overlay} class="burst-overlay" onMouseMove={move} onMouseLeave={() => (hover.value = undefined)} />
+      <canvas
+        ref={overlay}
+        class="burst-overlay"
+        onMouseMove={move}
+        onMouseLeave={() => (hover.value = undefined)}
+      />
     </div>
   );
 }
@@ -306,7 +352,17 @@ function Grid({
 /// The measured values of the cell under the pointer; in the spectrogram, also the
 /// level that the frame under the pointer reads at the carrier's centre. A header or payload cell also shows the point it sends,
 /// the point read back, and where each of its bits comes from.
-function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | undefined; at: Signal<Cell | undefined>; layer: Layer; showLeader: boolean }) {
+function Inspect({
+  data,
+  at: hover,
+  layer,
+  showLeader,
+}: {
+  data: BurstData | undefined;
+  at: Signal<Cell | undefined>;
+  layer: Layer;
+  showLeader: boolean;
+}) {
   const byCell = useMemo(() => data && bitsByCell(data), [data]);
   const at = hover.value;
   if (!data || !at || !byCell) return <div class="inspect">Point at a cell to inspect it.</div>;
@@ -314,8 +370,12 @@ function Inspect({ data, at: hover, layer, showLeader }: { data: BurstData | und
   const i = at.symbol * m.numCarriers + at.carrier;
   const role = m.roles[data.roles[i]];
   const part = regions(m).find((r) => at.symbol >= r.from && at.symbol < r.to);
-  const within = part && part.to - part.from > 1 ? `, ${at.symbol - part.from + 1} of ${part.to - part.from} in the ${part.label}` : "";
-  const leader = showLeader || at.symbol >= m.leaderSymbols ? "" : " (leader collapsed; its first symbol)";
+  const within =
+    part && part.to - part.from > 1
+      ? `, ${at.symbol - part.from + 1} of ${part.to - part.from} in the ${part.label}`
+      : "";
+  const leader =
+    showLeader || at.symbol >= m.leaderSymbols ? "" : " (leader collapsed; its first symbol)";
   const hz = (m.firstBin + at.carrier) * m.binHz;
   const cell = `${data.magnitudeDb[i].toFixed(1)} dB`;
   const f = layer === "spectrogram" ? at.frame : undefined;
@@ -342,7 +402,8 @@ const signed = (v: number) => {
   const s = Math.abs(v).toFixed(3);
   return `${v < 0 && Number(s) !== 0 ? "−" : "+"}${s}`;
 };
-const point = (xy: Float32Array, cell: number) => `I ${signed(xy[2 * cell])}, Q ${signed(xy[2 * cell + 1])}`;
+const point = (xy: Float32Array, cell: number) =>
+  `I ${signed(xy[2 * cell])}, Q ${signed(xy[2 * cell + 1])}`;
 
 /// The point a header or payload cell sends and each of its bits: which codeword's
 /// coded bit it is and, for an information bit, the scramble step that made it.
@@ -354,7 +415,8 @@ function CellBits({ data, cell, byCell }: { data: BurstData; cell: number; byCel
   return (
     <>
       <p>
-        sends bits {coded.map((c) => c.sent).join("")} as {point(data.ideal, cell)}; read back as {point(data.equalised, cell)}
+        sends bits {coded.map((c) => c.sent).join("")} as {point(data.ideal, cell)}; read back as{" "}
+        {point(data.equalised, cell)}
       </p>
       <ul class="cell-bits">
         {coded.map((c) => {
@@ -391,32 +453,56 @@ function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | u
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-cw]");
     if (!el) return;
     const codeword = Number(el.dataset.cw);
-    pick(el.dataset.byte === undefined ? { kind: "codeword", codeword } : { kind: "byte", codeword, byte: Number(el.dataset.byte) });
+    pick(
+      el.dataset.byte === undefined
+        ? { kind: "codeword", codeword }
+        : { kind: "byte", codeword, byte: Number(el.dataset.byte) },
+    );
   };
   const text = m.payload.dataBytes;
-  const all = useMemo(() => Array.from({ length: m.payload.codewords }, (_, j) => codewordBytes(data, j)), [data]);
+  const all = useMemo(
+    () => Array.from({ length: m.payload.codewords }, (_, j) => codewordBytes(data, j)),
+    [data],
+  );
   return (
     <section class="card trace">
       <h2>Trace</h2>
       <p class="hint">
-        Pick a byte of the text to light up the cells that send its 8 bits, a codeword to light up all{" "}
-        {m.payload.codeBits} of its coded bits, or the header for its {m.header.codeBits}. Pick it again to clear.
+        Pick a byte of the text to light up the cells that send its 8 bits, a codeword to light up
+        all {m.payload.codeBits} of its coded bits, or the header for its {m.header.codeBits}. Pick
+        it again to clear.
       </p>
       <p>
-        <button type="button" class="trace-pick" aria-pressed={t?.kind === "header"} onClick={() => pick({ kind: "header" })}>
+        <button
+          type="button"
+          class="trace-pick"
+          aria-pressed={t?.kind === "header"}
+          onClick={() => pick({ kind: "header" })}
+        >
           header: {m.header.infoBits} bits coded to {m.header.codeBits}
         </button>
       </p>
       <div class="codewords" onClick={click}>
         {all.map((bytes, j) => {
-          const on = (b?: number) => t?.kind !== "header" && t?.codeword === j && (b === undefined ? t.kind === "codeword" : t.kind === "byte" && t.byte === b);
+          const on = (b?: number) =>
+            t?.kind !== "header" &&
+            t?.codeword === j &&
+            (b === undefined ? t.kind === "codeword" : t.kind === "byte" && t.byte === b);
           return (
             <p key={j}>
               <button type="button" class="trace-pick" data-cw={j} aria-pressed={on()}>
                 codeword {j}
               </button>{" "}
               {bytes.map((v, b) => (
-                <button key={b} type="button" class={b < text ? "byte" : "byte crc"} data-cw={j} data-byte={b} aria-pressed={on(b)} title={`codeword ${j}, byte ${b}`}>
+                <button
+                  key={b}
+                  type="button"
+                  class={b < text ? "byte" : "byte crc"}
+                  data-cw={j}
+                  data-byte={b}
+                  aria-pressed={on(b)}
+                  title={`codeword ${j}, byte ${b}`}
+                >
                   {b < text ? char(v) : v.toString(16).padStart(2, "0")}
                 </button>
               ))}
@@ -430,7 +516,8 @@ function TracePicker({ data, trace }: { data: BurstData; trace: Signal<Trace | u
 }
 
 /// A text byte as it reads; a space as a visible gap of the same width, anything not printable as a dot.
-const char = (v: number) => (v === 32 ? "\u00a0" : v > 32 && v < 127 ? String.fromCharCode(v) : "·");
+const char = (v: number) =>
+  v === 32 ? "\u00a0" : v > 32 && v < 127 ? String.fromCharCode(v) : "·";
 
 function TraceDetail({ data, trace }: { data: BurstData; trace: Trace | undefined }) {
   if (!trace) return null;
@@ -442,7 +529,8 @@ function TraceDetail({ data, trace }: { data: BurstData; trace: Trace | undefine
     const name = trace.kind === "header" ? "The header's codeword" : `Codeword ${trace.codeword}`;
     return (
       <p>
-        {name}: {c.infoBits} scrambled information bits, then {c.codeBits - c.infoBits} parity bits, sent on {cells} cells
+        {name}: {c.infoBits} scrambled information bits, then {c.codeBits - c.infoBits} parity bits,
+        sent on {cells} cells
         {c.bitsPerPoint > 1 ? `, which also carry other codewords' bits` : ""}.
       </p>
     );
@@ -455,7 +543,8 @@ function TraceDetail({ data, trace }: { data: BurstData; trace: Trace | undefine
     <>
       <p>
         Codeword {trace.codeword}, byte {trace.byte}
-        {crc ? " (CRC)" : v === 32 ? " (a space)" : ` "${char(v)}"`}: 0x{v.toString(16).padStart(2, "0")}, its bits sent on {cells} cells.
+        {crc ? " (CRC)" : v === 32 ? " (a space)" : ` "${char(v)}"`}: 0x
+        {v.toString(16).padStart(2, "0")}, its bits sent on {cells} cells.
       </p>
       <table class="trace-bits">
         <thead>
@@ -493,7 +582,15 @@ function TraceDetail({ data, trace }: { data: BurstData; trace: Trace | undefine
 function PointBits({ bits, bps, mark }: { bits: number; bps: number; mark: number }) {
   return (
     <>
-      {Array.from({ length: bps }, (_, i) => (i === mark ? <b key={i}><u>{pointBit(bits, bps, i)}</u></b> : pointBit(bits, bps, i)))}
+      {Array.from({ length: bps }, (_, i) =>
+        i === mark ? (
+          <b key={i}>
+            <u>{pointBit(bits, bps, i)}</u>
+          </b>
+        ) : (
+          pointBit(bits, bps, i)
+        ),
+      )}
     </>
   );
 }
@@ -501,7 +598,15 @@ function PointBits({ bits, bps, mark }: { bits: number; bps: number; mark: numbe
 /// Every payload cell's point read back from the clean audio, over the points the level
 /// sends, with the hovered cell's ring on a canvas of its own. Redraws on a new burst
 /// or trace, a resize and a change of colour scheme.
-function Constellation({ data, traced, hover }: { data: BurstData; traced: number[]; hover: Signal<Cell | undefined> }) {
+function Constellation({
+  data,
+  traced,
+  hover,
+}: {
+  data: BurstData;
+  traced: number[];
+  hover: Signal<Cell | undefined>;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const pal = usePalette(canvas);
@@ -525,14 +630,18 @@ function Constellation({ data, traced, hover }: { data: BurstData; traced: numbe
   return (
     <figure class="card constellation">
       <div class="constellation-plot">
-        <canvas ref={canvas} aria-label="Constellation: received payload points over the ideal grid" />
+        <canvas
+          ref={canvas}
+          aria-label="Constellation: received payload points over the ideal grid"
+        />
         <canvas ref={overlay} class="burst-layer" />
       </div>
       <figcaption>
-        {data.meta.levelName}: each payload cell's point as a receiver reads it back from this clean burst (dots), over
-        the points the level sends (crosses). I across, Q up. Traced cells are drawn larger and outlined; the cell
-        under the pointer is ringed. The spread comes from the transmitter's clipping and low-pass, directly and through
-        the channel estimate the receiver takes from preamble B.
+        {data.meta.levelName}: each payload cell's point as a receiver reads it back from this clean
+        burst (dots), over the points the level sends (crosses). I across, Q up. Traced cells are
+        drawn larger and outlined; the cell under the pointer is ringed. The spread comes from the
+        transmitter's clipping and low-pass, directly and through the channel estimate the receiver
+        takes from preamble B.
       </figcaption>
     </figure>
   );
@@ -546,7 +655,8 @@ function Legend({ layer, meta }: { layer: Layer; meta: BurstMeta | undefined }) 
         <span class="cmap">measured level, {DB_TEXT}; lowest colour at or below</span>
         {layer === "spectrogram" && meta && stft ? (
           <small>
-            Hann window of one symbol body, hop 1/{stft.window / stft.hop} of it, {Math.round(meta.binHz / stft.binHz)} bins per carrier
+            Hann window of one symbol body, hop 1/{stft.window / stft.hop} of it,{" "}
+            {Math.round(meta.binHz / stft.binHz)} bins per carrier
           </small>
         ) : null}
       </p>
@@ -573,89 +683,96 @@ function Explainer() {
       <section>
         <h2>Text into codewords</h2>
         <p>
-          The payload is cut into codewords. The speed level decides how many codewords fit in one burst and how many
-          bits each cell carries. Each codeword takes a slice of the payload plus a CRC-32 of it, so the receiver can
-          tell whether it decoded the codeword correctly. Slice and CRC are the information bits. They are scrambled:
-          XORed with a fixed pseudo-random sequence, so a long run of equal bytes does not give a repeating pattern on
-          air. Parity bits then fill the codeword up to 2400 bits.
+          The payload is cut into codewords. The speed level decides how many codewords fit in one
+          burst and how many bits each cell carries. Each codeword takes a slice of the payload plus
+          a CRC-32 of it, so the receiver can tell whether it decoded the codeword correctly. Slice
+          and CRC are the information bits. They are scrambled: XORed with a fixed pseudo-random
+          sequence, so a long run of equal bytes does not give a repeating pattern on air. Parity
+          bits then fill the codeword up to 2400 bits.
         </p>
       </section>
       <section>
         <h2>LDPC coding</h2>
         <p>
-          Forward error correction lets the decoder repair bits that arrive wrong. vardeFM uses irregular
-          repeat-accumulate (IRA) LDPC codes: one per code rate, four in all, and one for the header. Each parity
-          check ties a few information bits to the parity bits, and every information bit sits in several checks, so
-          a wrong bit is outvoted by the checks it is in. The receiver decodes iteratively (layered offset min-sum).
-          The code is systematic: the codeword is the scrambled information bits, unchanged, followed by the parity
-          bits; the interleaver then mixes them. Each speed level pairs a constellation with a code rate, from 1/2 to
-          5/6; a higher rate keeps more information bits and fewer parity bits.
+          Forward error correction lets the decoder repair bits that arrive wrong. vardeFM uses
+          irregular repeat-accumulate (IRA) LDPC codes: one per code rate, four in all, and one for
+          the header. Each parity check ties a few information bits to the parity bits, and every
+          information bit sits in several checks, so a wrong bit is outvoted by the checks it is in.
+          The receiver decodes iteratively (layered offset min-sum). The code is systematic: the
+          codeword is the scrambled information bits, unchanged, followed by the parity bits; the
+          interleaver then mixes them. Each speed level pairs a constellation with a code rate, from
+          1/2 to 5/6; a higher rate keeps more information bits and fewer parity bits.
         </p>
       </section>
       <section>
         <h2>Bits to points</h2>
         <p>
-          Each cell, one subcarrier in one OFDM symbol (one square of the grid above), carries one constellation point.
-          Only header and payload cells carry data; the others send known or filler points.
-          An interleaver shuffles the coded bits of all the burst's codewords together and deals them out over the
-          payload cells: a point's bits first, then the next carrier, then the next symbol. A fade or a click that hits
-          neighbouring cells so damages a few bits of many codewords, which the decoder can repair, instead of many
-          bits of one. Each cell's bits pick its point: BPSK carries 1 bit, QPSK 2, 16QAM 4 and 64QAM 6. At 16QAM and
-          64QAM one point often carries bits of several codewords. Every codeword has the same 2400 bits, so a denser
-          level needs fewer symbols per codeword.
+          Each cell, one subcarrier in one OFDM symbol (one square of the grid above), carries one
+          constellation point. Only header and payload cells carry data; the others send known or
+          filler points. An interleaver shuffles the coded bits of all the burst's codewords
+          together and deals them out over the payload cells: a point's bits first, then the next
+          carrier, then the next symbol. A fade or a click that hits neighbouring cells so damages a
+          few bits of many codewords, which the decoder can repair, instead of many bits of one.
+          Each cell's bits pick its point: BPSK carries 1 bit, QPSK 2, 16QAM 4 and 64QAM 6. At 16QAM
+          and 64QAM one point often carries bits of several codewords. Every codeword has the same
+          2400 bits, so a denser level needs fewer symbols per codeword.
         </p>
       </section>
       <section>
         <h2>Points to sound</h2>
         <p>
-          Each symbol is the inverse FFT of its row of cells. In every symbol after the preambles, some carriers send
-          pilots instead of data: known points on fixed carriers, which show as vertical columns. The receiver tracks
-          the pilots to follow the channel's gain, phase and timing as they drift.
+          Each symbol is the inverse FFT of its row of cells. In every symbol after the preambles,
+          some carriers send pilots instead of data: known points on fixed carriers, which show as
+          vertical columns. The receiver tracks the pilots to follow the channel's gain, phase and
+          timing as they drift.
         </p>
       </section>
       <section>
         <h2>Header</h2>
         <p>
-          A receiver must know the speed level and the number of codewords before it can read the payload. The header
-          carries them, and the burst's kind: 96 bits, LDPC coded to 400 with its own code and interleaver, and sent
-          as BPSK so it is the most robust part of the burst. The 96 bits are 80 bits of fields and a CRC-16. A burst
-          that only acknowledges needs no payload: its header carries a bitmap of which codewords of the peer's last
-          burst decoded, which is why a burst holds at most 24 codewords.
+          A receiver must know the speed level and the number of codewords before it can read the
+          payload. The header carries them, and the burst's kind: 96 bits, LDPC coded to 400 with
+          its own code and interleaver, and sent as BPSK so it is the most robust part of the burst.
+          The 96 bits are 80 bits of fields and a CRC-16. A burst that only acknowledges needs no
+          payload: its header carries a bitmap of which codewords of the peer's last burst decoded,
+          which is why a burst holds at most 24 codewords.
         </p>
       </section>
       <section>
         <h2>Preambles</h2>
         <p>
-          Two preamble symbols come before the header. Preamble A repeats itself exactly halfway through, which the
-          receiver detects (Schmidl-Cox) before it knows anything about the channel.
-          Preamble B fills every subcarrier with known points; it fixes the timing and gives the receiver its first
-          channel estimate.
+          Two preamble symbols come before the header. Preamble A repeats itself exactly halfway
+          through, which the receiver detects (Schmidl-Cox) before it knows anything about the
+          channel. Preamble B fills every subcarrier with known points; it fixes the timing and
+          gives the receiver its first channel estimate.
         </p>
       </section>
       <section>
         <h2>Leader</h2>
         <p>
-          A leader of filler symbols opens the burst and covers the radio's key-up. It is collapsed to one row by
-          default; "to scale" shows its full length.
+          A leader of filler symbols opens the burst and covers the radio's key-up. It is collapsed
+          to one row by default; "to scale" shows its full length.
         </p>
       </section>
       <section>
         <h2>What the views show</h2>
         <p>
-          Roles colours each cell by its part of the burst. On air, each symbol starts with a cyclic prefix, a copy of
-          its last stretch that absorbs echoes, followed by the body, the inverse FFT itself. Cell magnitude is the FFT
-          of each symbol body in the transmitted audio, one value per cell. In narrow mode, BPSK and QPSK cells along
-          one subcarrier measure alike, while 16QAM and 64QAM cells vary with their point. Wide mode drives its three
-          most robust levels into clipping, which spreads their cells too, most on the weak low subcarriers.
-          Spectrogram uses a sliding Hann window instead of one FFT per body. The constellation shows each payload
-          cell's point as read back from this clean burst.
+          Roles colours each cell by its part of the burst. On air, each symbol starts with a cyclic
+          prefix, a copy of its last stretch that absorbs echoes, followed by the body, the inverse
+          FFT itself. Cell magnitude is the FFT of each symbol body in the transmitted audio, one
+          value per cell. In narrow mode, BPSK and QPSK cells along one subcarrier measure alike,
+          while 16QAM and 64QAM cells vary with their point. Wide mode drives its three most robust
+          levels into clipping, which spreads their cells too, most on the weak low subcarriers.
+          Spectrogram uses a sliding Hann window instead of one FFT per body. The constellation
+          shows each payload cell's point as read back from this clean burst.
         </p>
         <p>
-          Trace lights up the cells that send one byte's 8 bits, a whole codeword, or the header. Because the code is
-          systematic, a byte's bits go on air as they are after scrambling; the table shows each bit before and after,
-          and the cell and point bit that carry it. A byte's 8 bits land far apart in the burst: that is the
-          interleaver at work. Hover a cell to see the same for every bit of its point. Parity bits belong to no
-          byte, so only a whole codeword shows them.
+          Trace lights up the cells that send one byte's 8 bits, a whole codeword, or the header.
+          Because the code is systematic, a byte's bits go on air as they are after scrambling; the
+          table shows each bit before and after, and the cell and point bit that carry it. A byte's
+          8 bits land far apart in the burst: that is the interleaver at work. Hover a cell to see
+          the same for every bit of its point. Parity bits belong to no byte, so only a whole
+          codeword shows them.
         </p>
       </section>
     </div>

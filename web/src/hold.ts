@@ -78,7 +78,8 @@ export class Hold {
   private take(played: number): Released {
     const n = this.events.findIndex((e) => e.t > played + SLACK_S);
     const events = this.events.splice(0, n < 0 ? this.events.length : n);
-    if (this.events.length > 0 || this.end === undefined || this.end.simS > played + SLACK_S) return { events };
+    if (this.events.length > 0 || this.end === undefined || this.end.simS > played + SLACK_S)
+      return { events };
     const end = this.end;
     this.end = undefined;
     return { events, end };

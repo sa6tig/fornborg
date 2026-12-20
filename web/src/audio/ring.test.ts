@@ -89,7 +89,8 @@ describe("Ring", () => {
 
   it("refuses a position that is not a whole number and stays usable", () => {
     const ring = new Ring(16, 2);
-    for (const at of [NaN, Infinity, -Infinity, 1.5]) expect(() => ring.push(at, ramp(1, 2))).toThrow();
+    for (const at of [NaN, Infinity, -Infinity, 1.5])
+      expect(() => ring.push(at, ramp(1, 2))).toThrow();
     expect(ring.position).toBeUndefined();
     ring.push(0, ramp(1, 2));
     expect(pull(ring, 2)).toEqual([1, 2]);
@@ -197,7 +198,10 @@ describe("Ring", () => {
     const right: number[] = [];
     // 14 frames in, 7 out: once started it never underruns or overfills.
     for (let k = 0; k < 5000; k++) {
-      const frames = Float32Array.from({ length: 28 }, (_, i) => (i % 2 ? -1 : 1) * (k * 14 + (i >> 1) + 1));
+      const frames = Float32Array.from(
+        { length: 28 },
+        (_, i) => (i % 2 ? -1 : 1) * (k * 14 + (i >> 1) + 1),
+      );
       ring.push(k * 14, frames);
       const [l, r] = [new Float32Array(7), new Float32Array(7)];
       ring.pull([l, r]);

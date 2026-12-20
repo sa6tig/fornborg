@@ -31,9 +31,13 @@ export class Player {
       throw new Error(`the browser plays audio at ${rate} Hz, not ${FS} Hz`);
     }
     this.ready = this.ctx.audioWorklet.addModule(workletUrl).then(() => {
-      const node = new AudioWorkletNode(this.ctx, "fornborg-player", { numberOfInputs: 0, outputChannelCount: [2] });
+      const node = new AudioWorkletNode(this.ctx, "fornborg-player", {
+        numberOfInputs: 0,
+        outputChannelCount: [2],
+      });
       node.connect(this.ctx.destination);
-      node.onprocessorerror = () => this.onError(new Error("the audio worklet stopped with an error"));
+      node.onprocessorerror = () =>
+        this.onError(new Error("the audio worklet stopped with an error"));
       node.port.onmessage = (e: MessageEvent<FromPlayer>) => {
         // Delayed rather than shifted back by the latency, so the last report of
         // a drained run still reaches the run's end time.

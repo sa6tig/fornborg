@@ -32,7 +32,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # Prettier may change its output in a minor release; a bump comes alone, with its reformat.
     groups:
+      prettier:
+        patterns: ["prettier"]
       npm:
         patterns: ["*"]
 

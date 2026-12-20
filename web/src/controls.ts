@@ -15,7 +15,12 @@ export function loadDefaults(c: Controls, d: ScenarioDefaults) {
 }
 
 /// The config that opens a session of `scenario` with what the controls hold.
-export function toConfig(c: Controls, scenario: string, speed: number, sound: boolean): SessionConfig {
+export function toConfig(
+  c: Controls,
+  scenario: string,
+  speed: number,
+  sound: boolean,
+): SessionConfig {
   return {
     scenario,
     mode: c.mode.value,

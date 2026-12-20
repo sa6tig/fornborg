@@ -13,6 +13,8 @@ describe("constellation", () => {
 
   it("spans past the farthest coordinate, and never less than the unit square", () => {
     expect(extent([points], [0, 1, 3])).toBeCloseTo(1.1);
-    expect(extent([points, new Float32Array([0, 0, 0, 0, 0, 0, 1.5, 0])], [0, 3])).toBeCloseTo(1.65);
+    expect(extent([points, new Float32Array([0, 0, 0, 0, 0, 0, 1.5, 0])], [0, 3])).toBeCloseTo(
+      1.65,
+    );
   });
 });

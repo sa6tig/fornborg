@@ -32,14 +32,15 @@ export function About() {
           </a>
         </li>
         <li>
-          <a href={LINKS.video} target="_blank" rel="noreferrer">Video: vardeFM explained</a> (YouTube)
+          <a href={LINKS.video} target="_blank" rel="noreferrer">
+            Video: vardeFM explained
+          </a>{" "}
+          (YouTube)
         </li>
       </ul>
 
       <h2>License</h2>
-      <p>
-        {COPYRIGHT}. fornborg is licensed under MIT OR Apache-2.0, at your option.
-      </p>
+      <p>{COPYRIGHT}. fornborg is licensed under MIT OR Apache-2.0, at your option.</p>
     </div>
   );
 }
