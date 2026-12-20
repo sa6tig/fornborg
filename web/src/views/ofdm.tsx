@@ -572,32 +572,29 @@ function Explainer() {
       <section>
         <h2>Text into codewords</h2>
         <p>
-          The payload is cut into codewords, the unit the error-correcting code works on. Each codeword starts as a
-          slice of the text plus a CRC-32 of that slice, so the receiver can tell a codeword it decoded right from one
-          it did not. These are the codeword's information bits. The speed level sets how many of them fit and how
-          many bits each cell carries. The codeword slider picks how many codewords the burst carries, up to what the
-          level allows.
-        </p>
-      </section>
-      <section>
-        <h2>Scrambling</h2>
-        <p>
-          The information bits are XORed with a fixed pseudo-random sequence, a different one for each codeword, so a
-          long run of equal bytes does not give a repeating pattern on air.
+          The payload is cut into codewords. The speed level decides how many codewords fit in one burst and how many
+          bits each cell carries. Each codeword takes a slice of the payload plus a CRC-32 of it, so the receiver can
+          tell whether it decoded the codeword correctly. Slice and CRC are the information bits. They are scrambled:
+          XORed with a fixed pseudo-random sequence, so a long run of equal bytes does not give a repeating pattern on
+          air. Parity bits then fill the codeword up to 2400 bits.
         </p>
       </section>
       <section>
         <h2>LDPC coding</h2>
         <p>
-          An LDPC code adds parity bits until every codeword is 2400 bits long. Each parity bit is a sum of many
-          information bits, which lets the decoder repair bits that arrive wrong. The code is systematic: the codeword
-          is the scrambled information bits, unchanged, followed by the parity bits. A faster level keeps more
-          information bits and fewer parity bits, from rate 1/2 to rate 5/6.
+          Forward error correction lets the decoder repair bits that arrive wrong. vardeFM uses irregular
+          repeat-accumulate (IRA) LDPC codes: one per speed level and one for the header. Each parity bit is the XOR of
+          many information bits, so every information bit is checked by several parity bits, and a wrong bit is
+          outvoted by the checks it is in. The receiver decodes iteratively (layered offset min-sum). The code is
+          systematic: the codeword is the scrambled information bits, unchanged, followed by the parity bits; the
+          interleaver then mixes them. A faster level keeps more information bits and fewer parity bits, from rate 1/2
+          to rate 5/6.
         </p>
       </section>
       <section>
         <h2>Bits to points</h2>
         <p>
+          Each cell, one subcarrier in one OFDM symbol (one square of the grid above), carries one constellation point.
           An interleaver shuffles the coded bits of all the burst's codewords together and deals them out over the
           payload cells: a point's bits first, then the next carrier, then the next symbol. A fade or a click that hits
           neighbouring cells so damages a few bits of many codewords, which the decoder can repair, instead of many
@@ -609,11 +606,9 @@ function Explainer() {
       <section>
         <h2>Points to sound</h2>
         <p>
-          Each symbol is the inverse FFT of its row of cells, preceded by a cyclic prefix. In every symbol after the
-          preambles, some carriers send pilots instead of data: known points on fixed carriers, which show as vertical
-          columns. The receiver compares them with what it expected and so follows the channel's gain, phase and
-          timing as they drift through the burst. Narrow mode keeps its subcarriers within any radio's microphone
-          input; wide mode spreads them wider, tilted up towards the top, for a radio's flat data port.
+          Each symbol is the inverse FFT of its row of cells. In every symbol after the preambles, some carriers send
+          pilots instead of data: known points on fixed carriers, which show as vertical columns. The receiver tracks
+          the pilots to follow the channel's gain, phase and timing as they drift.
         </p>
       </section>
       <section>
@@ -621,16 +616,18 @@ function Explainer() {
         <p>
           A receiver must know the speed level and the number of codewords before it can read the payload. The header
           carries them, and the burst's kind: 96 bits, LDPC coded to 400 with its own code and interleaver, and sent
-          as BPSK so it is the most robust part of the burst.
+          as BPSK so it is the most robust part of the burst. The 96 bits are 80 bits of fields and a CRC-16. A burst
+          that only acknowledges needs no payload: its header carries a bitmap of which codewords of the peer's last
+          burst decoded, which is why a burst holds at most 24 codewords.
         </p>
       </section>
       <section>
         <h2>Preambles</h2>
         <p>
-          Two preamble symbols come before the header. Preamble A fills only the even subcarriers, so the body's
-          second half repeats its first; the receiver finds the burst by that repeat (Schmidl-Cox), without knowing
-          the channel. Preamble B fills every subcarrier with known points; it fixes the timing and gives the receiver
-          its first channel estimate.
+          Two preamble symbols come before the header. Preamble A repeats itself exactly halfway through, which the
+          receiver detects (Schmidl-Cox) before it knows anything about the channel.
+          Preamble B fills every subcarrier with known points; it fixes the timing and gives the receiver its first
+          channel estimate.
         </p>
       </section>
       <section>
@@ -643,12 +640,13 @@ function Explainer() {
       <section>
         <h2>What the views show</h2>
         <p>
-          Roles colours each cell by its part of the burst. Cell magnitude is the FFT of each symbol body in the
-          transmitted audio, one value per cell. In narrow mode, BPSK and QPSK cells along one subcarrier measure
-          alike, while 16QAM and 64QAM cells vary with their point. Wide mode drives its three most robust levels into
-          clipping, which spreads their cells too, most on the weak low subcarriers. Spectrogram uses a sliding Hann
-          window instead of one FFT per body. The constellation shows each payload cell's point as read back from this
-          clean burst.
+          Roles colours each cell by its part of the burst. On air, each symbol starts with a cyclic prefix, a copy of
+          its last stretch that absorbs echoes, followed by the body, the inverse FFT itself. Cell magnitude is the FFT
+          of each symbol body in the transmitted audio, one value per cell. In narrow mode, BPSK and QPSK cells along
+          one subcarrier measure alike, while 16QAM and 64QAM cells vary with their point. Wide mode drives its three
+          most robust levels into clipping, which spreads their cells too, most on the weak low subcarriers.
+          Spectrogram uses a sliding Hann window instead of one FFT per body. The constellation shows each payload
+          cell's point as read back from this clean burst.
         </p>
         <p>
           Trace lights up the cells that send one byte's 8 bits, a whole codeword, or the header. Because the code is
