@@ -14,6 +14,7 @@ const tx = (
   station: number,
   seconds: number,
   repeat = false,
+  addressee: number | null = null,
 ): Extract<JsEvent, { kind: "tx" }> => ({
   kind: "tx",
   t,
@@ -23,6 +24,7 @@ const tx = (
   ncw: 2,
   seconds,
   repeat,
+  addressee,
   text: "",
 });
 
@@ -46,6 +48,18 @@ const CHAIN: Stations = {
   ],
   order: [0, 2, 1],
   digi: [null, null, "LA3DDD"],
+};
+
+/// A, B and the bystander C (station 2), each hearing both others.
+const MESH: Stations = {
+  names: ["A", "B", "C"],
+  hears: [
+    [false, true, true],
+    [true, false, true],
+    [true, true, false],
+  ],
+  order: [0, 1, 2],
+  digi: [null, null, null],
 };
 
 describe("busySpans", () => {
@@ -105,55 +119,82 @@ const rx = (t: number, station: number, ok = 2): Extract<JsEvent, { kind: "rx" }
 });
 
 describe("outcome", () => {
+  /// A burst from A for B, as in the pair or the mesh.
+  const toB = (t = 1) => tx(t, 0, 0.5, false, 1);
+
   it("matches an Rx exactly one step before the burst ends, despite rounding", () => {
     // Wide mode, level 5, 2 codewords: the Rx falls 10 ms before the end, and in
     // floats 3.2 + 0.42 - 0.01 is above 3.61.
-    expect(outcome(tx(3.2, 0, 0.42), [rx(3.61, 1)], PAIR, 4).rxs).toHaveLength(1);
+    expect(outcome(tx(3.2, 0, 0.42, false, 1), [rx(3.61, 1)], PAIR, 4).rxs).toHaveLength(1);
   });
 
   it("does not match an Rx more than a step early, or at the sending station", () => {
-    expect(outcome(tx(3.2, 0, 0.42), [rx(3.6, 1)], PAIR, 3.7).rxs).toEqual([]);
-    expect(outcome(tx(3.2, 0, 0.42), [rx(3.62, 0)], PAIR, 3.7).rxs).toEqual([]);
+    expect(outcome(tx(3.2, 0, 0.42, false, 1), [rx(3.6, 1)], PAIR, 3.7).rxs).toEqual([]);
+    expect(outcome(tx(3.2, 0, 0.42, false, 1), [rx(3.62, 0)], PAIR, 3.7).rxs).toEqual([]);
   });
 
-  it("in the pair, marks a burst lost as soon as its one receiver fails a codeword", () => {
-    expect(outcome(tx(1, 0, 0.5), [rx(1.5, 1, 1)], PAIR, 1.5).lost).toBe("failed");
-    expect(outcome(tx(1, 0, 0.5), [rx(1.5, 1)], PAIR, 1.5).lost).toBeUndefined();
+  it("marks a burst lost as soon as its addressee fails a codeword", () => {
+    expect(outcome(toB(), [rx(1.5, 1, 1)], PAIR, 1.5).lost).toBe("failed");
+    expect(outcome(toB(), [rx(1.5, 1)], PAIR, 1.5).lost).toBeUndefined();
   });
 
-  it("marks a burst missed at each receiver without an Rx once the window has passed", () => {
-    expect(outcome(tx(1, 0, 0.5), [], PAIR, 1.9)).toEqual({ rxs: [], missedAt: [] });
-    expect(outcome(tx(1, 0, 0.5), [], PAIR, 2.1)).toEqual({
+  it("marks a burst missed at its addressee once the window has passed without an Rx", () => {
+    expect(outcome(toB(), [], PAIR, 1.9)).toEqual({ rxs: [], missedAt: [], judged: true });
+    expect(outcome(toB(), [], PAIR, 2.1)).toEqual({
       rxs: [],
       missedAt: [1],
+      judged: true,
+      lost: "missed",
+    });
+  });
+
+  it("in a mesh, marks a burst the addressee missed lost even when the bystander decoded it", () => {
+    const atC = rx(1.5, 2);
+    expect(outcome(toB(), [atC], MESH, 2.1)).toEqual({
+      rxs: [atC],
+      missedAt: [1],
+      judged: true,
+      lost: "missed",
+    });
+    expect(outcome(toB(), [atC, rx(1.5, 1, 0)], MESH, 1.6).lost).toBe("failed");
+  });
+
+  it("in a mesh, keeps a burst the addressee decoded and marks no miss at the bystander", () => {
+    expect(outcome(toB(), [rx(1.5, 1)], MESH, 2.1)).toEqual({
+      rxs: [rx(1.5, 1)],
+      missedAt: [],
+      judged: true,
+    });
+    expect(outcome(toB(), [rx(1.5, 1), rx(1.5, 2, 0)], MESH, 2.1).lost).toBeUndefined();
+  });
+
+  it("marks a repeat lost when the far end missed it, though the station that sent it heard it", () => {
+    // D repeats A's burst for B; A decodes the repeat, B misses it.
+    const repeat = tx(1, 2, 0.5, true, 1);
+    expect(outcome(repeat, [rx(1.5, 0)], CHAIN, 2.1)).toEqual({
+      rxs: [rx(1.5, 0)],
+      missedAt: [1],
+      judged: true,
       lost: "missed",
     });
   });
 
   it("counts only Rxs at stations that hear the sender", () => {
     // B does not hear A: its Rx at the right time is of some other burst.
-    const o = outcome(tx(1, 0, 0.5), [rx(1.5, 1)], CHAIN, 2.1);
-    expect(o).toEqual({ rxs: [], missedAt: [2], lost: "missed" });
+    const o = outcome(tx(1, 0, 0.5, false, 2), [rx(1.5, 1)], CHAIN, 2.1);
+    expect(o).toEqual({ rxs: [], missedAt: [2], judged: true, lost: "missed" });
   });
 
-  it("keeps a burst that one station decoded, however the others fared", () => {
-    // D's repeat reaches A and B; B decodes it, A misses it.
-    const o = outcome(tx(1, 2, 0.5, true), [rx(1.5, 1)], CHAIN, 2.1);
-    expect(o).toEqual({ rxs: [rx(1.5, 1)], missedAt: [0], lost: undefined });
-    expect(outcome(tx(1, 2, 0.5, true), [rx(1.5, 1, 1), rx(1.5, 0)], CHAIN, 1.5).lost).toBe(
-      undefined,
-    );
-  });
-
-  it("waits for every receiver or the window before calling a burst lost", () => {
-    const failed = [rx(1.5, 1, 1)];
-    expect(outcome(tx(1, 2, 0.5), failed, CHAIN, 1.6).lost).toBeUndefined();
-    expect(outcome(tx(1, 2, 0.5), [...failed, rx(1.5, 0, 0)], CHAIN, 1.6).lost).toBe("failed");
-    expect(outcome(tx(1, 2, 0.5), failed, CHAIN, 2.1)).toEqual({
-      rxs: failed,
-      missedAt: [0],
-      lost: "failed",
+  it("never judges a burst without an addressee, or with one that does not hear its sender", () => {
+    const unknown = tx(1, 0, 0.5);
+    expect(outcome(unknown, [], MESH, 2.1)).toEqual({ rxs: [], missedAt: [], judged: false });
+    expect(outcome(unknown, [rx(1.5, 1, 0)], MESH, 2.1)).toEqual({
+      rxs: [rx(1.5, 1, 0)],
+      missedAt: [],
+      judged: false,
     });
+    // In the chain B does not hear A.
+    expect(outcome(tx(1, 0, 0.5, false, 1), [], CHAIN, 2.1).judged).toBe(false);
   });
 });
 
@@ -172,14 +213,19 @@ const ONE_WAY: Stations = {
 describe("hears", () => {
   it("is read from receiver to sender, not back", () => {
     // A's burst reaches D only; B, which A hears, does not hear A.
-    const fromA = tx(1, 0, 0.5);
+    const fromA = tx(1, 0, 0.5, false, 2);
     const [atB, atD] = [rx(1.5, 1), rx(1.5, 2)];
     const got = assign([fromA], [atB, atD], ONE_WAY);
     expect(got.get(fromA)).toEqual([atD]);
-    expect(outcome(fromA, [atB, atD], ONE_WAY, 2.2)).toEqual({ rxs: [atD], missedAt: [] });
+    expect(outcome(fromA, [atB, atD], ONE_WAY, 2.2)).toEqual({
+      rxs: [atD],
+      missedAt: [],
+      judged: true,
+    });
     expect(outcome(fromA, [atB], ONE_WAY, 2.2)).toEqual({
       rxs: [],
       missedAt: [2],
+      judged: true,
       lost: "missed",
     });
   });
@@ -188,7 +234,7 @@ describe("hears", () => {
 describe("assign", () => {
   it("gives one Rx to only the burst that ends closest to it", () => {
     // A and B, hidden from each other, both send to D; D decodes one burst.
-    const [fromA, fromB] = [tx(1, 0, 0.5), tx(1.1, 1, 0.5)];
+    const [fromA, fromB] = [tx(1, 0, 0.5, false, 2), tx(1.1, 1, 0.5, false, 2)];
     const atD = rx(1.6, 2);
     const got = assign([fromA, fromB], [atD], CHAIN);
     expect(got.get(fromA)).toEqual([]);
@@ -245,16 +291,25 @@ describe("draw", () => {
   });
 
   it("gives a repeat burst its own class and draws it in its station's lane", () => {
-    const { html } = drawn([tx(1, 2, 0.5, true), tx(2, 0, 0.5)], 3, CHAIN);
+    const { html } = drawn([tx(1, 2, 0.5, true, 1), tx(2, 0, 0.5, false, 2)], 3, CHAIN);
     expect(html).toMatch(/<rect class="data repeat" x="[\d.]+" y="82"/);
     expect(html).toMatch(/<rect class="data" x="[\d.]+" y="16"/);
   });
 
-  it("draws a missed mark in the lane of each station that heard nothing", () => {
-    const { html } = drawn([tx(1, 2, 0.5, true), rx(1.5, 1)], 3, CHAIN);
-    // A's lane is at the top: its mark hangs below it, at 16 + 26 + 2.
-    expect(html).toContain('<path class="mark missed" d="M');
-    expect(html.match(/class="mark missed" d="M[\d.]+ (\d+)/)?.[1]).toBe("44");
+  it("draws a missed mark in the addressee's lane only, and the bystander's decode faded", () => {
+    // D repeats for B; A decodes the repeat, B hears nothing.
+    const { html } = drawn([tx(1, 2, 0.5, true, 1), rx(1.5, 0)], 3, CHAIN);
+    // B's lane is at the bottom: its mark hangs below it, at 148 + 26 + 2.
+    expect(html.match(/class="mark missed" d="M[\d.]+ (\d+)/g)).toHaveLength(1);
+    expect(html.match(/class="mark missed" d="M[\d.]+ (\d+)/)?.[1]).toBe("176");
+    expect(html).toContain('<path class="mark overheard" d="M');
+    expect(html).toContain('class="lost missed"');
+  });
+
+  it("draws a burst without an addressee faded, with no missed mark and no verdict", () => {
+    const { html } = drawn([tx(1, 0, 0.5)], 3, MESH);
+    expect(html).toMatch(/<rect class="data unjudged" [^>]*><title>[^<]*for: unknown, not judged/);
+    expect(html).not.toContain("missed");
     expect(html).not.toContain('class="lost');
   });
 });

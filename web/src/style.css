@@ -477,6 +477,11 @@ input[type="checkbox"] {
   border: 2px dashed var(--fail);
 }
 
+.legend .unjudged::before {
+  background: var(--tl-data);
+  opacity: 0.45;
+}
+
 .legend .repeat::before {
   border: var(--tl-repeat-width) dotted var(--tl-repeat);
 }
@@ -538,6 +543,11 @@ input[type="checkbox"] {
   stroke-dasharray: 2 2;
 }
 
+/* A burst whose addressee is not known: not judged lost or delivered. */
+.timeline .unjudged {
+  fill-opacity: 0.45;
+}
+
 .timeline .label {
   fill: var(--tl-label);
   pointer-events: none;
@@ -591,6 +601,11 @@ input[type="checkbox"] {
 
 .timeline .note.failed {
   fill: var(--fail-text);
+}
+
+/* A decode at a station the burst is not for. */
+.timeline .overheard {
+  opacity: 0.45;
 }
 
 /* Burst view (views/ofdm.tsx). */

@@ -287,6 +287,7 @@ describe("worker", () => {
       ncw: 1,
       seconds: 0.5,
       repeat: true,
+      addressee: 1,
       text: "    1.00 s D tx    Data       level 0 cw  1 air 0.50 s repeat",
     };
     wasm.events = [repeat];

@@ -11,6 +11,7 @@ const tx = (t: number, station: number, burst: string, ncw: number, repeat = fal
   ncw,
   seconds: 0.5,
   repeat,
+  addressee: null,
   text: "",
 });
 const NAMES = ["A", "B", "D"];
