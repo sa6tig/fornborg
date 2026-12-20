@@ -18,8 +18,8 @@ ci: ci-rust ci-web advisories zizmor
 # Rust half of the CI
 ci-rust: fmt-check-rs clippy test-rs
 
-# Check Cargo.lock against the RustSec advisory database, with cargo-deny at the version ci.yml pins
-# (`cargo install cargo-deny@0.22.3 --locked`)
+# Check Cargo.lock against the RustSec advisory database. Install cargo-deny at the version ci.yml
+# pins.
 advisories:
     cargo deny --locked check advisories
 

@@ -89,7 +89,8 @@ and keep the `justfile` and `ci.yml` in step. CI does not use `just`.
   afresh with no cache and takes no artifact from other jobs. wrangler comes from the lockfile in
   `deploy/`, installed with `--ignore-scripts`. Its Cloudflare secrets live in the `production`
   environment, not as repository secrets; the environment's branch rule is set in the GitHub
-  settings, as `deploy/README.md` describes.
+  settings, as `deploy/README.md` describes. It also needs the `Rust advisories` job, so a new
+  advisory blocks every deploy, urgent fixes included, until the crate is updated or ignored.
 
 ## Hosting
 
