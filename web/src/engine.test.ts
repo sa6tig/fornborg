@@ -332,7 +332,13 @@ describe("engine", () => {
     expect(await asked).toEqual(data(3));
     expect(seen).toEqual([{ id, kind: "built", ms: 2 }]);
   });
-  const probeRequest: ProbeRequest = { mode: "narrow", level: 2, cnrDb: 6.25, seed: 1 };
+  const probeRequest: ProbeRequest = {
+    mode: "narrow",
+    detector: "sc",
+    level: 2,
+    cnrDb: 6.25,
+    seed: 1,
+  };
   const step = (trials: number, verdict: ProbeStep["verdict"] = null): ProbeStep => ({
     trial: { outcome: "received", failed: 0, snrDb: 9 },
     trials,
@@ -421,7 +427,13 @@ describe("engine", () => {
     expect(workers[1].sent.map((m) => m.kind)).toEqual(["probe"]);
   });
 
-  const kneeRequest: KneeRequest = { mode: "wide", level: 1, aroundDb: 6.15, seed: 2 };
+  const kneeRequest: KneeRequest = {
+    mode: "wide",
+    detector: "mf",
+    level: 1,
+    aroundDb: 6.15,
+    seed: 2,
+  };
   const kneeStep = (cnrDb: number, last = false): KneeStep => ({
     cnrDb,
     step: step(100, "below"),

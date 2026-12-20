@@ -12,7 +12,7 @@
 use std::sync::Arc;
 
 use vardefm_dsp::prng::Prng;
-use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, LEVELS};
+use vardefm_modem::{Burst, Detector, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, LEVELS};
 use vardefm_sim::{transmit, FmChannelConfig};
 
 use crate::pair::TXDELAY_S;
@@ -179,19 +179,19 @@ impl std::fmt::Display for ProbeError {
 
 impl std::error::Error for ProbeError {}
 
-/// The modem and channel of one mode, ready to run trials. Building it constructs the
-/// modem's LDPC codes; keep it for every trial of the mode.
+/// The modem and channel of one mode, ready to run trials with one burst detector. Building it
+/// constructs the modem's LDPC codes; keep it for every trial of the mode and detector.
 pub struct Probe {
     modem: Arc<Modem>,
     channel: FmChannelConfig,
 }
 
 impl Probe {
-    pub fn new(mode: &str) -> Result<Self, ProbeError> {
+    pub fn new(mode: &str, detector: Detector) -> Result<Self, ProbeError> {
         let unknown = || ProbeError::UnknownMode(mode.into());
         let params = OfdmParams::by_name(mode).ok_or_else(unknown)?;
         let channel = FmChannelConfig::by_name(mode).ok_or_else(unknown)?;
-        let mut modem = Modem::new(params, TXDELAY_S);
+        let mut modem = Modem::new(params, TXDELAY_S).with_detector(detector);
         // One thread: the browser has one, and natively the trials stay comparable.
         modem.decode_threads = 1;
         Ok(Self { modem: Arc::new(modem), channel })
@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn a_false_burst_before_the_real_one_does_not_spoil_the_trial() {
-        let sent = Probe::new("narrow").unwrap().burst(1, 1, 0).unwrap();
+        let sent = Probe::new("narrow", Detector::SchmidlCox).unwrap().burst(1, 1, 0).unwrap();
         let other = Header { session: 0x17, ..sent.header };
         let whole: Vec<_> = sent.payload.iter().cloned().map(Some).collect();
         let got = [rx(other, vec![None]), rx(sent.header, whole.clone())];
@@ -516,7 +516,7 @@ mod tests {
     #[test]
     fn every_level_is_received_on_a_clean_channel() {
         for mode in ["narrow", "wide"] {
-            let p = Probe::new(mode).unwrap();
+            let p = Probe::new(mode, Detector::SchmidlCox).unwrap();
             for level in 0..LEVELS.len() as u8 {
                 let t = p.trial(level, 40.0, 1, 0).unwrap();
                 assert_eq!(t.outcome, Outcome::Received, "{mode} level {level}");
@@ -526,13 +526,13 @@ mod tests {
 
     #[test]
     fn a_burst_far_below_its_knee_is_lost() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         assert!(!p.trial(6, 0.0, 1, 0).unwrap().outcome.received());
     }
 
     #[test]
     fn a_trial_repeats_exactly_and_the_next_one_sends_other_data() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         assert_eq!(p.trial(1, 4.0, 7, 3).unwrap(), p.trial(1, 4.0, 7, 3).unwrap());
         assert_ne!(p.burst(1, 7, 3).unwrap(), p.burst(1, 7, 4).unwrap());
         assert_ne!(p.burst(1, 7, 3).unwrap(), p.burst(1, 8, 3).unwrap());
@@ -540,8 +540,8 @@ mod tests {
 
     #[test]
     fn unknown_modes_and_levels_are_refused() {
-        assert!(matches!(Probe::new("bogus"), Err(ProbeError::UnknownMode(_))));
-        let p = Probe::new("wide").unwrap();
+        assert!(matches!(Probe::new("bogus", Detector::SchmidlCox), Err(ProbeError::UnknownMode(_))));
+        let p = Probe::new("wide", Detector::SchmidlCox).unwrap();
         assert_eq!(p.trial(7, 10.0, 1, 0), Err(ProbeError::UnknownLevel(7)));
     }
 
@@ -605,7 +605,7 @@ mod tests {
 
     #[test]
     fn a_run_steps_through_its_trials_in_order_and_repeats_exactly() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         let (mut a, mut b) = (p.start(1, 4.0, 7).unwrap(), p.start(1, 4.0, 7).unwrap());
         for i in 0..3 {
             let t = p.step(&mut a).unwrap();
@@ -618,7 +618,7 @@ mod tests {
 
     #[test]
     fn a_finished_run_is_refused_and_left_as_it_was() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         let mut run = p.start(0, 20.0, 1).unwrap();
         run.tally = tally(100, 0);
         assert_eq!(run.verdict(), Some(Verdict::Below));
@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn a_run_at_a_bad_level_or_cnr_is_refused_up_front() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         assert_eq!(p.start(7, 10.0, 1), Err(ProbeError::UnknownLevel(7)));
         for cnr in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             assert!(matches!(p.start(0, cnr, 1), Err(ProbeError::Channel(_))), "{cnr}");
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn a_knee_search_starts_the_next_run_at_the_bisected_cnr_on_the_step_after_a_verdict() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         let mut knee = p.start_knee(0, 38.1, 9).unwrap();
         assert_eq!(knee.bracket(), (36.0, 44.0));
         assert_eq!((knee.run().cnr_db(), knee.run().seed(), knee.run().level()), (40.0, 9, 0));
@@ -721,7 +721,7 @@ mod tests {
 
     #[test]
     fn a_knee_search_ends_on_the_verdict_that_closes_its_bracket_and_refuses_more() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         let mut knee = p.start_knee(0, 30.0, 1).unwrap();
         knee.bracket = Bracket { lo_db: 29.75, hi_db: 30.0, lo_held: true, hi_held: false, moves: 0 };
         knee.run = p.start(0, 30.0, 1).unwrap();
@@ -745,7 +745,7 @@ mod tests {
             ("wide", [4.86, 6.15, 8.01, 10.91, 14.95, 20.61, 24.18]),
         ];
         for (mode, cnrs) in points {
-            let p = Probe::new(mode).unwrap();
+            let p = Probe::new(mode, Detector::SchmidlCox).unwrap();
             for (level, recorded) in cnrs.into_iter().enumerate() {
                 let t0 = std::time::Instant::now();
                 let mut knee = p.start_knee(level as u8, recorded, 1).unwrap();
@@ -840,7 +840,7 @@ mod tests {
         ];
         for (mode, cnrs) in points {
             let t0 = std::time::Instant::now();
-            let p = Probe::new(mode).unwrap();
+            let p = Probe::new(mode, Detector::SchmidlCox).unwrap();
             println!("{mode}: probe built in {:?}", t0.elapsed());
             for (level, cnr) in cnrs.into_iter().enumerate() {
                 for dcnr in [0.0, 1.0] {

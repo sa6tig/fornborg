@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   BurstRequest,
+  Detector,
   FromWorker,
   JsEvent,
   KneeRequest,
@@ -144,7 +145,10 @@ class FakeProbe {
   /// Every run started, in order.
   starts: { level: number; cnrDb: number; seed: number }[] = [];
   trials = 0;
-  constructor(readonly mode: string) {
+  constructor(
+    readonly mode: string,
+    readonly detector: string,
+  ) {
     if (mode === "bogus") throw new Error('unknown mode "bogus": must be narrow or wide');
     wasm.probes.push(this);
   }
@@ -756,8 +760,9 @@ describe("worker", () => {
     );
     expect(wasm.sessions[0].freed).toBe(false);
   });
-  const probeRequest = (mode = "narrow", level = 2): ProbeRequest => ({
+  const probeRequest = (mode = "narrow", level = 2, detector: Detector = "sc"): ProbeRequest => ({
     mode,
+    detector,
     level,
     cnrDb: 6.25,
     seed: 3,
@@ -813,13 +818,18 @@ describe("worker", () => {
     expect(wasm.probes[0].starts.map((s) => s.level)).toEqual([2, 4]);
   });
 
-  it("builds each mode's probe once", async () => {
+  it("builds each mode and detector's probe once", async () => {
     await send({ kind: "probe", id: 1, request: probeRequest("narrow") });
     await send({ kind: "probe", id: 2, request: probeRequest("wide") });
-    await send({ kind: "probe", id: 3, request: probeRequest("narrow") });
-    await vi.waitFor(() => expect(steps(3).at(-1)?.verdict).toBe("below"));
+    await send({ kind: "probe", id: 3, request: probeRequest("narrow", 2, "mf") });
+    await send({ kind: "probe", id: 4, request: probeRequest("narrow") });
+    await vi.waitFor(() => expect(steps(4).at(-1)?.verdict).toBe("below"));
 
-    expect(wasm.probes.map((p) => p.mode)).toEqual(["narrow", "wide"]);
+    expect(wasm.probes.map((p) => `${p.mode} ${p.detector}`)).toEqual([
+      "narrow sc",
+      "wide sc",
+      "narrow mf",
+    ]);
   });
 
   it("reports a run the wasm refuses under its id, and stops the run before it", async () => {
@@ -894,8 +904,9 @@ describe("worker", () => {
     expect(wasm.sessions[0].freed).toBe(true);
   });
 
-  const kneeRequest = (level = 2): KneeRequest => ({
+  const kneeRequest = (level = 2, detector: Detector = "sc"): KneeRequest => ({
     mode: "narrow",
+    detector,
     level,
     aroundDb: 5.42,
     seed: 3,
@@ -904,7 +915,7 @@ describe("worker", () => {
     posted.flatMap((m) => (m.kind === "knee" && (id === undefined || m.id === id) ? [m.step] : []));
 
   it("posts a knee search's trials in order under its id, the last with the end", async () => {
-    await send({ kind: "knee", id: 1, request: kneeRequest() });
+    await send({ kind: "knee", id: 1, request: kneeRequest(2, "mf") });
     await vi.waitFor(() => expect(kneeSteps().at(-1)?.end).not.toBeNull());
     await quiet();
 
@@ -912,6 +923,7 @@ describe("worker", () => {
     expect(kneeSteps().map((s) => s.cnrDb)).toEqual([5, 6, 7, 8, 9]);
     expect(kneeSteps().map((s) => s.end?.kneeDb ?? null)).toEqual([null, null, null, null, 5.125]);
     expect(wasm.probes[0].knees).toEqual([{ level: 2, aroundDb: 5.42, seed: 3 }]);
+    expect(wasm.probes[0].detector).toBe("mf");
   });
 
   it("yields between slices of a knee search, and stops posting once it is stopped", async () => {

@@ -4,7 +4,7 @@ import { baseline, levelCurves } from "../baseline";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
 import * as waterfall from "../components/waterfall-draw";
 import * as engine from "../engine";
-import type { FromWorker, KneeEnd, ProbeStep, ProbeTrial } from "../messages";
+import type { Detector, FromWorker, KneeEnd, ProbeStep, ProbeTrial } from "../messages";
 import {
   CAP,
   CODEWORDS,
@@ -25,12 +25,13 @@ import {
 const cnrText = (db: number) => `${db.toFixed(2).padStart(5, "\u2007")} dB`;
 
 /// The settings of a run, kept with it so its verdict names the CNR it ran at.
-type Ran = { mode: string; level: number; cnrDb: number; seed: number };
+type Ran = { mode: string; detector: Detector; level: number; cnrDb: number; seed: number };
 
 /// A knee search: its level's recorded point, dB, each run so far with its last step, in the
 /// order probed, and how it ended, null while it runs.
 type Search = {
   mode: string;
+  detector: Detector;
   level: number;
   recordedDb: number;
   runs: waterfall.Live[];
@@ -46,6 +47,8 @@ const recordedDb = (mode: string, level: number) =>
 export function Sensitivity() {
   const mode = useSignal("narrow");
   const level = useSignal(2);
+  /// vardeFM's default detector, so the knee is the receiver's as shipped.
+  const detector = useSignal<Detector>("sc");
   /// The CNR of a manual run: the level's recorded point, then the knee once one is found.
   const cnrDb = useSignal(recordedDb("narrow", 2) ?? 6);
   const seed = useSignal(1);
@@ -84,13 +87,16 @@ export function Sensitivity() {
     if (svg.current) draw(svg.current, trials.value);
   }, [trials.value]);
 
-  // The live point and a search's runs belong to their mode and level, so they show only
-  // while the pickers name them.
+  // The live point and a search's runs belong to their mode, level and detector, so they show
+  // only while the pickers name them.
   const r = ran.value;
   const step = last.value;
   const k = search.value;
-  const here = (x: { mode: string; level: number } | undefined) =>
-    x !== undefined && x.mode === mode.value && x.level === level.value;
+  const here = (x: { mode: string; detector: Detector; level: number } | undefined) =>
+    x !== undefined &&
+    x.mode === mode.value &&
+    x.detector === detector.value &&
+    x.level === level.value;
   const point = !k && here(r) && r && step ? { cnrDb: r.cnrDb, step } : undefined;
   const shown = here(k) ? k : undefined;
   useEffect(() => {
@@ -104,7 +110,7 @@ export function Sensitivity() {
       runs: shown?.runs,
       knee: shown?.end ?? undefined,
     });
-  }, [mode.value, level.value, point?.cnrDb, point?.step, shown]);
+  }, [mode.value, detector.value, level.value, point?.cnrDb, point?.step, shown]);
 
   /// Clears what the last run or search showed, before a new one starts.
   const reset = () => {
@@ -128,6 +134,7 @@ export function Sensitivity() {
   const start = () => {
     const request = {
       mode: mode.value,
+      detector: detector.value,
       level: level.value,
       cnrDb: cnrDb.value,
       seed: seed.value,
@@ -150,8 +157,8 @@ export function Sensitivity() {
   const findKnee = () => {
     const around = recordedDb(mode.value, level.value);
     if (around === undefined) return;
-    const at = { mode: mode.value, level: level.value, seed: seed.value };
-    search.value = { mode: at.mode, level: at.level, recordedDb: around, runs: [], end: null };
+    const at = { mode: mode.value, detector: detector.value, level: level.value, seed: seed.value };
+    search.value = { ...at, recordedDb: around, runs: [], end: null };
     ran.value = undefined;
     reset();
     busy.value = "knee";
@@ -226,13 +233,15 @@ export function Sensitivity() {
     <>
       <p class="intro">
         Find knee looks for the CNR at which the whole receiver loses {TARGET_TEXT} of bursts, at
-        the picked mode and level. It starts around the level's recorded point and halves the CNR
-        range with a run at each step, until the crossing is pinned to 0.25 dB. One knee takes about
-        30 s to 2 min. A run sends one burst per trial, up to {CODEWORDS} codewords with their own
-        data and noise, through the FM channel into a fresh receiver. Finding the burst, decoding
-        its header and every decoding pass all count: a trial succeeds only if the receiver returns
-        the header and every codeword as sent. A run stops once it can tell whether the frame error
-        rate is below or above {TARGET_TEXT}, or after {CAP} trials. Advanced runs one CNR by hand.
+        the picked mode, level and burst detector. Schmidl-Cox is vardeFM's default detector; the
+        matched filter finds weak bursts more often. It starts around the level's recorded point and
+        halves the CNR range with a run at each step, until the crossing is pinned to 0.25 dB. One
+        knee takes about 30 s to 2 min. A run sends one burst per trial, up to {CODEWORDS} codewords
+        with their own data and noise, through the FM channel into a fresh receiver. Finding the
+        burst, decoding its header and every decoding pass all count: a trial succeeds only if the
+        receiver returns the header and every codeword as sent. A run stops once it can tell whether
+        the frame error rate is below or above {TARGET_TEXT}, or after {CAP} trials. Advanced runs
+        one CNR by hand.
       </p>
       <div class="controls">
         <label>
@@ -258,6 +267,17 @@ export function Sensitivity() {
                 {names[i] ? `${i}: ${names[i]}` : i}
               </option>
             ))}
+          </select>
+        </label>
+        <label>
+          Detector
+          <select
+            value={detector}
+            disabled={running}
+            onChange={(e) => (detector.value = e.currentTarget.value as Detector)}
+          >
+            <option value="sc">Schmidl-Cox</option>
+            <option value="mf">matched filter</option>
           </select>
         </label>
         <div class="actions">

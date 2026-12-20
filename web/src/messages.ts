@@ -167,9 +167,15 @@ export type BurstData = {
 };
 
 /// What a probe request names: a run of trials at `level` (0 to 6) in `mode`, through a
-/// channel at `cnrDb`, dB. `seed` is a whole number that fits a u32; it picks the data
-/// and noise of every trial.
-export type ProbeRequest = { mode: string; level: number; cnrDb: number; seed: number };
+/// channel at `cnrDb`, dB, into receivers that find bursts with `detector`. `seed` is a whole
+/// number that fits a u32; it picks the data and noise of every trial.
+export type ProbeRequest = {
+  mode: string;
+  detector: Detector;
+  level: number;
+  cnrDb: number;
+  seed: number;
+};
 
 /// Mirrors `JsTrial` in `crates/fornborg-wasm/src/lib.rs`. `received`: header and every
 /// codeword as sent. `missed`: the receiver returned no burst. `wrong-header`: it returned
@@ -198,8 +204,14 @@ export type ProbeStep = {
 
 /// What a knee request names: a search at `level` (0 to 6) in `mode` for the CNR at which the
 /// frame error rate crosses the target, its bracket set around `aroundDb`, the level's recorded
-/// point, dB. `seed` as for `ProbeRequest`; every CNR probed uses it.
-export type KneeRequest = { mode: string; level: number; aroundDb: number; seed: number };
+/// point, dB. `detector` and `seed` as for `ProbeRequest`; every CNR probed uses them.
+export type KneeRequest = {
+  mode: string;
+  detector: Detector;
+  level: number;
+  aroundDb: number;
+  seed: number;
+};
 
 /// Mirrors `JsKneeEnd` in `crates/fornborg-wasm/src/lib.rs`: how a knee search ended.
 /// `crossing`: the rate is above the target at `loDb` and below it at `hiDb`; `undecided`: the

@@ -650,6 +650,13 @@ pub struct JsProbe {
     knee: Option<Knee>,
 }
 
+/// Validated arguments of [`JsProbe::new`]; refusals as messages, as for [`build`].
+fn probe(mode: &str, detector: &str) -> Result<JsProbe, String> {
+    let detector: Detector = detector.parse()?;
+    let probe = Probe::new(mode, detector).map_err(|e| e.to_string())?;
+    Ok(JsProbe { probe, run: None, knee: None })
+}
+
 impl JsProbe {
     fn begin(&mut self, level: f64, cnr_db: f64, seed: f64) -> Result<(), String> {
         let level: u8 = whole("level", level)?;
@@ -693,11 +700,11 @@ impl JsProbe {
 
 #[wasm_bindgen(js_class = Probe)]
 impl JsProbe {
-    /// The modem and channel of `mode`, "narrow" or "wide"; building it takes a while.
+    /// The modem and channel of `mode`, "narrow" or "wide", with `detector`, "sc" (Schmidl-Cox)
+    /// or "mf" (matched filter); building it takes a while.
     #[wasm_bindgen(constructor)]
-    pub fn new(mode: &str) -> Result<JsProbe, JsError> {
-        let probe = Probe::new(mode).map_err(|e| JsError::new(&e.to_string()))?;
-        Ok(JsProbe { probe, run: None, knee: None })
+    pub fn new(mode: &str, detector: &str) -> Result<JsProbe, JsError> {
+        probe(mode, detector).map_err(|e| JsError::new(&e))
     }
 
     /// Starts a run of trials at `level` (0 to 6) through the channel at `cnr_db`, replacing
@@ -1034,7 +1041,7 @@ mod tests {
 
     #[test]
     fn a_probe_steps_its_run_in_order_and_reports_the_tally() {
-        let mut probe = JsProbe::new("narrow").unwrap();
+        let mut probe = JsProbe::new("narrow", "sc").unwrap();
         assert!(probe.next().unwrap_err().contains("no run"));
         probe.begin(0.0, 30.0, 1.0).unwrap();
         for i in 1..=3 {
@@ -1050,7 +1057,7 @@ mod tests {
 
     #[test]
     fn a_trial_s_outcome_and_a_verdict_reach_the_page_as_their_names() {
-        let run = Probe::new("narrow").unwrap().start(0, 10.0, 1).unwrap();
+        let run = Probe::new("narrow", Detector::SchmidlCox).unwrap().start(0, 10.0, 1).unwrap();
         let missed = Trial { outcome: Outcome::Missed, snr_db: None };
         let step = serde_json::to_value(JsStep::new(missed, &run)).unwrap();
         assert_eq!(step["trial"], serde_json::json!({ "outcome": "missed", "failed": 0, "snrDb": null }));
@@ -1066,7 +1073,7 @@ mod tests {
 
     #[test]
     fn a_clean_run_ends_below_the_target_at_its_second_look_and_refuses_more() {
-        let mut probe = JsProbe::new("narrow").unwrap();
+        let mut probe = JsProbe::new("narrow", "sc").unwrap();
         probe.begin(0.0, 30.0, 1.0).unwrap();
         let steps: Vec<Value> = (0..100).map(|_| serde_json::from_str(&probe.next().unwrap()).unwrap()).collect();
         // 0 of 50 leaves the upper bound at 0.111, above the target; 0 of 100 clears it.
@@ -1078,7 +1085,7 @@ mod tests {
 
     #[test]
     fn a_bad_run_is_refused_with_a_message_and_leaves_the_run_before() {
-        let mut probe = JsProbe::new("wide").unwrap();
+        let mut probe = JsProbe::new("wide", "sc").unwrap();
         probe.begin(1.0, 20.0, 1.0).unwrap();
         for x in NOT_U32.into_iter().chain([256.0]) {
             let e = probe.begin(x, 10.0, 1.0).unwrap_err();
@@ -1098,7 +1105,7 @@ mod tests {
 
     #[test]
     fn a_knee_search_steps_with_the_cnr_of_each_trial_s_run_and_refuses_bad_arguments() {
-        let mut probe = JsProbe::new("narrow").unwrap();
+        let mut probe = JsProbe::new("narrow", "sc").unwrap();
         assert!(probe.next_knee().unwrap_err().contains("no knee search"));
         probe.begin_knee(0.0, 30.0, 1.0).unwrap();
         let step: Value = serde_json::from_str(&probe.next_knee().unwrap()).unwrap();
@@ -1112,6 +1119,14 @@ mod tests {
         assert!(probe.begin_knee(0.0, f64::NAN, 1.0).unwrap_err().starts_with("around_db must be a finite"));
         assert!(probe.begin_knee(7.0, 10.0, 1.0).unwrap_err().contains("no level 7"));
         assert_eq!(probe.knee.as_ref().map(|k| k.run().tally().trials), Some(1));
+    }
+
+    #[test]
+    fn a_probe_is_built_with_either_detector_and_refuses_another() {
+        assert!(probe("narrow", "sc").is_ok());
+        assert!(probe("wide", "mf").is_ok());
+        assert!(probe("narrow", "xx").is_err());
+        assert!(probe("bogus", "sc").err().unwrap().contains("unknown mode"));
     }
 
     #[test]

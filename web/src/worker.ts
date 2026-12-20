@@ -9,6 +9,7 @@ import {
   type BurstData,
   type BurstMeta,
   type BurstRequest,
+  type Detector,
   type FromWorker,
   type JsEvent,
   type KneeRequest,
@@ -214,7 +215,8 @@ const open = async (id: number, config: SessionConfig) => {
   tick();
 };
 
-/// The modems of the probe runs, one per mode, built on first use and kept for the life of the worker.
+/// The modems of the probe runs, one per mode and detector, built on first use and kept for the
+/// life of the worker.
 const probes = new Map<string, Probe>();
 /// The id of the probe run or knee search that steps; undefined when none does.
 let probing: number | undefined;
@@ -224,11 +226,12 @@ let newestProbe = 0;
 /// The highest probe or knee id the page has stopped, as `closedUpTo` for sessions.
 let stoppedUpTo = 0;
 
-const probeFor = (mode: string) => {
-  let p = probes.get(mode);
+const probeFor = (mode: string, detector: Detector) => {
+  const key = `${mode} ${detector}`;
+  let p = probes.get(key);
   if (!p) {
-    p = new Probe(mode);
-    probes.set(mode, p);
+    p = new Probe(mode, detector);
+    probes.set(key, p);
   }
   return p;
 };
@@ -265,7 +268,7 @@ const probe = async (id: number, r: ProbeRequest) => {
   if (!starts(id)) return;
   // The run before stops here even if this one is refused below: the page has replaced it.
   probing = undefined;
-  const p = probeFor(r.mode);
+  const p = probeFor(r.mode, r.detector);
   p.start(r.level, r.cnrDb, r.seed);
   slices(id, () => {
     const step = JSON.parse(p.step()) as ProbeStep;
@@ -279,7 +282,7 @@ const knee = async (id: number, r: KneeRequest) => {
   await load();
   if (!starts(id)) return;
   probing = undefined;
-  const p = probeFor(r.mode);
+  const p = probeFor(r.mode, r.detector);
   p.start_knee(r.level, r.aroundDb, r.seed);
   slices(id, () => {
     const step = JSON.parse(p.step_knee()) as KneeStep;
