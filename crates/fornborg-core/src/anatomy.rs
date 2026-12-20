@@ -84,6 +84,7 @@ impl Layout {
         self.leader + 2
     }
 
+    /// The first payload symbol, right after the header.
     pub fn payload_start(&self) -> usize {
         self.header_start() + self.header
     }
@@ -452,8 +453,8 @@ mod tests {
                 assert_eq!(at(leader, k), want, "{mode} carrier {k}");
                 assert_eq!(at(leader + 1, k), Role::PreambleB, "{mode} carrier {k}");
             }
-            for s in layout.header_start()..layout.symbols() {
-                let data = if s < layout.payload_start() { Role::Header } else { Role::Payload };
+            for s in leader + 2..layout.symbols() {
+                let data = if s < leader + 2 + header { Role::Header } else { Role::Payload };
                 for k in 0..nc {
                     assert_eq!(at(s, k), if pilots.contains(&k) { Role::Pilot } else { data }, "{mode} {s} {k}");
                 }

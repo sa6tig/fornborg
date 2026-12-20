@@ -179,9 +179,9 @@ fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
     }
 }
 
-/// The lowest CNR at which the digipeater scenario got through on every seed in [`SEEDS`], found as
-/// the marginal scenario's was. Its default channel loses nothing, so the routed session's retries
-/// and resends through D are tested here.
+/// The lowest CNR at which the digipeater scenario got through on every seed in [`SEEDS`],
+/// found as the marginal scenario's was. Its default channel loses nothing, so the routed
+/// session's retries and resends through D are tested here.
 const ROUTED_CNR_DB: f32 = 5.5;
 
 /// The digipeater scenario at `ROUTED_CNR_DB` with `seed`.

@@ -797,7 +797,7 @@ mod tests {
             let session = build("wide", 7.0, 3.0, None, "mf", Some(name)).unwrap();
             assert_eq!(s["stations"], json(session.topology()), "{name}");
         }
-        let chain = json(&Topology::chain(fornborg_core::Variant::DIGI_CALL));
+        let chain = json(&fornborg_core::Variant::digipeater().defaults().topology);
         let on_chain: Vec<&Value> = list.iter().filter(|s| s["stations"] == chain).map(|s| &s["name"]).collect();
         assert_eq!(on_chain, ["digipeater"]);
     }

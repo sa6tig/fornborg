@@ -27,11 +27,14 @@ fn kept_and_folded(cfg: &PairConfig, until_s: f64) -> [(f64, f64); CHANNELS] {
     }
     let hann: Vec<f64> = (0..N).map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / N as f64).cos()).collect();
     let fft = FftPlanner::new().plan_fft_forward(N);
+    let mut bins = vec![Complex::new(0.0, 0.0); N];
     let mut out = [(0.0, 0.0); CHANNELS];
     for (ch, (kept, folded)) in out.iter_mut().enumerate() {
         let x: Vec<f64> = audio.iter().skip(ch).step_by(CHANNELS).map(|&s| f64::from(s)).collect();
         for w in x.as_chunks::<N>().0.iter().filter(|w| w.iter().any(|&s| s != 0.0)) {
-            let mut bins: Vec<Complex<f64>> = w.iter().zip(&hann).map(|(s, h)| Complex::new(s * h, 0.0)).collect();
+            for ((bin, s), h) in bins.iter_mut().zip(w).zip(&hann) {
+                *bin = Complex::new(s * h, 0.0);
+            }
             fft.process(&mut bins);
             for (k, bin) in bins.iter().enumerate().take(N / 2).skip(1) {
                 let f = k as f64 * FS / N as f64;

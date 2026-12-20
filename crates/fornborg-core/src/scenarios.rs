@@ -14,10 +14,19 @@ pub struct Variant {
     clean: Clean,
 }
 
-// The CNR and seeds of the marginal and fading scenarios come from runs over seeds
-// 1 to 40: the lowest CNR at which none of them failed. That close to the failing
-// CNR only some seeds lose bursts, so the marginal default seed is one that does.
 impl Variant {
+    /// 2.6 bursts at the top level in the narrow mode (16 codewords of 242 bytes),
+    /// 1.8 at the top level in the wide mode, and 36 at level 0 in the narrow mode.
+    const BULK_BYTES: usize = 10 * 1024;
+    /// Narrow at 4 dB, all at level 0, took 474 s with seed 1.
+    const BULK_CAP_S: f64 = 1200.0;
+    /// D's call sign in [`Variant::digipeater`], which A names after `VIA`.
+    const DIGI_CALL: &str = "LA3DDD";
+
+    // The CNR and seeds of the marginal and fading scenarios come from runs over seeds
+    // 1 to 40: the lowest CNR at which none of them failed. That close to the failing
+    // CNR only some seeds lose bursts, so the marginal default seed is one that does.
+
     /// The clean call near the noise floor.
     pub fn marginal() -> Self {
         Self {
@@ -76,12 +85,6 @@ arrives weaker than the mean CNR suggests and some get lost.",
         )
     }
 
-    /// 2.6 bursts at the top level in the narrow mode (16 codewords of 242 bytes),
-    /// 1.8 at the top level in the wide mode, and 36 at level 0 in the narrow mode.
-    const BULK_BYTES: usize = 10 * 1024;
-    /// Narrow at 4 dB, all at level 0, took 474 s with seed 1.
-    const BULK_CAP_S: f64 = 1200.0;
-
     /// The clean call with 10 KiB of text instead of a short one.
     pub fn bulk() -> Self {
         Self {
@@ -118,9 +121,6 @@ gives up, and the run ends failed.",
             clean: Clean::b_not_listening(),
         }
     }
-
-    /// D's call sign in [`Variant::digipeater`], which A names after `VIA`.
-    pub const DIGI_CALL: &str = "LA3DDD";
 
     /// The clean call through a digipeater D, in a chain A - D - B where A and B do not
     /// hear each other.
