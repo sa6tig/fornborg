@@ -567,15 +567,13 @@ impl Pair {
     fn start_tx(&mut self, i: usize, tx: TxStart) {
         let base = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
         let hearers = (0..self.stations.len()).filter(|&j| self.topology.hears[j][i]);
-        let mut monitor = None;
         for (k, j) in (0u64..).zip(hearers) {
             let channel = FmChannelConfig { seed: base.wrapping_add(k << 32), ..self.channel.clone() };
             let heard: Arc<[f32]> = transmit(&channel, &tx.audio).into();
-            self.incoming[j].push((self.t, heard.clone()));
-            monitor.get_or_insert(heard);
-        }
-        if let Some(heard) = monitor {
-            self.on_air.push((self.t, i, heard));
+            if k == 0 {
+                self.on_air.push((self.t, i, heard.clone()));
+            }
+            self.incoming[j].push((self.t, heard));
         }
         self.tx_count += 1;
         self.tx_end[i] = Some(self.t + tx.audio.len() as u64);
@@ -773,7 +771,7 @@ mod tests {
     }
 
     #[test]
-    fn each_station_that_hears_a_burst_gets_its_own_noise_and_the_monitor_the_first_s() {
+    fn each_hearer_gets_its_own_noise_and_the_monitor_plays_the_first() {
         let mut pair = chain_pair();
         pair.set_audio(true);
         pair.host_line(D, "CONNECT LA3DDD LA2BBB");
