@@ -1,4 +1,11 @@
-import type { BurstData, BurstRequest, FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
+import type {
+  BurstData,
+  BurstRequest,
+  FromWorker,
+  ScenarioInfo,
+  SessionConfig,
+  ToWorker,
+} from "./messages";
 
 type Handler = (m: FromWorker) => void;
 
@@ -7,7 +14,12 @@ let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
 /// The scenario list, asked for once and kept; forgotten if the asking fails.
 let list:
-  | { id: number; promise: Promise<ScenarioInfo[]>; resolve: (s: ScenarioInfo[]) => void; reject: (err: Error) => void }
+  | {
+      id: number;
+      promise: Promise<ScenarioInfo[]>;
+      resolve: (s: ScenarioInfo[]) => void;
+      reject: (err: Error) => void;
+    }
   | undefined;
 
 /// Burst requests waiting for their reply, by id.

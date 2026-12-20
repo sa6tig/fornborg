@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BurstData, BurstRequest, FromWorker, ScenarioInfo, SessionConfig, ToWorker } from "./messages";
+import type {
+  BurstData,
+  BurstRequest,
+  FromWorker,
+  ScenarioInfo,
+  SessionConfig,
+  ToWorker,
+} from "./messages";
 
 /// Stands in for the Web Worker: records what the page sends, and lets a test reply.
 class FakeWorker {
@@ -36,7 +43,11 @@ const config: SessionConfig = {
 };
 
 const list: ScenarioInfo[] = [
-  { name: "clean", description: "Calls.", defaults: { mode: "narrow", seed: 1, cnrDb: 20, fading: null, detector: "sc" } },
+  {
+    name: "clean",
+    description: "Calls.",
+    defaults: { mode: "narrow", seed: 1, cnrDb: 20, fading: null, detector: "sc" },
+  },
 ];
 
 beforeEach(async () => {
@@ -167,18 +178,23 @@ describe("engine", () => {
     expect(seen).toEqual([]);
   });
 
-  it.each<FromWorker["kind"]>(["end", "error"])("drops messages and sends no close after a session's %s", (kind) => {
-    const seen: FromWorker[] = [];
-    const id = engine.open(config, (m) => seen.push(m));
-    const last: FromWorker =
-      kind === "end" ? { id, kind, state: "done", simS: 1, ms: 1 } : { id, kind: "error", message: "failed" };
-    workers[0].reply(last);
-    workers[0].reply({ id, kind: "events", events: [], now: 2 });
-    engine.close(id);
+  it.each<FromWorker["kind"]>(["end", "error"])(
+    "drops messages and sends no close after a session's %s",
+    (kind) => {
+      const seen: FromWorker[] = [];
+      const id = engine.open(config, (m) => seen.push(m));
+      const last: FromWorker =
+        kind === "end"
+          ? { id, kind, state: "done", simS: 1, ms: 1 }
+          : { id, kind: "error", message: "failed" };
+      workers[0].reply(last);
+      workers[0].reply({ id, kind: "events", events: [], now: 2 });
+      engine.close(id);
 
-    expect(seen).toEqual([last]);
-    expect(workers[0].sent.map((m) => m.kind)).toEqual(["open"]);
-  });
+      expect(seen).toEqual([last]);
+      expect(workers[0].sent.map((m) => m.kind)).toEqual(["open"]);
+    },
+  );
 
   it("sends no close or speed for a session that is no longer open", () => {
     const a = engine.open(config, () => {});
@@ -216,7 +232,9 @@ describe("engine", () => {
     const id = engine.open(config, (m) => seen.push(m));
     workers[0].onerror?.({ message: "" });
 
-    expect(seen).toEqual([{ id, kind: "error", message: "the worker failed to load; has npm run wasm been run?" }]);
+    expect(seen).toEqual([
+      { id, kind: "error", message: "the worker failed to load; has npm run wasm been run?" },
+    ]);
     expect(workers[0].terminated).toBe(true);
 
     engine.open(config, () => {});

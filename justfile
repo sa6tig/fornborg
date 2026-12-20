@@ -18,8 +18,8 @@ ci: ci-rust ci-web zizmor
 # Rust half of the CI
 ci-rust: fmt-check clippy test-rs
 
-# Web half of the CI: clean install, wasm build, type check and bundle, worker protocol tests
-ci-web: npm-ci wasm build-web test-web
+# Web half of the CI: clean install, Prettier, wasm build, type check and bundle, web tests
+ci-web: npm-ci fmt-check-web wasm build-web test-web
 
 fmt-check:
     cargo fmt --all --check
@@ -40,6 +40,20 @@ zizmor:
 [working-directory: 'web']
 npm-ci:
     {{npm}} ci
+
+# Format everything: Rust with rustfmt; the web code and the Markdown with Prettier
+fmt: fmt-rs fmt-web
+
+fmt-rs:
+    cargo fmt --all
+
+[working-directory: 'web']
+fmt-web:
+    {{npm}} run fmt
+
+[working-directory: 'web']
+fmt-check-web:
+    {{npm}} run fmt-check
 
 # Build the wasm package into web/pkg
 [working-directory: 'web']

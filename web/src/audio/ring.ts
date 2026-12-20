@@ -40,9 +40,12 @@ export class Ring {
     readonly channels = 1,
   ) {
     if (!Number.isInteger(capacity) || !Number.isInteger(lead) || lead <= 0 || lead > capacity) {
-      throw new Error(`ring of ${capacity} frames with a lead of ${lead}: need 0 < lead <= capacity`);
+      throw new Error(
+        `ring of ${capacity} frames with a lead of ${lead}: need 0 < lead <= capacity`,
+      );
     }
-    if (!Number.isInteger(channels) || channels < 1) throw new Error(`ring of ${channels} channels`);
+    if (!Number.isInteger(channels) || channels < 1)
+      throw new Error(`ring of ${channels} channels`);
     this.buf = new Float32Array(capacity * channels);
   }
 
@@ -54,7 +57,9 @@ export class Ring {
 
   set rate(rate: number) {
     if (!Number.isInteger(rate) || rate < 1 || this.lead * rate > this.capacity) {
-      throw new Error(`read rate ${rate}: need a whole number from 1 with a lead that fits the ring`);
+      throw new Error(
+        `read rate ${rate}: need a whole number from 1 with a lead that fits the ring`,
+      );
     }
     if (rate === this.perFrame) return;
     this.perFrame = rate;
@@ -67,7 +72,8 @@ export class Ring {
   push(at: number, samples: Float32Array) {
     if (!Number.isSafeInteger(at)) throw new Error(`audio position ${at}: must be a whole number`);
     const ch = this.channels;
-    if (samples.length % ch !== 0) throw new Error(`${samples.length} samples are not whole frames of ${ch}`);
+    if (samples.length % ch !== 0)
+      throw new Error(`${samples.length} samples are not whole frames of ${ch}`);
     const cap = this.capacity;
     const frames = samples.length / ch;
     let from = 0;
@@ -98,7 +104,8 @@ export class Ring {
   /// waiting for the lead. Throws unless given `channels` outputs. An array
   /// rather than rest parameters, so the worklet passes its outputs without a copy.
   pull(outs: readonly Float32Array[]) {
-    if (outs.length !== this.channels) throw new Error(`${outs.length} outputs for ${this.channels} channels`);
+    if (outs.length !== this.channels)
+      throw new Error(`${outs.length} outputs for ${this.channels} channels`);
     for (const out of outs) out.fill(0);
     if (this.read === undefined) return;
     const need = this.lead * this.perFrame;

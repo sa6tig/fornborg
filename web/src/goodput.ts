@@ -17,14 +17,17 @@ export function goodput(events: JsEvent[], runS: number): Goodput[] {
     const data = events.filter((e): e is Data => e.kind === "data" && e.station === station);
     if (data.length === 0) continue;
     const bytes = data.reduce((sum, e) => sum + e.bytes, 0);
-    const first = events.find((e) => e.kind === "tx" && e.station !== station && e.burst === "Data" && e.ncw > 0);
+    const first = events.find(
+      (e) => e.kind === "tx" && e.station !== station && e.burst === "Data" && e.ncw > 0,
+    );
     const dataS = data[data.length - 1].t - (first?.t ?? 0);
     out.push({ station, bytes, dataS, runS });
   }
   return out;
 }
 
-const rate = (bytes: number, s: number) => (s > 0 ? `${((8 * bytes) / s).toFixed(0)} bit/s` : "no rate");
+const rate = (bytes: number, s: number) =>
+  s > 0 ? `${((8 * bytes) / s).toFixed(0)} bit/s` : "no rate";
 
 /// The log lines that sum up a run's goodput.
 export function goodputLines(events: JsEvent[], runS: number): string[] {

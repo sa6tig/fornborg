@@ -3,7 +3,12 @@ import type { Palette } from "./burst-draw";
 
 /// The distinct values of axis `axis` (0 for I, 1 for Q) among `points`, two values per
 /// cell, at `cells`, ascending. Values within `tol` of each other count as one.
-export function axisValues(points: Float32Array, cells: number[], axis: 0 | 1, tol = 1e-4): number[] {
+export function axisValues(
+  points: Float32Array,
+  cells: number[],
+  axis: 0 | 1,
+  tol = 1e-4,
+): number[] {
   const out: number[] = [];
   for (const v of cells.map((c) => points[2 * c + axis]).sort((a, b) => a - b)) {
     if (Number.isNaN(v)) continue;
@@ -16,11 +21,12 @@ export function axisValues(points: Float32Array, cells: number[], axis: 0 | 1, t
 /// of `points` at `cells`, never below 1.
 export function extent(points: Float32Array[], cells: number[]): number {
   let e = 1;
-  for (const p of points) for (const c of cells) {
-    const [i, q] = [Math.abs(p[2 * c]), Math.abs(p[2 * c + 1])];
-    if (i > e) e = i;
-    if (q > e) e = q;
-  }
+  for (const p of points)
+    for (const c of cells) {
+      const [i, q] = [Math.abs(p[2 * c]), Math.abs(p[2 * c + 1])];
+      if (i > e) e = i;
+      if (q > e) e = q;
+    }
   return e * 1.1;
 }
 
@@ -48,7 +54,14 @@ function sized(canvas: HTMLCanvasElement, e: number) {
 /// Draws the equalised points of `cells` over the grid of the points they send, as
 /// a square scatter in `canvas` of half-width `e`, I across and Q up. `marked` cells
 /// are drawn larger in the trace colour, outlined, and last. Draws nothing without a palette.
-export function drawConstellation(canvas: HTMLCanvasElement, data: BurstData, cells: number[], marked: number[], e: number, pal: Palette | undefined) {
+export function drawConstellation(
+  canvas: HTMLCanvasElement,
+  data: BurstData,
+  cells: number[],
+  marked: number[],
+  e: number,
+  pal: Palette | undefined,
+) {
   const c = sized(canvas, e);
   if (!c || !pal) return;
   const { ctx, size, xy } = c;
@@ -66,15 +79,16 @@ export function drawConstellation(canvas: HTMLCanvasElement, data: BurstData, ce
   // The ideal grid, as crosses: every I value sent with every Q value sent.
   ctx.strokeStyle = pal.text;
   const qs = axisValues(data.ideal, cells, 1);
-  for (const i of axisValues(data.ideal, cells, 0)) for (const q of qs) {
-    const [x, y] = xy(i, q);
-    ctx.beginPath();
-    ctx.moveTo(x - 4, y);
-    ctx.lineTo(x + 4, y);
-    ctx.moveTo(x, y - 4);
-    ctx.lineTo(x, y + 4);
-    ctx.stroke();
-  }
+  for (const i of axisValues(data.ideal, cells, 0))
+    for (const q of qs) {
+      const [x, y] = xy(i, q);
+      ctx.beginPath();
+      ctx.moveTo(x - 4, y);
+      ctx.lineTo(x + 4, y);
+      ctx.moveTo(x, y - 4);
+      ctx.lineTo(x, y + 4);
+      ctx.stroke();
+    }
 
   /// The square of side `s` at cell `c`'s point, left and top first.
   const square = (c: number, s: number): [number, number, number, number] => {
@@ -93,7 +107,13 @@ export function drawConstellation(canvas: HTMLCanvasElement, data: BurstData, ce
 
 /// Rings cell `hover`'s equalised point on the overlay `canvas`, laid out as
 /// [`drawConstellation`] lays out a scatter of half-width `e`, clearing what was there.
-export function drawConstellationHover(canvas: HTMLCanvasElement, data: BurstData, hover: number | undefined, e: number, pal: Palette | undefined) {
+export function drawConstellationHover(
+  canvas: HTMLCanvasElement,
+  data: BurstData,
+  hover: number | undefined,
+  e: number,
+  pal: Palette | undefined,
+) {
   const c = sized(canvas, e);
   if (!c || !pal || hover === undefined || Number.isNaN(data.equalised[2 * hover])) return;
   const { ctx, xy } = c;

@@ -2,7 +2,10 @@ import type { BurstData, BurstMeta, CodingInfo } from "../messages";
 
 /// What the page traces to its cells: the header's codeword, one payload codeword, or
 /// one byte of a payload codeword (its CRC bytes included).
-export type Trace = { kind: "header" } | { kind: "codeword"; codeword: number } | { kind: "byte"; codeword: number; byte: number };
+export type Trace =
+  | { kind: "header" }
+  | { kind: "codeword"; codeword: number }
+  | { kind: "byte"; codeword: number; byte: number };
 
 /// One coded bit of a burst. `index` counts from the start of its codeword; an
 /// information bit (`index < infoBits`) also has the bit before scrambling, `data`,
@@ -23,7 +26,8 @@ export type CodedBit = {
 const headerBits = (m: BurstMeta) => m.header.codewords * m.header.codeBits;
 
 /// The bit at `place` of `bits`, a point of `bps` bits, its first bit highest.
-export const pointBit = (bits: number, bps: number, place: number) => (bits >> (bps - 1 - place)) & 1;
+export const pointBit = (bits: number, bps: number, place: number) =>
+  (bits >> (bps - 1 - place)) & 1;
 
 /// Coded bit `g` of `data`, numbered as `BurstData.bitCells` lists them.
 export function codedBit(data: BurstData, g: number): CodedBit {
@@ -36,7 +40,14 @@ export function codedBit(data: BurstData, g: number): CodedBit {
   const at = data.bitCells[g];
   const cell = Math.floor(at / 8);
   const bit = at % 8;
-  const out: CodedBit = { part: header ? "header" : "payload", codeword, index, cell, bit, sent: pointBit(data.cellBits[cell], c.bitsPerPoint, bit) };
+  const out: CodedBit = {
+    part: header ? "header" : "payload",
+    codeword,
+    index,
+    cell,
+    bit,
+    sent: pointBit(data.cellBits[cell], c.bitsPerPoint, bit),
+  };
   if (index < c.infoBits) {
     const i = (header ? 0 : m.header.codewords * m.header.infoBits) + codeword * c.infoBits + index;
     out.data = data.dataBits[i];

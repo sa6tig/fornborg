@@ -8,7 +8,8 @@ export const CROSSFEED = 0.2;
 /// are of one length.
 export function crossfeed(left: Float32Array, right: Float32Array, share: number) {
   if (!(share >= 0 && share <= 1)) throw new Error(`crossfeed of ${share}: need 0 to 1`);
-  if (left.length !== right.length) throw new Error(`channels of ${left.length} and ${right.length} samples`);
+  if (left.length !== right.length)
+    throw new Error(`channels of ${left.length} and ${right.length} samples`);
   for (let i = 0; i < left.length; i++) {
     const l = left[i];
     const r = right[i];

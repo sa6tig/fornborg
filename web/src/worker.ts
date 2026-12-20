@@ -89,8 +89,21 @@ const burst = (id: number, r: BurstRequest) => {
       buildMs: built ? t1 - t0 : 0,
       ms: performance.now() - t1,
     };
-    const arrays = [data.roles, data.magnitudeDb, data.stftDb, data.cellBits, data.ideal, data.equalised, data.dataBits, data.scrambleBits, data.bitCells];
-    post({ id, kind: "burst", burst: data }, arrays.map((a) => a.buffer));
+    const arrays = [
+      data.roles,
+      data.magnitudeDb,
+      data.stftDb,
+      data.cellBits,
+      data.ideal,
+      data.equalised,
+      data.dataBits,
+      data.scrambleBits,
+      data.bitCells,
+    ];
+    post(
+      { id, kind: "burst", burst: data },
+      arrays.map((a) => a.buffer),
+    );
   } finally {
     b.free();
   }
@@ -114,7 +127,12 @@ const applyAudio = (s: Session) => {
 /// then their audio if the simulation makes any.
 const run = (s: Session, steps: number) => {
   const t = s.sim.now();
-  post({ id: s.id, kind: "events", events: JSON.parse(s.sim.step(steps)) as JsEvent[], now: s.sim.now() });
+  post({
+    id: s.id,
+    kind: "events",
+    events: JSON.parse(s.sim.step(steps)) as JsEvent[],
+    now: s.sim.now(),
+  });
   if (!s.audio) return;
   const samples = s.sim.take_audio();
   const channels = s.sim.audio_channels();
@@ -127,7 +145,14 @@ const open = async (id: number, config: SessionConfig) => {
   // After the await: two opens can wait on the load together, and the later must close the earlier.
   close();
   const t0 = performance.now();
-  const sim = new WasmSession(config.mode, config.seed, config.cnrDb, config.fading, config.detector, config.scenario);
+  const sim = new WasmSession(
+    config.mode,
+    config.seed,
+    config.cnrDb,
+    config.fading,
+    config.detector,
+    config.scenario,
+  );
   const t1 = performance.now();
   const early = pending?.id === id ? pending : undefined;
   pending = undefined;

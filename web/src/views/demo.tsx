@@ -267,8 +267,9 @@ export function Demo() {
   return (
     <>
       <p class="intro">
-        Two vardeFM stations play a scenario over a simulated FM channel. Picking a scenario loads its
-        defaults. The sound is what a receiver on the channel hears; in stereo, A is left and B is right.
+        Two vardeFM stations play a scenario over a simulated FM channel. Picking a scenario loads
+        its defaults. The sound is what a receiver on the channel hears; in stereo, A is left and B
+        is right.
       </p>
       <div class="controls">
         <div class="scenario">
@@ -300,7 +301,11 @@ export function Demo() {
         </div>
         <label>
           Mode
-          <select value={mode} disabled={running} onChange={(e) => (mode.value = e.currentTarget.value)}>
+          <select
+            value={mode}
+            disabled={running}
+            onChange={(e) => (mode.value = e.currentTarget.value)}
+          >
             <option value="narrow">narrow</option>
             <option value="wide">wide</option>
           </select>
