@@ -1,7 +1,7 @@
 import data from "./baseline.json";
 
 /// One recorded curve of vardeFM's `crates/vardefm-modem/perf/levels.toml`: the error rate
-/// `rate[i]` at CNR `grid_db[i]`, dB, and `cnr_db`, the CNR where the rate crosses 10 %. A
+/// `rate[i]` at CNR `grid_db[i]`, dB, and `cnr_db`, the CNR where the rate crosses `target_rate`. A
 /// level's rate counts codewords, a header curve's counts headers. `drive`: the transmit
 /// level the curve was measured at; the header curve of a drive serves every level sent at it.
 export type Curve = {
@@ -16,11 +16,13 @@ export type Curve = {
 
 /// `web/src/baseline.json`, written by `tools/baseline.py` (`just baseline`) from the
 /// vardeFM rev in `Cargo.toml`. `source` is the toml's own header; `commit` there is the
-/// vardeFM commit that recorded the curves. The margins are `GATE_MARGIN_DB` and
-/// `HEADER_MARGIN_DB` in vardeFM's `level_eval.rs`: how far, in dB, a re-recorded point may
-/// move before vardeFM's own check fails.
+/// vardeFM commit that recorded the curves. From vardeFM's `level_eval.rs`: `target_rate` is
+/// `TARGET_RATE`, the rate whose crossing each curve's `cnr_db` records; the margins are
+/// `GATE_MARGIN_DB` and `HEADER_MARGIN_DB`, how far, in dB, a re-recorded point may move
+/// before vardeFM's own check fails.
 export type Baseline = {
   vardefm_rev: string;
+  target_rate: number;
   gate_margin_db: number;
   header_margin_db: number;
   source: { commit: string; bursts: number; codewords: number; headers_per_burst: number };

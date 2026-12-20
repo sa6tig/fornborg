@@ -77,6 +77,8 @@ export type Chart = {
   levels: Curve[];
   /// The level the picker names; its curve stands out.
   level: number;
+  /// The rate whose crossing each curve's `cnr_db` records; its band sits on this rate.
+  recordedRate: number;
   gateMarginDb: number;
   live?: Live;
 };
@@ -94,8 +96,13 @@ function polyline(cls: string, d: [number, number], c: Curve, title: string): st
   return `<polyline class="${cls}" points="${pts}"><title>${title}</title></polyline>`;
 }
 
-function band(cls: string, d: [number, number], cnrDb: number, marginDb: number): string {
-  const y = yOf(TARGET_FER);
+function band(
+  cls: string,
+  d: [number, number],
+  y: number,
+  cnrDb: number,
+  marginDb: number,
+): string {
   const x0 = xOf(d, cnrDb - marginDb);
   const x1 = xOf(d, cnrDb + marginDb);
   const x = xOf(d, cnrDb);
@@ -143,9 +150,9 @@ export function draw(svg: SVGSVGElement, chart: Chart) {
 
   for (const c of levels) {
     const sel = c.level === level ? " selected" : "";
-    const title = `level ${c.level}, ${c.name}: codewords, 10 % at ${c.cnr_db} dB`;
+    const title = `level ${c.level}, ${c.name}: codewords, ${rateText(chart.recordedRate)} at ${c.cnr_db} dB`;
     parts.push(polyline(`curve${sel}`, d, c, title));
-    parts.push(band(sel, d, c.cnr_db, chart.gateMarginDb));
+    parts.push(band(sel, d, yOf(chart.recordedRate), c.cnr_db, chart.gateMarginDb));
     parts.push(
       `<text class="curve-label${sel}" x="${f(xOf(d, c.cnr_db))}" y="${top - 6}" text-anchor="middle">${c.level}</text>`,
     );

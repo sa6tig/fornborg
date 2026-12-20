@@ -1,6 +1,6 @@
 """Converts vardeFM's recorded level points to web/src/baseline.json.
 
-Reads `crates/vardefm-modem/perf/levels.toml` and the gate margins in
+Reads `crates/vardefm-modem/perf/levels.toml` and the target rate and gate margins in
 `crates/vardefm-modem/src/level_eval.rs` from cargo's checkout of the vardeFM rev that
 Cargo.lock pins, so the JSON always describes the pinned rev. Run `just baseline` after each
 repin; `just baseline-check` (and CI) fails when the committed file differs from a fresh
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web" / "src" / "baseline.json"
-MARGINS = ("GATE_MARGIN_DB", "HEADER_MARGIN_DB")
+CONSTANTS = ("TARGET_RATE", "GATE_MARGIN_DB", "HEADER_MARGIN_DB")
 
 
 def modem_package() -> dict:
@@ -34,7 +34,7 @@ def modem_package() -> dict:
     return found[0]
 
 
-def margin(source: str, name: str) -> float:
+def constant(source: str, name: str) -> float:
     m = re.search(rf"^const {name}: f32 = ([0-9.]+);$", source, re.MULTILINE)
     if not m:
         sys.exit(f"no `const {name}: f32` in level_eval.rs")
@@ -43,19 +43,25 @@ def margin(source: str, name: str) -> float:
 
 def convert() -> dict:
     package = modem_package()
-    # The source is "git+https://github.com/notepid/vardeFM?rev=<rev>#<full commit>".
+    # The source is "git+https://github.com/notepid/vardeFM?rev=<rev>#<full commit>"; a local
+    # path patch has none, and no rev to record.
+    if not package["source"]:
+        sys.exit("baseline needs the pinned git rev of vardeFM, not a path patch")
     rev = package["source"].rsplit("#", 1)[-1]
     crate = Path(package["manifest_path"]).parent
     with open(crate / "perf" / "levels.toml", "rb") as f:
         levels = tomllib.load(f)
     eval_rs = (crate / "src" / "level_eval.rs").read_text(encoding="utf-8")
-    gate, header = (margin(eval_rs, name) for name in MARGINS)
-    return {
+    target, gate, header = (constant(eval_rs, name) for name in CONSTANTS)
+    ours = {
         "vardefm_rev": rev,
+        "target_rate": target,
         "gate_margin_db": gate,
         "header_margin_db": header,
-        **levels,
     }
+    if clash := ours.keys() & levels.keys():
+        sys.exit(f"levels.toml has top-level keys the conversion adds: {sorted(clash)}")
+    return {**ours, **levels}
 
 
 def main() -> None:

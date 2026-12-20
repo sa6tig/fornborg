@@ -75,6 +75,7 @@ export function Sensitivity() {
     waterfall.draw(chart.current, {
       levels: levelCurves(mode.value),
       level: level.value,
+      recordedRate: baseline.target_rate,
       gateMarginDb: baseline.gate_margin_db,
       live: point,
     });
@@ -222,20 +223,19 @@ export function Sensitivity() {
               decoding pass), measured natively at vardeFM {baseline.source.commit}
             </span>
             <span class="gate">
-              recorded 10 % point, &plusmn; {baseline.gate_margin_db} dB, the margin vardeFM checks
-              it to
+              recorded {waterfall.rateText(baseline.target_rate)} point, &plusmn;{" "}
+              {baseline.gate_margin_db} dB, the margin vardeFM checks it to
             </span>
             <span class="live-point">
-              this run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hatched if above{" "}
-              {TARGET_TEXT}
+              this run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hollow until
+              decided, hatched if above {TARGET_TEXT}
             </span>
           </div>
           <p class="note">
             The live point and the curves measure different things, so the gap between them is not a
             regression: a burst is lost if the receiver misses it, gets its header wrong or loses
             any of its {CODEWORDS} codewords. Levels 0 and 1 sit farthest right of their recorded
-            point because finding the burst and decoding its header limit them, not the code: narrow
-            level 0 still loses about 45 % of bursts 1 dB above it.
+            point because finding the burst and decoding its header limit them, not the code.
           </p>
         </figcaption>
       </figure>

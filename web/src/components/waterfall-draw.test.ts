@@ -86,7 +86,7 @@ describe("recorded curves", () => {
 });
 
 describe("live point", () => {
-  it("is hatched above the target and hollow until decided", () => {
+  it("names the verdict as its class, running until decided", () => {
     expect(liveClass({ verdict: "above" })).toBe("live above");
     expect(liveClass({ verdict: "below" })).toBe("live below");
     expect(liveClass({ verdict: "undecided" })).toBe("live undecided");
@@ -96,7 +96,7 @@ describe("live point", () => {
 
 describe("draw", () => {
   const levels = [curve(0, 0.3, 3, [0.9, 0.1, 0]), curve(5, 0.25, 12.5, [0.9, 0.1, 0])];
-  const chart = { levels, gateMarginDb: 0.25 };
+  const chart = { levels, recordedRate: 0.1, gateMarginDb: 0.25 };
 
   it("draws every level's curve and marks the picked level", () => {
     const svg = { innerHTML: "" };

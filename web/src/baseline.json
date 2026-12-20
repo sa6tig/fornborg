@@ -1,5 +1,6 @@
 {
   "vardefm_rev": "8a35b766f92ae0a7ffe1b581e453ff3f8797e6fb",
+  "target_rate": 0.1,
   "gate_margin_db": 0.25,
   "header_margin_db": 0.35,
   "source": {
