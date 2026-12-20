@@ -754,9 +754,10 @@ mod tests {
 
     #[test]
     fn stations_reach_the_page_with_names_hears_and_order() {
+        // One way round, so a transposed `hears` would show: D hears A, B hears D, A hears B.
         let chain = Topology {
             names: vec!["A".into(), "B".into(), "D".into()],
-            hears: vec![vec![false, false, true], vec![false, false, true], vec![true, true, false]],
+            hears: vec![vec![false, true, false], vec![false, false, true], vec![true, false, false]],
             order: vec![0, 2, 1],
         };
         let json = serde_json::to_value(JsStations::from(&chain)).unwrap();
@@ -764,10 +765,21 @@ mod tests {
             json,
             serde_json::json!({
                 "names": ["A", "B", "D"],
-                "hears": [[false, false, true], [false, false, true], [true, true, false]],
+                "hears": [[false, true, false], [false, false, true], [true, false, false]],
                 "order": [0, 2, 1],
             })
         );
+    }
+
+    #[test]
+    fn a_repeat_reaches_the_page_as_one() {
+        let tx = |repeat| {
+            let header = vardefm_modem::Header::default();
+            let e = Event::Tx { t: 1.0, station: 2, name: "D".into(), header, seconds: 0.5, repeat };
+            serde_json::to_value(JsEvent::from(&e)).unwrap()
+        };
+        assert_eq!(tx(true)["repeat"], true);
+        assert_eq!(tx(false)["repeat"], false);
     }
 
     #[test]

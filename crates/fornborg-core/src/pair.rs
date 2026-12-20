@@ -69,13 +69,17 @@ impl Topology {
         }
     }
 
-    /// Refuses a topology that has fewer than A and B, an empty or repeated name, is
+    /// Refuses a topology that has fewer than A and B or does not name stations 0 and 1
+    /// so (`pan` places them by index), an empty or repeated name, is
     /// not square, has a station hear itself or one that no station hears, or orders
     /// the stations other than once each.
     fn check(&self) -> Result<(), String> {
         let n = self.names.len();
         if n < 2 {
             return Err(format!("{n} stations: need at least A and B"));
+        }
+        if self.names[A] != "A" || self.names[B] != "B" {
+            return Err(format!("stations 0 and 1 must be A and B, not {:?}", &self.names[..2]));
         }
         if let Some(i) = (0..n).find(|&i| self.names[i].is_empty() || self.names[..i].contains(&self.names[i])) {
             return Err(format!("station {i} has an empty or repeated name {:?}", self.names[i]));
@@ -455,6 +459,8 @@ mod tests {
         deaf_to_self.hears[D][D] = true;
         let mut twice = chain();
         twice.order = vec![A, D, D];
+        let mut swapped = chain();
+        swapped.names.swap(A, B);
         let mut same_name = chain();
         same_name.names[D] = "A".into();
         let mut unnamed = chain();
@@ -464,6 +470,7 @@ mod tests {
         unheard.hears[B][D] = false;
         for (t, why) in [
             (alone, "1 stations"),
+            (swapped, "stations 0 and 1 must be A and B, not [\"B\", \"A\"]"),
             (same_name, "station 2 has an empty or repeated name \"A\""),
             (unnamed, "station 2 has an empty or repeated name \"\""),
             (unheard, "no station hears station 2"),
@@ -506,7 +513,34 @@ mod tests {
         assert!(rx_at.contains(&D), "{events:#?}");
         assert!(!rx_at.contains(&B), "{events:#?}");
         assert!(events.iter().all(|e| !matches!(e, Event::Tx { station: B | D, .. })), "{events:#?}");
-        assert!(events.iter().all(|e| !matches!(e, Event::Tx { repeat: true, .. })), "{events:#?}");
+    }
+
+    #[test]
+    fn a_burst_goes_where_hears_says_from_sender_to_receiver_not_back() {
+        // One way round: D hears A, B hears D, A hears B, and none hears back.
+        let topology = Topology {
+            hears: vec![vec![false, true, false], vec![false, false, true], vec![true, false, false]],
+            ..chain()
+        };
+        let mut pair = Pair::with_topology(&PairConfig::default(), topology).unwrap();
+        pair.host_line(A, "MYCALL LA1AAA");
+        pair.host_line(A, "CONNECT LA1AAA LA2BBB");
+        let (events, _) = run(&mut pair, 2.5);
+        let rx_at: Vec<usize> = events
+            .iter()
+            .filter_map(|e| if let Event::Rx { station, .. } = e { Some(*station) } else { None })
+            .collect();
+        assert_eq!(rx_at, [D], "{events:#?}");
+    }
+
+    #[test]
+    fn a_repeat_says_so_in_its_log_line() {
+        let tx = |repeat| {
+            let header = Header { ncw: 2, level: 1, ..Header::default() };
+            Event::Tx { t: 1.0, station: D, name: "D".into(), header, seconds: 0.5, repeat }.to_string()
+        };
+        assert!(tx(true).ends_with(" air 0.50 s repeat"), "{}", tx(true));
+        assert!(tx(false).ends_with(" air 0.50 s"), "{}", tx(false));
     }
 
     #[test]

@@ -155,6 +155,33 @@ describe("outcome", () => {
   });
 });
 
+/// One way round, so a transposed `hears` would show: D hears A, B hears D, A hears B.
+const ONE_WAY: Stations = {
+  names: ["A", "B", "D"],
+  hears: [
+    [false, true, false],
+    [false, false, true],
+    [true, false, false],
+  ],
+  order: [0, 2, 1],
+};
+
+describe("hears", () => {
+  it("is read from receiver to sender, not back", () => {
+    // A's burst reaches D only; B, which A hears, does not hear A.
+    const fromA = tx(1, 0, 0.5);
+    const [atB, atD] = [rx(1.5, 1), rx(1.5, 2)];
+    const got = assign([fromA], [atB, atD], ONE_WAY);
+    expect(got.get(fromA)).toEqual([atD]);
+    expect(outcome(fromA, [atB, atD], ONE_WAY, 2.2)).toEqual({ rxs: [atD], missedAt: [] });
+    expect(outcome(fromA, [atB], ONE_WAY, 2.2)).toEqual({
+      rxs: [],
+      missedAt: [2],
+      lost: "missed",
+    });
+  });
+});
+
 describe("assign", () => {
   it("gives one Rx to only the burst that ends closest to it", () => {
     // A and B, hidden from each other, both send to D; D decodes one burst.
