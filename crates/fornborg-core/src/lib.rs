@@ -18,7 +18,7 @@ pub use pair::{
 };
 pub use rustfft::num_complex::Complex32;
 pub use scenarios::Variant;
-pub use sensitivity::{Outcome, Probe, ProbeError, Run, Tally, Trial, Verdict, CODEWORDS, LOOKS, TARGET_FER, Z};
+pub use sensitivity::{Outcome, Probe, ProbeError, Run, Tally, Trial, Verdict, CODEWORDS, LOOKS, TARGET_FER};
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;
 pub use vardefm_modem::{Detector, LEVELS};

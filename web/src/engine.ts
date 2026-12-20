@@ -19,7 +19,7 @@ let probing: { id: number; handler: Handler } | undefined;
 let list: Promise<ScenarioInfo[]> | undefined;
 
 /// The requests that get a reply of their own kind.
-type Request = Extract<ToWorker, { kind: "scenarios" | "burst" }>;
+type Request = Extract<ToWorker, { kind: "scenarios" | "levels" | "burst" }>;
 type Reply<K> = Extract<FromWorker, { kind: K }>;
 
 /// Requests waiting for their reply, by id.
@@ -96,6 +96,11 @@ export function scenarios(): Promise<ScenarioInfo[]> {
     if (list === asked) list = undefined;
   });
   return asked;
+}
+
+/// The names of the speed levels, level 0 first.
+export function levels(): Promise<string[]> {
+  return ask({ kind: "levels", id: nextId++ }).then((m) => m.names);
 }
 
 /// One burst, measured, with no session; an open session runs on meanwhile. Each call

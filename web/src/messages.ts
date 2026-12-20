@@ -199,7 +199,8 @@ export type ProbeStep = {
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
 /// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
-/// `scenarios` asks for the list of scenarios and `burst` for one burst, with no session;
+/// `scenarios` asks for the list of scenarios, `levels` for the names of the speed levels
+/// and `burst` for one burst, with no session;
 /// their `id` names the reply, not a session, and comes from the same count as the sessions' ids.
 /// `probe` starts a run of trials, apart from any session; at most one run exists, and a
 /// new one replaces the one before. `stop` ends run `id`; `close` is for sessions only.
@@ -208,18 +209,21 @@ export type ToWorker =
   | { kind: "probe"; id: number; request: ProbeRequest }
   | { kind: "stop"; id: number }
   | { kind: "scenarios"; id: number }
+  | { kind: "levels"; id: number }
   | { kind: "burst"; id: number; request: BurstRequest }
   | { kind: "speed"; id: number; speed: number }
   | { kind: "sound"; id: number; on: boolean }
   | { kind: "close"; id: number };
 
 /// Every message carries the id of the session or request it answers, so the page
-/// can drop the stragglers of a session it has closed. A `scenarios` or `burst` request
+/// can drop the stragglers of a session it has closed. A `scenarios`, `levels` or `burst` request
 /// gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays are
 /// transferred, not copied. A run sends one `trial` per trial, in order, until one with a
 /// verdict or an `error`.
 export type FromWorker = { id: number } & (
   | { kind: "scenarios"; scenarios: ScenarioInfo[] }
+  /// `names[i]`: the name of level `i`, such as "QPSK 3/4".
+  | { kind: "levels"; names: string[] }
   | { kind: "burst"; burst: BurstData }
   | { kind: "built"; ms: number }
   /// `now`: simulated time after these events, seconds.

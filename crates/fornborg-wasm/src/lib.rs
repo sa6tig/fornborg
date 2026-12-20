@@ -108,6 +108,13 @@ struct JsScenario {
     stations: JsStations,
 }
 
+/// The names of the speed levels, level 0 first, as a JSON array.
+#[wasm_bindgen]
+pub fn levels() -> String {
+    // invariant: a list of strings always serializes.
+    serde_json::to_string(&LEVELS.iter().map(|l| l.name).collect::<Vec<_>>()).expect("level names serialize")
+}
+
 /// Every scenario the `scenario` argument of `new Session` accepts, with its
 /// description and defaults, as a JSON array in the order to list them. Refuses
 /// a scenario whose default channel is noiseless or whose seed does not fit a `u32`.

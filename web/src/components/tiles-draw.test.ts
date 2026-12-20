@@ -50,7 +50,7 @@ describe("tiles", () => {
   });
 
   it("draws one tile per trial, in order, a lost one inset so its outline ends at a received one's edge", () => {
-    const svg = { innerHTML: "" };
+    const svg = fakeSvg();
     draw(svg as unknown as SVGSVGElement, [received, missed, codewords]);
 
     const tiles = [
@@ -68,4 +68,35 @@ describe("tiles", () => {
       [2 * (TILE + GAP) + 1, TILE - 2],
     ]);
   });
+
+  it("adds only the new trials' tiles, and starts over for another run", () => {
+    const svg = fakeSvg();
+    const el = svg as unknown as SVGSVGElement;
+    const first = { ...received };
+    draw(el, [first]);
+    draw(el, [first, missed]);
+    expect(svg.appended).toBe(1);
+    expect(classes(svg.innerHTML)).toEqual(["tile received", "tile lost missed"]);
+
+    // A new run starts from a new first trial, even when it already has as many trials.
+    draw(el, [{ ...codewords }, { ...codewords }]);
+    expect(svg.appended).toBe(1);
+    expect(classes(svg.innerHTML)).toEqual(["tile lost", "tile lost"]);
+    draw(el, []);
+    expect(classes(svg.innerHTML)).toEqual([]);
+  });
 });
+
+function fakeSvg() {
+  return {
+    innerHTML: "",
+    appended: 0,
+    insertAdjacentHTML(_where: string, html: string) {
+      this.appended++;
+      this.innerHTML += html;
+    },
+  };
+}
+
+const classes = (html: string) =>
+  [...html.matchAll(/<rect class="(tile [^"]*)"/g)].map((m) => m[1]);

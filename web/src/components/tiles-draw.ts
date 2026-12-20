@@ -40,21 +40,32 @@ export function tileTitle(i: number, t: ProbeTrial): string {
   }
 }
 
-/// Draws one tile per trial, in order, into `svg`.
+const DEFS = `<defs><pattern id="tile-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="tile-stripe" width="1.5" height="4"/></pattern></defs>`;
+
+/// The markup of trial `i`'s tile.
+function tile(i: number, t: ProbeTrial): string {
+  const { x, y } = tileAt(i);
+  // A lost tile's outline is centred on its edge, so the tile is inset by half the
+  // stroke width (`.tiles .lost` in style.css) to end where a received tile does.
+  const inset = t.outcome === "received" ? 1 : 1 + STROKE / 2;
+  const side = TILE - 2 * inset;
+  return (
+    `<rect class="${tileClass(t)}" x="${x + inset}" y="${y + inset}" width="${side}" height="${side}">` +
+    `<title>${tileTitle(i, t)}</title></rect>`
+  );
+}
+
+/// What each drawing holds: the first trial it drew, which tells one run from the next
+/// (every trial arrives as a new object), and how many tiles.
+const drawn = new WeakMap<SVGSVGElement, { first: ProbeTrial | undefined; count: number }>();
+
+/// Draws one tile per trial, in order, into `svg`. Trials only ever grow within a run, so
+/// only the new ones are added; a different run, or fewer trials, starts the drawing over.
 export function draw(svg: SVGSVGElement, trials: ProbeTrial[]) {
-  const parts = [
-    `<defs><pattern id="tile-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="tile-stripe" width="1.5" height="4"/></pattern></defs>`,
-  ];
-  trials.forEach((t, i) => {
-    const { x, y } = tileAt(i);
-    // A lost tile's outline is centred on its edge, so the tile is inset by half the
-    // stroke width (`.tiles .lost` in style.css) to end where a received tile does.
-    const inset = t.outcome === "received" ? 1 : 1 + STROKE / 2;
-    const side = TILE - 2 * inset;
-    parts.push(
-      `<rect class="${tileClass(t)}" x="${x + inset}" y="${y + inset}" width="${side}" height="${side}">` +
-        `<title>${tileTitle(i, t)}</title></rect>`,
-    );
-  });
-  svg.innerHTML = parts.join("");
+  const had = drawn.get(svg);
+  const from = had && had.first === trials[0] && had.count <= trials.length ? had.count : 0;
+  const tiles = trials.slice(from).map((t, k) => tile(from + k, t));
+  if (from === 0) svg.innerHTML = DEFS + tiles.join("");
+  else svg.insertAdjacentHTML("beforeend", tiles.join(""));
+  drawn.set(svg, { first: trials[0], count: trials.length });
 }

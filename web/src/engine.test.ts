@@ -86,6 +86,13 @@ describe("engine", () => {
     expect(b).toBeGreaterThan(a);
   });
 
+  it("resolves the level names with the reply to its own request", async () => {
+    const asked = engine.levels();
+    expect(workers[0].sent).toEqual([{ kind: "levels", id: 1 }]);
+    workers[0].reply({ id: 1, kind: "levels", names: ["BPSK 1/2"] });
+    expect(await asked).toEqual(["BPSK 1/2"]);
+  });
+
   it("asks the worker for the scenarios once and keeps the answer", async () => {
     const first = engine.scenarios();
     expect(workers[0].sent).toEqual([{ kind: "scenarios", id: 1 }]);

@@ -4,9 +4,11 @@ import { CAP, CONFIDENCE, ferText, nextLook, progressText, verdictText } from ".
 describe("sensitivity text", () => {
   it("writes the rate and its interval in percent with the trial count", () => {
     expect(ferText({ trials: 240, lost: 19, lo: 0.0501, hi: 0.1213 })).toBe(
-      "FER 7.9 % [5.0, 12.1]  n = 240",
+      "FER 7.9 %, 98.75 % interval [5.0, 12.1], n = 240",
     );
-    expect(ferText({ trials: 0, lost: 0, lo: 0, hi: 1 })).toBe("FER 0.0 % [0.0, 100.0]  n = 0");
+    expect(ferText({ trials: 0, lost: 0, lo: 0, hi: 1 })).toBe(
+      "FER 0.0 %, 98.75 % interval [0.0, 100.0], n = 0",
+    );
   });
 
   it("names the verdict with the run's CNR, or the trials for an undecided one", () => {

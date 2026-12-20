@@ -18,10 +18,15 @@ export const CAP = LOOKS[LOOKS.length - 1];
 /// `x` as a percentage with one decimal, without the sign.
 const pct = (x: number) => (x * 100).toFixed(1);
 
-/// "FER 7.9 % [5.0, 12.1]  n = 240": the run's frame error rate so far and its interval.
+/// The confidence of the interval at each check: `Z` in
+/// `crates/fornborg-core/src/sensitivity.rs` splits 5 % over the checks.
+export const INTERVAL_TEXT = `${(100 - 5 / LOOKS.length).toFixed(2)} % interval`;
+
+/// "FER 7.9 %, 98.75 % interval [5.0, 12.1], n = 240": the run's frame error rate so far
+/// and the interval its verdict is checked against.
 export function ferText(s: Pick<ProbeStep, "trials" | "lost" | "lo" | "hi">): string {
   const fer = s.trials > 0 ? s.lost / s.trials : 0;
-  return `FER ${pct(fer)} % [${pct(s.lo)}, ${pct(s.hi)}]  n = ${s.trials}`;
+  return `FER ${pct(fer)} %, ${INTERVAL_TEXT} [${pct(s.lo)}, ${pct(s.hi)}], n = ${s.trials}`;
 }
 
 /// The target frame error rate as the page writes it: "10 %".
@@ -51,5 +56,5 @@ export function progressText(trials: number): string {
   return next === undefined ? "no verdict" : `no verdict yet: next check at n = ${next}`;
 }
 
-/// How sure a verdict is, and how the shown interval is made.
+/// How sure a verdict of below or above is.
 export const CONFIDENCE = `95 % confidence overall (checked at n = ${LOOKS.join(", ")})`;

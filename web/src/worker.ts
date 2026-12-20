@@ -1,4 +1,10 @@
-import init, { Anatomy, Probe, scenarios, Session as WasmSession } from "../pkg/fornborg_wasm.js";
+import init, {
+  Anatomy,
+  levels,
+  Probe,
+  scenarios,
+  Session as WasmSession,
+} from "../pkg/fornborg_wasm.js";
 import {
   type BurstData,
   type BurstMeta,
@@ -262,6 +268,10 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       case "scenarios":
         await load();
         post({ id: m.id, kind: "scenarios", scenarios: JSON.parse(scenarios()) as ScenarioInfo[] });
+        break;
+      case "levels":
+        await load();
+        post({ id: m.id, kind: "levels", names: JSON.parse(levels()) as string[] });
         break;
       case "burst":
         await load();

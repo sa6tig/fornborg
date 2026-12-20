@@ -191,11 +191,14 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
   Session: FakeSession,
   Anatomy: FakeAnatomy,
   Probe: FakeProbe,
+  levels: () => JSON.stringify(LEVEL_NAMES),
   scenarios: () => {
     if (wasm.listThrows) throw new Error('scenario "quiet": its default channel is noiseless');
     return JSON.stringify(SCENARIOS);
   },
 }));
+
+const LEVEL_NAMES = ["BPSK 1/2", "QPSK 1/2"];
 
 const SCENARIOS: ScenarioInfo[] = [
   {
@@ -338,6 +341,13 @@ describe("worker", () => {
     await vi.waitFor(() =>
       expect(posted.flatMap((m) => (m.kind === "events" ? m.events : []))).toEqual([repeat]),
     );
+  });
+
+  it("names the levels under the id of the request, building no modem", async () => {
+    await send({ kind: "levels", id: 1 });
+    expect(posted).toEqual([{ id: 1, kind: "levels", names: LEVEL_NAMES }]);
+    expect(wasm.probes).toEqual([]);
+    expect(wasm.bursts).toEqual([]);
   });
 
   it("lists the scenarios under the id of the request", async () => {

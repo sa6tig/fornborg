@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use vardefm_dsp::prng::Prng;
-use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, Receiver, LEVELS};
+use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, LEVELS};
 use vardefm_sim::{transmit, FmChannelConfig};
 
 use crate::pair::TXDELAY_S;
@@ -32,7 +32,7 @@ pub enum Outcome {
     Received,
     /// The receiver returned no burst: it found none, or its header did not decode.
     Missed,
-    /// The receiver returned a burst whose header differs from the one sent.
+    /// The receiver returned bursts, but none with the header sent.
     WrongHeader,
     /// The header arrived, but `failed` of the burst's codewords did not.
     Codewords { failed: usize },
@@ -58,9 +58,12 @@ pub const TARGET_FER: f64 = 0.1;
 pub const LOOKS: [u32; 4] = [50, 100, 200, 400];
 /// Width of the Wilson score interval, in standard deviations. Each of the four looks
 /// may err with chance 0.05 / 4 = 0.0125, two-sided, so by Bonferroni's inequality a run
-/// gives a wrong verdict with chance at most 5 %. The standard normal quantile of
-/// 1 - 0.0125 / 2 is 2.4977. Checking a 95 % interval after every trial instead would
-/// be wrong far more often: in simulation, 43 % of the time at a true FER of 10 %.
+/// gives a wrong verdict with chance of about 5 %. The standard normal quantile of
+/// 1 - 0.0125 / 2 is 2.4977. The bound is only approximate, since Wilson's coverage is
+/// not exact at 50 trials near 10 %, but a wrong verdict errs on one side only, which
+/// leaves room: in simulation, a run at a true FER of 10 % gives a verdict 3.9 % of the
+/// time. Checking a 95 % interval after every trial instead would be wrong 43 % of the
+/// time there.
 pub const Z: f64 = 2.498;
 
 /// What a run concludes about its frame error rate.
@@ -215,7 +218,11 @@ impl Probe {
     }
 
     /// Trial `trial` of run `seed`: the burst at `level` through the channel at `cnr_db`.
-    /// Every trial and every CNR gets its own noise.
+    /// Every trial and every CNR gets its own noise, as in vardeFM's own evaluations: runs
+    /// at two CNRs are independent samples, so a search for the crossing never steers by
+    /// one noise draw. The trial counts as received if any burst the receiver returns has
+    /// the header and every codeword sent, as a user would see it; a false burst found in
+    /// the noise before it does not spoil it.
     pub fn trial(&self, level: u8, cnr_db: f32, seed: u32, trial: u32) -> Result<Trial, ProbeError> {
         let sent = self.burst(level, seed, trial)?;
         let channel = self.channel(cnr_db, seed, trial)?;
@@ -227,22 +234,7 @@ impl Probe {
             got.extend(rx.push(c));
         }
         got.extend(rx.push(&vec![0.0; (self.channel.fs * TAIL_S) as usize]));
-        let Some(first) = got.into_iter().next() else {
-            return Ok(Trial { outcome: Outcome::Missed, snr_db: None });
-        };
-        let outcome = if first.header != sent.header {
-            Outcome::WrongHeader
-        } else {
-            let failed =
-                sent.payload.iter().zip(&first.payload).filter(|(want, got)| got.as_ref() != Some(*want)).count()
-                    + sent.payload.len().saturating_sub(first.payload.len());
-            if failed == 0 {
-                Outcome::Received
-            } else {
-                Outcome::Codewords { failed }
-            }
-        };
-        Ok(Trial { outcome, snr_db: Some(first.snr_db) })
+        Ok(judge(&sent, &got))
     }
 
     /// The channel of trial `trial` of run `seed` at `cnr_db`, checked: `transmit` panics
@@ -279,6 +271,26 @@ impl Probe {
     }
 }
 
+/// What became of `sent`, given every burst the receiver returned: the first burst with
+/// the header sent decides; without one, any burst at all means a wrong header.
+fn judge(sent: &Burst, got: &[RxBurst]) -> Trial {
+    let Some(burst) = got.iter().find(|b| b.header == sent.header).or(got.first()) else {
+        return Trial { outcome: Outcome::Missed, snr_db: None };
+    };
+    let outcome = if burst.header != sent.header {
+        Outcome::WrongHeader
+    } else {
+        let failed = sent.payload.iter().zip(&burst.payload).filter(|(want, got)| got.as_ref() != Some(*want)).count()
+            + sent.payload.len().saturating_sub(burst.payload.len());
+        if failed == 0 {
+            Outcome::Received
+        } else {
+            Outcome::Codewords { failed }
+        }
+    };
+    Trial { outcome, snr_db: Some(burst.snr_db) }
+}
+
 /// A seed for trial `trial` of run `seed`, never the same for two trials of one run.
 fn mix(seed: u32, trial: u32) -> u32 {
     seed.wrapping_mul(0x9e37_79b9) ^ trial.wrapping_add(1)
@@ -287,6 +299,24 @@ fn mix(seed: u32, trial: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rx(header: Header, payload: Vec<Option<Vec<u8>>>) -> RxBurst {
+        RxBurst { header, payload, snr_db: 7.0, end_sample: 0, level: Default::default() }
+    }
+
+    #[test]
+    fn a_false_burst_before_the_real_one_does_not_spoil_the_trial() {
+        let sent = Probe::new("narrow").unwrap().burst(1, 1, 0).unwrap();
+        let other = Header { session: 0x17, ..sent.header };
+        let whole: Vec<_> = sent.payload.iter().cloned().map(Some).collect();
+        let got = [rx(other, vec![None]), rx(sent.header, whole.clone())];
+        assert_eq!(judge(&sent, &got).outcome, Outcome::Received);
+        assert_eq!(judge(&sent, &got[..1]).outcome, Outcome::WrongHeader);
+        assert_eq!(judge(&sent, &[]).outcome, Outcome::Missed);
+        let mut one_lost = whole;
+        one_lost[2] = None;
+        assert_eq!(judge(&sent, &[rx(sent.header, one_lost)]).outcome, Outcome::Codewords { failed: 1 });
+    }
 
     #[test]
     fn every_level_is_received_on_a_clean_channel() {

@@ -2,7 +2,7 @@ import { useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
 import * as engine from "../engine";
-import type { LevelInfo, ProbeStep, ProbeTrial } from "../messages";
+import type { ProbeStep, ProbeTrial } from "../messages";
 import {
   CAP,
   CODEWORDS,
@@ -29,8 +29,8 @@ export function Sensitivity() {
   const level = useSignal(2);
   const cnrDb = useSignal(6);
   const seed = useSignal(1);
-  /// The level names, from the burst view's level table; undefined until it answers.
-  const levels = useSignal<LevelInfo[] | undefined>(undefined);
+  /// The level names; undefined until the worker answers.
+  const levels = useSignal<string[] | undefined>(undefined);
   const trials = useSignal<ProbeTrial[]>([]);
   const last = useSignal<ProbeStep | undefined>(undefined);
   const ran = useSignal<Ran | undefined>(undefined);
@@ -43,10 +43,9 @@ export function Sensitivity() {
 
   useEffect(() => {
     live.current = true;
-    // The names are the same in every mode; any one burst's meta lists them.
-    engine.burst({ mode: "narrow", level: 0, ncw: 1 }).then(
-      (b) => {
-        if (live.current) levels.value = b.meta.levels;
+    engine.levels().then(
+      (names) => {
+        if (live.current) levels.value = names;
       },
       // The picker numbers the levels without names.
       () => {},
@@ -144,7 +143,7 @@ export function Sensitivity() {
           >
             {Array.from({ length: LEVEL_COUNT }, (_, i) => (
               <option key={i} value={i}>
-                {names[i] ? `${i}: ${names[i].name}` : i}
+                {names[i] ? `${i}: ${names[i]}` : i}
               </option>
             ))}
           </select>
@@ -200,7 +199,9 @@ export function Sensitivity() {
           <p class="probe-status">
             {s && <span class="fer">{ferText(s)}</span>}
             <span class={s?.verdict ? "verdict" : undefined}>{status()}</span>
-            {s && <span class="confidence">{CONFIDENCE}</span>}
+            {(s?.verdict === "below" || s?.verdict === "above") && (
+              <span class="confidence">{CONFIDENCE}</span>
+            )}
           </p>
           <div class="legend">
             <span class="data">received</span>
