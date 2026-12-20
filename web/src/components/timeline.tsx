@@ -4,7 +4,7 @@ import type { JsEvent, Stations } from "../messages";
 import { draw, height } from "./timeline-draw";
 
 /// The burst timeline of a session. `now`: simulated time, seconds. It is read here, not
-/// by the view, so that its updates at the sound's pace redraw only the timeline.
+/// by the view, so that its updates at the run's pace redraw only the timeline.
 export function Timeline({
   events,
   now,

@@ -24,7 +24,7 @@ export type CodedBit = {
 
 /// Coded bits of the header; the payload's are numbered after them.
 const headerBits = (m: BurstMeta) => m.header.codewords * m.header.codeBits;
-/// Information bits of the header; the payload's are numbered after them.
+/// Information bits of the header.
 const headerInfoBits = (m: BurstMeta) => m.header.codewords * m.header.infoBits;
 
 /// The bit at `place` of `bits`, a point of `bps` bits, its first bit highest.
