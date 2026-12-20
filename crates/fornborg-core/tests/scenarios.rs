@@ -7,7 +7,7 @@
 
 mod common;
 
-use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B};
+use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, D};
 use vardefm_modem::{Kind, LEVELS};
 
 /// The seeds on which Marginal and the fading scenarios must still get through at their CNR.
@@ -167,4 +167,24 @@ fn no_answer_fails_soon_after_a_gives_up() {
     let end = session.now();
     assert!(end - a_gave_up < 1.0, "A gave up at {a_gave_up:.2} s, run ended at {end:.2} s");
     assert!(end < Clean::CAP_S / 4.0, "run ended at {end:.2} s, not well before the {} s cap", Clean::CAP_S);
+}
+
+#[test]
+fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
+    let (session, log) = run("digipeater", None);
+    assert_eq!(session.state(), State::Done, "ended at {:.2} s: {log:#?}", session.now());
+    assert!(log.iter().any(|e| matches!(e, Event::Tx { station: D, repeat: true, .. })), "{log:#?}");
+    // D keys up for no burst of its own.
+    assert!(log.iter().all(|e| !matches!(e, Event::Tx { station: D, repeat: false, .. })), "{log:#?}");
+    // Every burst A or B decodes is one D keyed up. An rx is stamped at the start of
+    // the step that found it, up to a step and half a cyclic prefix before the burst
+    // ends: 0.1 s covers that in both modes.
+    for e in &log {
+        let Event::Rx { t, station: A | B, header, .. } = e else { continue };
+        let from_d = log.iter().any(|s| {
+            matches!(s, Event::Tx { t: start, station: D, header: h, seconds, .. }
+                if h == header && start <= t && *t <= start + f64::from(*seconds) + 0.1)
+        });
+        assert!(from_d, "{e} is no burst of D's: {log:#?}");
+    }
 }

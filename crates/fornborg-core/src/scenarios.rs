@@ -1,7 +1,7 @@
-//! The call of [`Clean`] under harder conditions, or with more data.
+//! The call of [`Clean`] under harder conditions, with more data, or through a digipeater.
 
 use crate::clean::Clean;
-use crate::pair::{Event, Pair, PairConfig};
+use crate::pair::{Event, Pair, PairConfig, Topology};
 use crate::session::{Scenario, State};
 use vardefm_sim::Fading;
 
@@ -195,6 +195,54 @@ run ends failed."
 
     fn defaults(&self) -> PairConfig {
         PairConfig::default()
+    }
+
+    fn start(&mut self, pair: &mut Pair) {
+        self.0.call(pair);
+    }
+
+    fn react(&mut self, pair: &mut Pair, events: &[Event]) -> State {
+        self.0.follow(pair, events)
+    }
+}
+
+/// The clean call through a digipeater D, in a chain A - D - B where A and B do not
+/// hear each other.
+pub struct Digipeated(Clean);
+
+impl Digipeated {
+    /// D's call sign, which A names after `VIA`.
+    pub const CALL: &str = "LA3DDD";
+    // Clean's channel: the scenario shows the routing, not losses. The call got
+    // through on seeds 1 to 40 at 20, 10 and 8 dB.
+    pub const CNR_DB: f32 = 20.0;
+    pub const SEED: u64 = 1;
+}
+
+impl Default for Digipeated {
+    fn default() -> Self {
+        Self(Clean::via(Self::CALL))
+    }
+}
+
+impl Scenario for Digipeated {
+    fn name(&self) -> &'static str {
+        "digipeater"
+    }
+
+    fn description(&self) -> &'static str {
+        "A calls B through the digipeater D, sends a text and disconnects. A and B are out of each other's \
+range and each hears only D, which repeats every burst between them. Each burst goes on air twice and \
+both ends wait longer for answers, so the call takes more than twice as long as a direct one."
+    }
+
+    fn defaults(&self) -> PairConfig {
+        PairConfig {
+            cnr_db: Some(Self::CNR_DB),
+            seed: Self::SEED,
+            topology: Topology::chain(Self::CALL),
+            ..PairConfig::default()
+        }
     }
 
     fn start(&mut self, pair: &mut Pair) {

@@ -12,9 +12,9 @@ mod session;
 pub use anatomy::{Anatomy, AnatomyError, BurstAnatomy, Layout, Part, Role, Stft};
 pub use bits::{Coded, Place};
 pub use clean::Clean;
-pub use pair::{ConfigError, Event, Pair, PairConfig, Topology, A, B, CHANNELS, KEYUP_S, MONITOR_GAIN, STEP};
+pub use pair::{ConfigError, Event, Pair, PairConfig, Topology, A, B, CHANNELS, D, KEYUP_S, MONITOR_GAIN, STEP};
 pub use rustfft::num_complex::Complex32;
-pub use scenarios::{Bulk, Faded, Marginal, NoAnswer};
+pub use scenarios::{Bulk, Digipeated, Faded, Marginal, NoAnswer};
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;
 pub use vardefm_modem::{Detector, LEVELS};
@@ -30,6 +30,7 @@ pub fn scenarios() -> Vec<Box<dyn Scenario>> {
         Box::new(Faded::fast_car()),
         Box::new(Bulk::default()),
         Box::new(NoAnswer::default()),
+        Box::new(Digipeated::default()),
     ]
 }
 

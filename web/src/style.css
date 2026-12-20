@@ -474,6 +474,11 @@ input[type="checkbox"] {
   border: 2px dashed var(--fail);
 }
 
+/* Matches `.timeline .repeat`. */
+.legend .repeat::before {
+  border: 1.5px dotted var(--text-strong);
+}
+
 .log {
   margin: 0;
   background: var(--surface);

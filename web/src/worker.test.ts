@@ -176,6 +176,7 @@ const SCENARIOS: ScenarioInfo[] = [
         [true, true, false],
       ],
       order: [0, 2, 1],
+      digi: [null, null, "LA3DDD"],
     },
   },
 ];

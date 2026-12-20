@@ -33,6 +33,7 @@ const PAIR: Stations = {
     [true, false],
   ],
   order: [0, 1],
+  digi: [null, null],
 };
 
 /// A chain A - D - B: D (station 2) hears both ends, which do not hear each other.
@@ -44,6 +45,7 @@ const CHAIN: Stations = {
     [true, true, false],
   ],
   order: [0, 2, 1],
+  digi: [null, null, "LA3DDD"],
 };
 
 describe("busySpans", () => {
@@ -164,6 +166,7 @@ const ONE_WAY: Stations = {
     [true, false, false],
   ],
   order: [0, 2, 1],
+  digi: [null, null, "LA3DDD"],
 };
 
 describe("hears", () => {

@@ -15,6 +15,8 @@ pub struct Clean {
     cap_s: f64,
     /// B turns its listener on, so it answers A's connect.
     b_listens: bool,
+    /// The digipeater A connects through; None for a direct connect.
+    via: Option<&'static str>,
     disconnected: [bool; 2],
     /// B has reported CONNECTED. Until then B has nothing to disconnect from.
     b_connected: bool,
@@ -31,7 +33,15 @@ impl Default for Clean {
 impl Clean {
     /// The call with `text` to send and `cap_s` simulated seconds to finish in.
     pub(crate) fn with_text(text: Vec<u8>, cap_s: f64) -> Self {
-        Self { text, cap_s, b_listens: true, disconnected: [false; 2], b_connected: false, received: Vec::new() }
+        Self {
+            text,
+            cap_s,
+            b_listens: true,
+            via: None,
+            disconnected: [false; 2],
+            b_connected: false,
+            received: Vec::new(),
+        }
     }
 
     pub const TEXT: &[u8] = b"Fornborg demo. LA1AAA calling LA2BBB over a simulated FM channel. \
@@ -46,13 +56,21 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
         Self { b_listens: false, ..Self::default() }
     }
 
+    /// The same call, connected through the digipeater whose call is `digi`.
+    pub(crate) fn via(digi: &'static str) -> Self {
+        Self { via: Some(digi), ..Self::default() }
+    }
+
     pub(crate) fn call(&mut self, pair: &mut Pair) {
         pair.host_line(A, "MYCALL LA1AAA");
         pair.host_line(B, "MYCALL LA2BBB");
         if self.b_listens {
             pair.host_line(B, "LISTEN ON");
         }
-        pair.host_line(A, "CONNECT LA1AAA LA2BBB");
+        match self.via {
+            Some(digi) => pair.host_line(A, &format!("CONNECT LA1AAA LA2BBB VIA {digi}")),
+            None => pair.host_line(A, "CONNECT LA1AAA LA2BBB"),
+        }
     }
 
     pub(crate) fn follow(&mut self, pair: &mut Pair, events: &[Event]) -> State {
@@ -64,7 +82,7 @@ and resending what was lost. When B has it all, A disconnects. 73 de LA1AAA.";
                     pair.host_line(A, "DISCONNECT");
                 }
                 HostOut::Line(l) if *station == B && l.starts_with("CONNECTED ") => self.b_connected = true,
-                HostOut::Line(l) if l == "DISCONNECTED" => self.disconnected[*station] = true,
+                HostOut::Line(l) if l == "DISCONNECTED" && *station <= B => self.disconnected[*station] = true,
                 HostOut::Data(d) if *station == B => self.received.extend_from_slice(d),
                 _ => {}
             }

@@ -54,6 +54,7 @@ const list: ScenarioInfo[] = [
         [true, false],
       ],
       order: [0, 1],
+      digi: [null, null],
     },
   },
 ];

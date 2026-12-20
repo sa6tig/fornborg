@@ -32,8 +32,14 @@ export type ScenarioDefaults = {
 /// Mirrors `JsStations` in `crates/fornborg-wasm/src/lib.rs`: the stations of a
 /// session. `names[i]` is the name of station `i` as events number stations;
 /// `hears[to][from]` whether station `to` receives what station `from` transmits;
-/// `order` every station index once, in the order of their lanes from top to bottom.
-export type Stations = { names: string[]; hears: boolean[][]; order: number[] };
+/// `order` every station index once, in the order of their lanes from top to bottom;
+/// `digi[i]` the call sign station `i` repeats bursts for as a digipeater, null for none.
+export type Stations = {
+  names: string[];
+  hears: boolean[][];
+  order: number[];
+  digi: (string | null)[];
+};
 
 /// Mirrors `JsScenario` in `crates/fornborg-wasm/src/lib.rs`. `name` is what
 /// `SessionConfig.scenario` takes; `stations` are those its sessions run.

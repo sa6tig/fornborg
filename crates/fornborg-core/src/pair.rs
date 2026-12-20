@@ -3,8 +3,9 @@
 //! A stopgap copy of the stepping of `vardefm-tnc/src/simpair.rs` (sim-pair), without
 //! its TCP ports, thread, pacing and recording. Like sim-pair, the stepping takes any
 //! number of stations and sends each transmission to every station that hears the
-//! sender, as a [`Topology`] says. Seeds are derived as sim-pair derives them for a
-//! pair; every station that hears a transmission gets the same channel noise.
+//! sender, as a [`Topology`] says. Station seeds are derived as sim-pair derives them:
+//! A, B, then the digipeaters in index order. Every station that hears a transmission
+//! gets the same channel noise.
 
 use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};
@@ -28,6 +29,8 @@ pub const MONITOR_GAIN: f32 = 0.15;
 
 pub const A: usize = 0;
 pub const B: usize = 1;
+/// The digipeater of [`Topology::chain`].
+pub const D: usize = 2;
 
 /// Share of a centre station's audio on each monitor channel. Half, not the
 /// equal-power 1/sqrt(2): the page's mono plays the sum of both channels, where a
@@ -57,6 +60,9 @@ pub struct Topology {
     /// Every station index once, in the order the page draws the lanes from top to
     /// bottom: along the chain, so a digipeater sits between the stations it joins.
     pub order: Vec<usize>,
+    /// By index, the call sign a station repeats bursts for as a digipeater; None for a
+    /// station that is no digipeater.
+    pub digi: Vec<Option<String>>,
 }
 
 impl Topology {
@@ -66,13 +72,26 @@ impl Topology {
             names: vec!["A".into(), "B".into()],
             hears: vec![vec![false, true], vec![true, false]],
             order: vec![A, B],
+            digi: vec![None, None],
+        }
+    }
+
+    /// A, B and the digipeater D in a chain A - D - B: D hears both ends and repeats
+    /// for `call`, and the ends do not hear each other.
+    pub fn chain(call: &str) -> Self {
+        Self {
+            names: vec!["A".into(), "B".into(), "D".into()],
+            hears: vec![vec![false, false, true], vec![false, false, true], vec![true, true, false]],
+            order: vec![A, D, B],
+            digi: vec![None, None, Some(call.into())],
         }
     }
 
     /// Refuses a topology that has fewer than A and B or does not name stations 0 and 1
     /// so (`pan` places them by index), an empty or repeated name, is
-    /// not square, has a station hear itself or one that no station hears, or orders
-    /// the stations other than once each.
+    /// not square, has a station hear itself or one that no station hears, orders
+    /// the stations other than once each, or does not say for each station whether it
+    /// is a digipeater, and for which call.
     fn check(&self) -> Result<(), String> {
         let n = self.names.len();
         if n < 2 {
@@ -98,6 +117,12 @@ impl Topology {
         if sorted != (0..n).collect::<Vec<_>>() {
             return Err(format!("order {:?} does not list stations 0 to {} once each", self.order, n - 1));
         }
+        if self.digi.len() != n {
+            return Err(format!("digi has {} entries, not {n}", self.digi.len()));
+        }
+        if let Some(i) = (0..n).find(|&i| self.digi[i].as_deref() == Some("")) {
+            return Err(format!("digipeater {i} has an empty call"));
+        }
         Ok(())
     }
 }
@@ -112,20 +137,22 @@ pub struct PairConfig {
     /// Each burst fades independently of the others.
     pub fading: Option<Fading>,
     pub seed: u64,
-    /// How both receivers find bursts.
+    /// How every receiver finds bursts.
     pub detector: Detector,
-}
-
-impl PairConfig {
-    /// The stations a [`Pair`] built from this config runs: A and B, each hearing the other.
-    pub fn topology(&self) -> Topology {
-        Topology::pair()
-    }
+    /// The stations; [`Topology::pair`] by default.
+    pub topology: Topology,
 }
 
 impl Default for PairConfig {
     fn default() -> Self {
-        Self { mode: "narrow".into(), cnr_db: Some(20.0), fading: None, seed: 1, detector: Detector::default() }
+        Self {
+            mode: "narrow".into(),
+            cnr_db: Some(20.0),
+            fading: None,
+            seed: 1,
+            detector: Detector::default(),
+            topology: Topology::pair(),
+        }
     }
 }
 
@@ -231,11 +258,7 @@ impl Pair {
     /// checked first, since `transmit` panics on a channel that `FmChannelConfig::check`
     /// refuses.
     pub fn new(cfg: &PairConfig) -> Result<Self, ConfigError> {
-        Self::with_topology(cfg, cfg.topology())
-    }
-
-    /// [`Pair::new`] with the stations of `topology` instead of the config's.
-    pub(crate) fn with_topology(cfg: &PairConfig, topology: Topology) -> Result<Self, ConfigError> {
+        let topology = cfg.topology.clone();
         topology.check().map_err(ConfigError::Topology)?;
         let unknown = || ConfigError::UnknownMode(cfg.mode.clone());
         let params = OfdmParams::by_name(&cfg.mode).ok_or_else(unknown)?;
@@ -252,9 +275,17 @@ impl Pair {
         let modem = Arc::new(Modem::new(params, TXDELAY_S).with_detector(cfg.detector));
         let link = LinkConfig::default();
         let seed = (cfg.seed as u32).wrapping_mul(2);
+        // sim-pair gives A seed + 1, B seed + 2 and its n-th digipeater seed + 2 + n,
+        // which for D at index 2 is seed + 3.
         let stations: Vec<Station> = (0u32..)
-            .zip(&topology.names)
-            .map(|(i, name)| Station::new(name, modem.clone(), link.clone(), seed.wrapping_add(i + 1)))
+            .zip(topology.names.iter().zip(&topology.digi))
+            .map(|(i, (name, digi))| {
+                let mut s = Station::new(name, modem.clone(), link.clone(), seed.wrapping_add(i + 1));
+                if let Some(call) = digi {
+                    s.set_digi(std::slice::from_ref(call));
+                }
+                s
+            })
             .collect();
         let n = stations.len();
         Ok(Self {
@@ -411,19 +442,17 @@ mod tests {
         Event::Host { t: 1.0, station: B, name: "B".into(), out: HostOut::Data(d.to_vec()) }.to_string()
     }
 
-    const D: usize = 2;
-
-    /// A chain A - D - B: D hears both ends, which do not hear each other.
+    /// [`Topology::chain`] with D no digipeater.
     fn chain() -> Topology {
-        Topology {
-            names: vec!["A".into(), "B".into(), "D".into()],
-            hears: vec![vec![false, false, true], vec![false, false, true], vec![true, true, false]],
-            order: vec![A, D, B],
-        }
+        Topology { digi: vec![None; 3], ..Topology::chain("LA3DDD") }
+    }
+
+    fn with(topology: Topology) -> Result<Pair, ConfigError> {
+        Pair::new(&PairConfig { topology, ..PairConfig::default() })
     }
 
     fn chain_pair() -> Pair {
-        let mut pair = Pair::with_topology(&PairConfig::default(), chain()).unwrap();
+        let mut pair = with(chain()).unwrap();
         for (i, call) in [(A, "LA1AAA"), (B, "LA2BBB"), (D, "LA3DDD")] {
             pair.host_line(i, &format!("MYCALL {call}"));
         }
@@ -450,7 +479,7 @@ mod tests {
 
     #[test]
     fn a_topology_the_pair_cannot_run_is_refused() {
-        let refused = |t: Topology| Pair::with_topology(&PairConfig::default(), t).err();
+        let refused = |t: Topology| with(t).err();
         let mut alone = Topology::pair();
         alone.names.truncate(1);
         let mut ragged = chain();
@@ -468,6 +497,10 @@ mod tests {
         let mut unheard = chain();
         unheard.hears[A][D] = false;
         unheard.hears[B][D] = false;
+        let mut short_digi = chain();
+        short_digi.digi.pop();
+        let mut empty_call = chain();
+        empty_call.digi[D] = Some(String::new());
         for (t, why) in [
             (alone, "1 stations"),
             (swapped, "stations 0 and 1 must be A and B, not [\"B\", \"A\"]"),
@@ -477,6 +510,8 @@ mod tests {
             (ragged, "hears is not 3 by 3"),
             (deaf_to_self, "station 2 hears itself"),
             (twice, "order [0, 2, 2]"),
+            (short_digi, "digi has 2 entries, not 3"),
+            (empty_call, "digipeater 2 has an empty call"),
         ] {
             let e = refused(t).map(|e| e.to_string()).unwrap_or_default();
             assert!(e.contains(why), "{why}: {e}");
@@ -522,7 +557,7 @@ mod tests {
             hears: vec![vec![false, true, false], vec![false, false, true], vec![true, false, false]],
             ..chain()
         };
-        let mut pair = Pair::with_topology(&PairConfig::default(), topology).unwrap();
+        let mut pair = with(topology).unwrap();
         pair.host_line(A, "MYCALL LA1AAA");
         pair.host_line(A, "CONNECT LA1AAA LA2BBB");
         let (events, _) = run(&mut pair, 2.5);

@@ -31,7 +31,7 @@ const SOUND_CHOICES: SoundChoice[] = ["off", "mono", "stereo"];
 /// The scenario the page opens on: its first run already shows losses.
 const FIRST_SCENARIO = "marginal";
 
-/// A scenario played by two stations; its defaults load into the controls when picked.
+/// A scenario played by vardeFM stations; its defaults load into the controls when picked.
 export function NetSim() {
   /// Undefined until the worker has listed them.
   const scenarios = useSignal<ScenarioInfo[] | undefined>(undefined);
@@ -286,9 +286,9 @@ export function NetSim() {
   return (
     <>
       <p class="intro">
-        Two vardeFM stations play a scenario over a simulated FM channel. Picking a scenario loads
-        its defaults. The sound is what a receiver on the channel hears; in stereo, A is left and B
-        is right.
+        vardeFM stations play a scenario over a simulated FM channel. Picking a scenario loads its
+        defaults. The sound is what a receiver on the channel hears; in stereo, A is left, B is
+        right and any other station is in the centre.
       </p>
       <div class="controls">
         <div class="scenario">
@@ -410,6 +410,9 @@ export function NetSim() {
           <span class="busy">channel busy</span>
           <span class="failed">header decoded, codewords failed</span>
           <span class="missed">missed (not detected, or its header failed)</span>
+          {drawn?.digi.some((call) => call !== null) && (
+            <span class="repeat">repeated by a digipeater</span>
+          )}
         </figcaption>
       </figure>
       <Log lines={lines.value} />
