@@ -25,7 +25,7 @@ const SOUND_CHOICES: SoundChoice[] = ["off", "mono", "stereo"];
 const FIRST_SCENARIO = "marginal";
 
 /// A scenario played by two stations; its defaults load into the controls when picked.
-export function Demo() {
+export function NetSim() {
   /// Undefined until the worker has listed them.
   const scenarios = useSignal<ScenarioInfo[] | undefined>(undefined);
   const scenario = useSignal<ScenarioInfo | undefined>(undefined);
