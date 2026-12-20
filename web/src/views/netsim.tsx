@@ -52,8 +52,8 @@ export function NetSim() {
   /// The stations of the run that made `events`; undefined before the first run.
   const ran = useSignal<Stations | undefined>(undefined);
   const now = useSignal(0);
-  const sound = useSignal(false);
-  const stereo = useSignal(true);
+  const sound = useSignal<SoundChoice>("off");
+  const soundOn = () => sound.value !== "off";
   const session = useRef<number | undefined>(undefined);
   /// Why the scenarios could not be listed; undefined while they load or once they have.
   const listError = useSignal<string | undefined>(undefined);
@@ -110,7 +110,7 @@ export function NetSim() {
   const hold = useRef(new Hold());
   /// Simulated time the worker has reached, seconds.
   const reached = useRef(0);
-  const holding = () => sendsAudio(speed.value, sound.value) && player.current !== undefined;
+  const holding = () => sendsAudio(speed.value, soundOn()) && player.current !== undefined;
 
   const show = (r: Released) => {
     if (r.events.length > 0) {
@@ -179,7 +179,7 @@ export function NetSim() {
         `fading ${fading.value ?? "none"}, detector ${detector.value}, seed ${seed.value}, ` +
         `speed ${speedText(speed.value)}, building modem...`,
     );
-    const config = toConfig(controls, scenario.value.name, speed.value, sound.value);
+    const config = toConfig(controls, scenario.value.name, speed.value, soundOn());
     session.current = engine.open(config, (m) => {
       switch (m.kind) {
         case "built":
@@ -195,7 +195,7 @@ export function NetSim() {
           }
           break;
         case "audio":
-          if (sound.value) player.current?.play(m);
+          if (soundOn()) player.current?.play(m);
           break;
         case "end":
           if (holding()) {
@@ -232,12 +232,9 @@ export function NetSim() {
   /// Mono and stereo switch in the player alone: the worker always sends both channels.
   const changeSound = (choice: SoundChoice) => {
     const on = choice !== "off";
-    if (on) {
-      stereo.value = choice === "stereo";
-      player.current?.setMono(!stereo.value);
-    }
-    const changed = on !== sound.value;
-    sound.value = on;
+    const changed = on !== soundOn();
+    sound.value = choice;
+    if (on) player.current?.setMono(choice === "mono");
     if (changed && on) {
       if (!startPlayer()) return;
       player.current?.resume();
@@ -255,7 +252,7 @@ export function NetSim() {
     if (player.current) return true;
     const fail = (err: unknown) => {
       print(`sound failed: ${err instanceof Error ? err.message : String(err)}`);
-      sound.value = false;
+      sound.value = "off";
       releaseAll();
       player.current?.close();
       player.current = undefined;
@@ -267,7 +264,7 @@ export function NetSim() {
         if (player.current === p) fail(err);
       };
       p.onPlayed = played;
-      p.setMono(!stereo.value);
+      p.setMono(sound.value === "mono");
       if (sendsAudio(speed.value, true)) p.setRate(speed.value);
       player.current = p;
       p.ready.catch((err: unknown) => {
@@ -378,7 +375,7 @@ export function NetSim() {
                   type="radio"
                   name="sound"
                   value={choice}
-                  checked={choice === (!sound.value ? "off" : stereo.value ? "stereo" : "mono")}
+                  checked={choice === sound.value}
                   onChange={() => changeSound(choice)}
                 />
                 {choice}
@@ -398,7 +395,7 @@ export function NetSim() {
       </div>
       <figure class="card">
         {drawn ? (
-          <Timeline events={events.value} now={now.value} stations={drawn} />
+          <Timeline events={events.value} now={now} stations={drawn} />
         ) : (
           // Holds the place of two lanes while the scenarios load, so the page does not jump.
           <svg class="timeline" width="100%" height={height(2)} />
