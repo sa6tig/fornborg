@@ -1,9 +1,26 @@
 import { describe, expect, it } from "vitest";
 import type { BurstMeta } from "../messages";
-import { canvasHeight, cellAt, fitRows, frameAt, geometry, parsePalette, stftBin, stftRect, symbolCount } from "./burst-draw";
+import {
+  canvasHeight,
+  cellAt,
+  fitRows,
+  frameAt,
+  geometry,
+  parsePalette,
+  stftBin,
+  stftRect,
+  symbolCount,
+} from "./burst-draw";
 
 /// The parts of a burst's meta the geometry reads, for a mode at 48 kHz.
-const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, leader: number, header: number): BurstMeta => {
+const meta = (
+  nfft: number,
+  ncp: number,
+  firstBin: number,
+  numCarriers: number,
+  leader: number,
+  header: number,
+): BurstMeta => {
   const m = {
     fsHz: 48000,
     firstBin,
@@ -13,7 +30,13 @@ const meta = (nfft: number, ncp: number, firstBin: number, numCarriers: number, 
     leaderSymbols: leader,
     headerSymbols: header,
     payloadSymbols: 24,
-    stft: { hop: nfft / 16, window: nfft, frames: 0, bins: 8 * (firstBin + numCarriers + 8), binHz: 48000 / nfft / 8 },
+    stft: {
+      hop: nfft / 16,
+      window: nfft,
+      frames: 0,
+      bins: 8 * (firstBin + numCarriers + 8),
+      binHz: 48000 / nfft / 8,
+    },
   } as unknown as BurstMeta;
   m.samples = symbolCount(m) * m.symbolLen;
   return m;
@@ -41,14 +64,19 @@ describe("burst geometry", () => {
     }
 
     it(`draws each carrier's own spectrogram bin over the carrier's centre (${mode})`, () => {
-      const withFrames = { ...m, stft: { ...m.stft, frames: (m.samples - m.stft.window) / m.stft.hop + 1 } };
+      const withFrames = {
+        ...m,
+        stft: { ...m.stft, frames: (m.samples - m.stft.window) / m.stft.hop + 1 },
+      };
       const g = geometry(withFrames, 760, canvasHeight(withFrames, true), true);
       const r = stftRect(g, withFrames);
       expect(r).toBeDefined();
       if (!r) return;
       for (let k = 0; k < m.numCarriers; k++) {
         const column = r.x0 + ((stftBin(m, k) + 0.5) / m.stft.bins) * (r.x1 - r.x0);
-        const centre = g.left + (((m.firstBin + k) * m.binHz - g.fLow) / (g.fHigh - g.fLow)) * (g.right - g.left);
+        const centre =
+          g.left +
+          (((m.firstBin + k) * m.binHz - g.fLow) / (g.fHigh - g.fLow)) * (g.right - g.left);
         expect(column).toBeCloseTo(centre, 6);
       }
     });
@@ -67,7 +95,8 @@ describe("burst geometry", () => {
     it(`finds no cell outside the carriers or the plot (${mode})`, () => {
       const g = geometry(m, 760, canvasHeight(m, true), true);
       const y = (g.top + g.bottom) / 2;
-      const below = g.left + ((m.firstBin - 1) * m.binHz - g.fLow) / (g.fHigh - g.fLow) * (g.right - g.left);
+      const below =
+        g.left + (((m.firstBin - 1) * m.binHz - g.fLow) / (g.fHigh - g.fLow)) * (g.right - g.left);
       expect(cellAt(g, m, below, y)).toBeUndefined();
       expect(cellAt(g, m, g.left - 1, y)).toBeUndefined();
       expect(cellAt(g, m, (g.left + g.right) / 2, g.bottom + 1)).toBeUndefined();
@@ -114,7 +143,10 @@ describe("spectrogram frames", () => {
 describe("spectrogram rows", () => {
   const bins = 2;
   // Frame f reads f dB in bin 0 and -f dB in bin 1.
-  const db = Float32Array.from({ length: 10 * bins }, (_, i) => (i % 2 === 0 ? 1 : -1) * Math.floor(i / bins));
+  const db = Float32Array.from(
+    { length: 10 * bins },
+    (_, i) => (i % 2 === 0 ? 1 : -1) * Math.floor(i / bins),
+  );
 
   it("keeps the frames as they are when they fit", () => {
     const fit = fitRows(db, bins, 10, 3, 7);
@@ -123,17 +155,24 @@ describe("spectrogram rows", () => {
   });
 
   it("gives each row the mean power of its frames, every frame used once", () => {
-    const mean = (fs: number[], sign: number) => 10 * Math.log10(fs.reduce((s, f) => s + 10 ** ((sign * f) / 10), 0) / fs.length);
+    const mean = (fs: number[], sign: number) =>
+      10 * Math.log10(fs.reduce((s, f) => s + 10 ** ((sign * f) / 10), 0) / fs.length);
     const fit = fitRows(db, bins, 10, 0, 3);
     expect(fit.rows).toBe(3);
     // Frames 0 to 9 into 3 rows: the split is uneven, and frame 9 still counts.
-    const want = [[0, 1, 2], [3, 4, 5], [6, 7, 8, 9]].flatMap((fs) => [mean(fs, 1), mean(fs, -1)]);
+    const want = [
+      [0, 1, 2],
+      [3, 4, 5],
+      [6, 7, 8, 9],
+    ].flatMap((fs) => [mean(fs, 1), mean(fs, -1)]);
     fit.db.forEach((d, i) => expect(d).toBeCloseTo(want[i], 4));
   });
 
   it("uses only the frames the meta counts", () => {
     const fit = fitRows(db, bins, 6, 0, 2);
-    expect(Array.from(fit.db)).toEqual(Array.from(fitRows(db.subarray(0, 6 * bins), bins, 6, 0, 2).db));
+    expect(Array.from(fit.db)).toEqual(
+      Array.from(fitRows(db.subarray(0, 6 * bins), bins, 6, 0, 2).db),
+    );
     expect(fitRows(db, bins, 6, 2, 7).db.length).toBe(4 * bins);
   });
 
@@ -171,7 +210,10 @@ describe("burst palette", () => {
     expect(Object.keys(p.roles)).not.toContain("preamble-a-empty");
     expect(p.trace).toBe("#cb4b16");
     expect(p.font).toBe("10px sans-serif");
-    expect(p.cmap).toEqual([[0, 0, 0], [255, 255, 255]]);
+    expect(p.cmap).toEqual([
+      [0, 0, 0],
+      [255, 255, 255],
+    ]);
   });
 
   it("refuses a palette with a missing colour, naming it", () => {

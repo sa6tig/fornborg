@@ -46,8 +46,26 @@ export const STATION_NAMES = ["A", "B"];
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
   | { kind: "data"; t: number; station: number; bytes: number; text: string }
-  | { kind: "tx"; t: number; station: number; burst: string; level: number; ncw: number; seconds: number; text: string }
-  | { kind: "rx"; t: number; station: number; burst: string; ncw: number; ok: number; snr_db: number; text: string };
+  | {
+      kind: "tx";
+      t: number;
+      station: number;
+      burst: string;
+      level: number;
+      ncw: number;
+      seconds: number;
+      text: string;
+    }
+  | {
+      kind: "rx";
+      t: number;
+      station: number;
+      burst: string;
+      ncw: number;
+      ok: number;
+      snr_db: number;
+      text: string;
+    };
 
 /// What a burst request names: one burst of `ncw` codewords at `level` (0 to 6) in `mode`.
 export type BurstRequest = { mode: string; level: number; ncw: number };
@@ -64,7 +82,13 @@ export type StftInfo = { hop: number; window: number; frames: number; bins: numb
 /// payload is coded. Each codeword sends `codeBits` bits: its `infoBits` scrambled
 /// information bits first, then parity. `dataBytes`: the payload's data bytes per
 /// codeword, before its CRC-32; the header's 12 packed bytes.
-export type CodingInfo = { codewords: number; infoBits: number; dataBytes: number; codeBits: number; bitsPerPoint: number };
+export type CodingInfo = {
+  codewords: number;
+  infoBits: number;
+  dataBytes: number;
+  codeBits: number;
+  bitsPerPoint: number;
+};
 
 /// Mirrors `JsBurstMeta` in `crates/fornborg-wasm/src/lib.rs`. Frequencies in Hz,
 /// lengths in samples at `fs`, symbol counts per part in the order sent: leader,
@@ -92,7 +116,8 @@ export type BurstMeta = {
 };
 
 /// The roles a cell can play: the names of `Role` in `crates/fornborg-core/src/anatomy.rs`.
-export type Role = "leader" | "preamble-a" | "preamble-a-empty" | "preamble-b" | "pilot" | "header" | "payload";
+export type Role =
+  "leader" | "preamble-a" | "preamble-a-empty" | "preamble-b" | "pilot" | "header" | "payload";
 
 /// One transmitted burst, measured. `roles` and `magnitudeDb` hold one value per cell,
 /// symbol by symbol, `meta.numCarriers` per symbol; `stftDb` holds `meta.stft.bins`
@@ -171,4 +196,5 @@ export type ToPlayer =
 /// sample to play, seconds, as the worklet hands samples to the output; sent when
 /// it changes. `epoch` is that of the last flush, so the page can drop reports
 /// sent before it. `error`: a message from the page was refused.
-export type FromPlayer = { kind: "played"; t: number; epoch: number } | { kind: "error"; message: string };
+export type FromPlayer =
+  { kind: "played"; t: number; epoch: number } | { kind: "error"; message: string };

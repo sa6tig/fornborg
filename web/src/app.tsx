@@ -28,7 +28,11 @@ export function App() {
         </div>
         <nav class="views" aria-label="Views">
           {Object.entries(ROUTES).map(([path, r]) => (
-            <a key={path} href={`#${path}`} aria-current={path === route.value ? "page" : undefined}>
+            <a
+              key={path}
+              href={`#${path}`}
+              aria-current={path === route.value ? "page" : undefined}
+            >
               {r.title}
             </a>
           ))}
@@ -36,9 +40,15 @@ export function App() {
         <footer class="credits">
           <span>{COPYRIGHT}</span>
           <span>
-            Built on <a href={LINKS.vardeFM} target="_blank" rel="noreferrer">vardeFM</a> by LB1DK
+            Built on{" "}
+            <a href={LINKS.vardeFM} target="_blank" rel="noreferrer">
+              vardeFM
+            </a>{" "}
+            by LB1DK
           </span>
-          <a href={LINKS.fornborg} target="_blank" rel="noreferrer">fornborg on GitHub</a>
+          <a href={LINKS.fornborg} target="_blank" rel="noreferrer">
+            fornborg on GitHub
+          </a>
         </footer>
       </aside>
       <main class="view">

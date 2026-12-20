@@ -12,7 +12,13 @@ const tx = (t: number, station: number, burst: string, ncw: number): JsEvent => 
   seconds: 0.5,
   text: "",
 });
-const data = (t: number, station: number, bytes: number): JsEvent => ({ kind: "data", t, station, bytes, text: "" });
+const data = (t: number, station: number, bytes: number): JsEvent => ({
+  kind: "data",
+  t,
+  station,
+  bytes,
+  text: "",
+});
 
 describe("goodput", () => {
   it("counts payload bytes from the first codeword-carrying burst of the sender to the last delivery", () => {

@@ -174,7 +174,11 @@ let transfers: Transferable[][];
 const QUIET_MS = 60;
 const quiet = () => new Promise((r) => setTimeout(r, QUIET_MS));
 
-const config = (speed: number, sound = false, scenario: string | null = "clean"): SessionConfig => ({
+const config = (
+  speed: number,
+  sound = false,
+  scenario: string | null = "clean",
+): SessionConfig => ({
   scenario,
   mode: "narrow",
   seed: 1,
@@ -270,7 +274,11 @@ describe("worker", () => {
     wasm.listThrows = true;
     await send({ kind: "scenarios", id: 1 });
     expect(posted).toEqual([
-      { id: 1, kind: "error", message: 'Error: scenario "quiet": its default channel is noiseless' },
+      {
+        id: 1,
+        kind: "error",
+        message: 'Error: scenario "quiet": its default channel is noiseless',
+      },
     ]);
   });
 
@@ -280,7 +288,9 @@ describe("worker", () => {
     await send({ kind: "scenarios", id: 2 });
     const count = posted.length;
 
-    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true));
+    await vi.waitFor(() =>
+      expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true),
+    );
     expect(wasm.sessions[0].freed).toBe(false);
   });
 
@@ -435,25 +445,32 @@ describe("worker", () => {
     expect(wasm.sessions[0].freed).toBe(false);
   });
 
-  it.each([1, 2])("sends audio after each batch's events at speed %d with sound on", async (speed) => {
-    wasm.steps = Infinity;
-    await send({ kind: "open", id: 1, config: config(speed, true) });
-    await vi.waitFor(() => expect(audio().length).toBeGreaterThan(2));
+  it.each([1, 2])(
+    "sends audio after each batch's events at speed %d with sound on",
+    async (speed) => {
+      wasm.steps = Infinity;
+      await send({ kind: "open", id: 1, config: config(speed, true) });
+      await vi.waitFor(() => expect(audio().length).toBeGreaterThan(2));
 
-    posted.forEach((m, i) => {
-      if (m.kind !== "audio") return;
-      const before = posted[i - 1];
-      expect(before.kind).toBe("events");
-      if (before.kind !== "events") return;
-      expect(m.channels).toBe(CHANNELS);
-      // The audio covers exactly the steps of the events before it.
-      expect(m.t + m.samples.length / CHANNELS / 48000).toBeCloseTo(before.now, 9);
-      expect(transfers[i]).toEqual([m.samples.buffer]);
-    });
-    const runs = audio();
-    runs.slice(1).forEach((m, i) => expect(m.t).toBeCloseTo(runs[i].t + runs[i].samples.length / CHANNELS / 48000, 9));
-    expect(runs[0].t).toBe(0);
-  });
+      posted.forEach((m, i) => {
+        if (m.kind !== "audio") return;
+        const before = posted[i - 1];
+        expect(before.kind).toBe("events");
+        if (before.kind !== "events") return;
+        expect(m.channels).toBe(CHANNELS);
+        // The audio covers exactly the steps of the events before it.
+        expect(m.t + m.samples.length / CHANNELS / 48000).toBeCloseTo(before.now, 9);
+        expect(transfers[i]).toEqual([m.samples.buffer]);
+      });
+      const runs = audio();
+      runs
+        .slice(1)
+        .forEach((m, i) =>
+          expect(m.t).toBeCloseTo(runs[i].t + runs[i].samples.length / CHANNELS / 48000, 9),
+        );
+      expect(runs[0].t).toBe(0);
+    },
+  );
 
   it("sends no audio at speed 5 with sound on", async () => {
     wasm.steps = Infinity;
@@ -534,7 +551,17 @@ describe("worker", () => {
     expect(reply.burst.scrambleBits).toEqual(new Uint8Array(5).fill(1));
     expect(reply.burst.bitCells).toEqual(new Uint32Array([0, 8, 16, 24, 32, 40, 48]));
     const b = reply.burst;
-    const arrays = [b.roles, b.magnitudeDb, b.stftDb, b.cellBits, b.ideal, b.equalised, b.dataBits, b.scrambleBits, b.bitCells];
+    const arrays = [
+      b.roles,
+      b.magnitudeDb,
+      b.stftDb,
+      b.cellBits,
+      b.ideal,
+      b.equalised,
+      b.dataBits,
+      b.scrambleBits,
+      b.bitCells,
+    ];
     expect(transfers[0]).toEqual(arrays.map((a) => a.buffer));
     expect(wasm.bursts[0].freed).toBe(true);
     expect(wasm.sessions).toEqual([]);
@@ -580,7 +607,9 @@ describe("worker", () => {
     const count = posted.length;
 
     expect(bursts().map((m) => m.id)).toEqual([2]);
-    await vi.waitFor(() => expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true));
+    await vi.waitFor(() =>
+      expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true),
+    );
     expect(wasm.sessions[0].freed).toBe(false);
   });
 });

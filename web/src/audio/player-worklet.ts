@@ -19,7 +19,11 @@ const CAPACITY_S = 2;
 const CHANNELS = 2;
 
 class Player extends AudioWorkletProcessor {
-  private readonly ring = new Ring(Math.round(CAPACITY_S * sampleRate), Math.round(LEAD_S * sampleRate), CHANNELS);
+  private readonly ring = new Ring(
+    Math.round(CAPACITY_S * sampleRate),
+    Math.round(LEAD_S * sampleRate),
+    CHANNELS,
+  );
   private mono = false;
   private frames = 0;
   private reported: number | undefined;
@@ -42,7 +46,8 @@ class Player extends AudioWorkletProcessor {
   private handle(m: ToPlayer) {
     switch (m.kind) {
       case "audio":
-        if (m.channels !== CHANNELS) throw new Error(`audio of ${m.channels} channels; the player has ${CHANNELS}`);
+        if (m.channels !== CHANNELS)
+          throw new Error(`audio of ${m.channels} channels; the player has ${CHANNELS}`);
         this.ring.push(Math.round(m.t * sampleRate), m.samples);
         break;
       case "drain":
@@ -71,7 +76,11 @@ class Player extends AudioWorkletProcessor {
     if (this.frames >= REPORT_FRAMES && position !== undefined && position !== this.reported) {
       this.frames = 0;
       this.reported = position;
-      this.port.postMessage({ kind: "played", t: position / sampleRate, epoch: this.epoch } satisfies FromPlayer);
+      this.port.postMessage({
+        kind: "played",
+        t: position / sampleRate,
+        epoch: this.epoch,
+      } satisfies FromPlayer);
     }
     return true;
   }

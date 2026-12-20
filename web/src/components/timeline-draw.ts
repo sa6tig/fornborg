@@ -37,7 +37,11 @@ const label = (tx: Tx) => {
 const decodeOf = (tx: Tx, rxs: Rx[]) => {
   const end = tx.t + tx.seconds;
   return rxs.find(
-    (r) => r.station !== tx.station && r.burst === tx.burst && r.t >= end - STEP_S && r.t <= end + DECODE_WINDOW_S,
+    (r) =>
+      r.station !== tx.station &&
+      r.burst === tx.burst &&
+      r.t >= end - STEP_S &&
+      r.t <= end + DECODE_WINDOW_S,
   );
 };
 
@@ -151,7 +155,9 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
     }
   }
 
-  parts.push(`<line class="axis" x1="${LEFT}" x2="${width - RIGHT}" y1="${AXIS_Y}" y2="${AXIS_Y}"/>`);
+  parts.push(
+    `<line class="axis" x1="${LEFT}" x2="${width - RIGHT}" y1="${AXIS_Y}" y2="${AXIS_Y}"/>`,
+  );
   const every = span > 30 ? 5 : 1;
   for (let s = 0; s <= span; s += every) {
     parts.push(
