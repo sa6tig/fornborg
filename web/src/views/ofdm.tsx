@@ -114,8 +114,8 @@ export function Ofdm() {
       <p class="intro">
         One vardeFM burst, built from a fixed English text, laid out as the transmitter sends it. Frequency
         runs across, time runs down. Each row is one OFDM symbol, each column one subcarrier, and each cell
-        is one subcarrier in one symbol: one constellation point. The sections below follow how the burst is
-        built, from the text out to the radio.
+        is one subcarrier in one symbol. The sections below follow how the burst is built, from the text out to
+        the radio.
       </p>
       <div class="controls">
         <label>
@@ -583,18 +583,19 @@ function Explainer() {
         <h2>LDPC coding</h2>
         <p>
           Forward error correction lets the decoder repair bits that arrive wrong. vardeFM uses irregular
-          repeat-accumulate (IRA) LDPC codes: one per speed level and one for the header. Each parity bit is the XOR of
-          many information bits, so every information bit is checked by several parity bits, and a wrong bit is
-          outvoted by the checks it is in. The receiver decodes iteratively (layered offset min-sum). The code is
-          systematic: the codeword is the scrambled information bits, unchanged, followed by the parity bits; the
-          interleaver then mixes them. A faster level keeps more information bits and fewer parity bits, from rate 1/2
-          to rate 5/6.
+          repeat-accumulate (IRA) LDPC codes: one per code rate, four in all, and one for the header. Each parity
+          check ties a few information bits to the parity bits, and every information bit sits in several checks, so
+          a wrong bit is outvoted by the checks it is in. The receiver decodes iteratively (layered offset min-sum).
+          The code is systematic: the codeword is the scrambled information bits, unchanged, followed by the parity
+          bits; the interleaver then mixes them. Each speed level pairs a constellation with a code rate, from 1/2 to
+          5/6; a higher rate keeps more information bits and fewer parity bits.
         </p>
       </section>
       <section>
         <h2>Bits to points</h2>
         <p>
           Each cell, one subcarrier in one OFDM symbol (one square of the grid above), carries one constellation point.
+          Only header and payload cells carry data; the others send known or filler points.
           An interleaver shuffles the coded bits of all the burst's codewords together and deals them out over the
           payload cells: a point's bits first, then the next carrier, then the next symbol. A fade or a click that hits
           neighbouring cells so damages a few bits of many codewords, which the decoder can repair, instead of many
@@ -652,7 +653,8 @@ function Explainer() {
           Trace lights up the cells that send one byte's 8 bits, a whole codeword, or the header. Because the code is
           systematic, a byte's bits go on air as they are after scrambling; the table shows each bit before and after,
           and the cell and point bit that carry it. A byte's 8 bits land far apart in the burst: that is the
-          interleaver at work. Parity bits belong to no byte, so only a whole codeword shows them.
+          interleaver at work. Hover a cell to see the same for every bit of its point. Parity bits belong to no
+          byte, so only a whole codeword shows them.
         </p>
       </section>
     </div>
