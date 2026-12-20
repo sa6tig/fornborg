@@ -65,7 +65,9 @@ jobs:
     needs: [check, zizmor]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: production
+    environment:
+      name: production
+      url: https://fornborg.sa6tig.com
     concurrency:
       group: deploy
       cancel-in-progress: false

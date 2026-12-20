@@ -3,5 +3,8 @@
 name = "fornborg"
 compatibility_date = "2026-12-01"
 
+# Deploy creates the DNS record and certificate; a record of this name made by hand blocks it.
+routes = [{ pattern = "fornborg.sa6tig.com", custom_domain = true }]
+
 [assets]
 directory = "./web/dist"
