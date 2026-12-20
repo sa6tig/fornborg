@@ -10,8 +10,11 @@ const STEP_S = 0.01;
 /// The Rx can fall exactly one step before the end, and the float sum
 /// `t + seconds - STEP_S` can round to just above it.
 const ROUNDING_S = 1e-6;
-/// The axis shows at least this much, and grows once the session is longer.
-const MIN_SPAN_S = 5;
+/// The axis shows at least this much, so the first bursts do not fill the whole width.
+const MIN_SPAN_S = 4;
+/// Past the minimum the axis keeps this much room right of `now`, so it rescales
+/// continuously and a quiet stretch still shows movement instead of a stalled playhead.
+const HEADROOM_S = 1;
 
 const LANE_Y = [16, 82];
 const LANE_H = 26;
@@ -89,7 +92,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 /// Draws the whole session so far into `svg`, scaled to fit its width.
 export function draw(svg: SVGSVGElement, events: JsEvent[], now: number) {
   const width = svg.clientWidth || 800;
-  const span = Math.max(now, MIN_SPAN_S);
+  const span = Math.max(now + HEADROOM_S, MIN_SPAN_S);
   const x = (t: number) => LEFT + (t / span) * (width - LEFT - RIGHT);
   const txs = events.filter((e): e is Tx => e.kind === "tx");
   const rxs = events.filter((e): e is Rx => e.kind === "rx");
