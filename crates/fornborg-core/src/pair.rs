@@ -1,9 +1,11 @@
 //! Two stations, A and B, joined by the FM channel simulator.
 //!
 //! A stopgap copy of the stepping of `vardefm-tnc/src/simpair.rs` (sim-pair), without
-//! its TCP ports, thread, pacing and recording. Like sim-pair it steps any number of
-//! stations, each transmission reaching every station that hears the sender; only the
-//! plain pair is built. Seeds are derived as sim-pair derives them.
+//! its TCP ports, thread, pacing and recording. Like sim-pair, the stepping takes any
+//! number of stations and sends each transmission to every station that hears the
+//! sender. Only the plain pair is built, and the rest assumes it: the names in the log,
+//! `A` and `B`, the monitor channels and the channel noise seeds. Seeds are derived as
+//! sim-pair derives them for a pair.
 
 use std::sync::Arc;
 use vardefm_engine::{HostOut, Station, TxStart};
@@ -256,8 +258,8 @@ impl Pair {
                 }
             }
             self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
-            // In the pair, A and B each hear only the other, whose channel is its index.
-            if let Some(frames) = frames.as_mut().filter(|_| i < CHANNELS) {
+            if let Some(frames) = &mut frames {
+                // Station i hears the other station's transmission, whose channel is its index.
                 let ch = 1 - i;
                 frames.as_chunks_mut::<CHANNELS>().0.iter_mut().zip(&chunk).for_each(|(f, x)| f[ch] = x * MONITOR_GAIN);
             }
@@ -281,11 +283,8 @@ impl Pair {
     }
 
     fn start_tx(&mut self, i: usize, tx: TxStart) {
-        let n = self.stations.len();
-        let base = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
-        for j in (0..n).filter(|&j| Self::hears(j, i)) {
-            // Each receiver gets its own noise; the pair keeps sim-pair's pair seeds.
-            let seed = if n == 2 { base } else { base.wrapping_mul(8).wrapping_add(j as u64) };
+        let seed = self.seed.wrapping_mul(100_000).wrapping_add(self.tx_count);
+        for j in (0..self.stations.len()).filter(|&j| Self::hears(j, i)) {
             let channel = FmChannelConfig { seed, ..self.channel.clone() };
             self.incoming[j].push((self.t, transmit(&channel, &tx.audio)));
         }
