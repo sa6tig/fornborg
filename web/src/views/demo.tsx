@@ -13,6 +13,10 @@ import { type Detector, type JsEvent, type ScenarioInfo, sendsAudio } from "../m
 const SPEEDS = [1, 2, 5, 10, 0];
 const speedText = (speed: number) => (speed > 0 ? `${speed}x` : "max");
 
+/// Always 7 characters, so the label does not shift as the slider steps: one decimal, and a
+/// figure space (as wide as a digit) in front of values below 10.
+const cnrText = (db: number) => `${db.toFixed(1).padStart(4, "\u2007")} dB`;
+
 /// The sound control's choices. Stereo puts A's transmissions left and B's right.
 type SoundChoice = "off" | "mono" | "stereo";
 const SOUND_CHOICES: SoundChoice[] = ["off", "mono", "stereo"];
@@ -322,7 +326,7 @@ export function Demo() {
               disabled={running}
               onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
             />
-            <output>{cnrDb} dB</output>
+            <output>{cnrText(cnrDb.value)}</output>
           </span>
         </label>
         <label>

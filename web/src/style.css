@@ -408,7 +408,9 @@ input[type="checkbox"] {
 .controls output {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  min-width: 4.5ch;
+  /* Fits the widest value, "12.5 dB", so the slider beside it keeps its width. */
+  flex: none;
+  min-width: 7ch;
 }
 
 .controls .actions {
