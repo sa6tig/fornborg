@@ -59,6 +59,9 @@ export const sendsAudio = (speed: number, sound: boolean) => sound && (speed ===
 /// `station` indexes `Stations.names`. `data`: `bytes` of payload reached the host of
 /// `station`. `repeat`: a digipeater repeats another station's burst. `addressee`: the
 /// station a burst is for, which the core infers; null where it found none.
+/// `miss`: a detection that did not become a burst, which noise can cause too;
+/// `start_s` is where the detector placed it, `stage` "header" or "demodulate", `snr_db`
+/// null if it did not demodulate.
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
   | { kind: "data"; t: number; station: number; bytes: number; text: string }
@@ -82,6 +85,15 @@ export type JsEvent =
       ncw: number;
       ok: number;
       snr_db: number;
+      text: string;
+    }
+  | {
+      kind: "miss";
+      t: number;
+      station: number;
+      start_s: number;
+      stage: string;
+      snr_db: number | null;
       text: string;
     };
 

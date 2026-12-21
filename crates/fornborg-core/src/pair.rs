@@ -21,7 +21,7 @@ use std::sync::Arc;
 use vardefm_engine::host::valid_call;
 use vardefm_engine::{HostOut, Station, TxStart};
 use vardefm_link::LinkConfig;
-use vardefm_modem::{Detector, Header, Modem, OfdmParams};
+use vardefm_modem::{Detector, Header, Modem, OfdmParams, RxEvent, RxMiss};
 use vardefm_sim::{transmit, Fading, FmChannelConfig};
 
 /// Samples per step: 10 ms at 48 kHz.
@@ -267,6 +267,9 @@ pub enum Event {
     Tx { t: f64, station: usize, name: Arc<str>, header: Header, seconds: f32, repeat: bool, addressee: Option<usize> },
     /// A station's receiver found a burst.
     Rx { t: f64, station: usize, name: Arc<str>, header: Header, codewords_ok: usize, snr_db: f32 },
+    /// A station's receiver detected a frame that did not become a burst. `t`: when it
+    /// gave up; `start_s`: where the detector placed preamble A. Noise can cause one too.
+    Miss { t: f64, station: usize, name: Arc<str>, start_s: f64, miss: RxMiss },
 }
 
 /// One log line, in the style of sim-pair's log.
@@ -294,6 +297,9 @@ impl std::fmt::Display for Event {
                 format!("{:?}", h.kind),
                 h.ncw
             ),
+            Event::Miss { t, name, start_s, miss, .. } => {
+                write!(f, "{t:8.2} s {name} miss  {miss} from {start_s:.2} s")
+            }
         }
     }
 }
@@ -506,11 +512,21 @@ impl Pair {
                 }
             }
             self.incoming[i].retain(|(s, audio)| s + audio.len() as u64 > b);
-            for burst in self.stations[i].rx_audio(now, &chunk) {
-                self.note_heard(i, burst.header);
-                let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
-                let (name, header, snr_db) = (self.names[i].clone(), burst.header, burst.snr_db);
-                events.push(Event::Rx { t: now, station: i, name, header, codewords_ok, snr_db });
+            let end_s = b as f64 / self.fs();
+            for e in self.stations[i].rx_audio(now, &chunk) {
+                let name = self.names[i].clone();
+                match e {
+                    RxEvent::Burst(burst) => {
+                        self.note_heard(i, burst.header);
+                        let codewords_ok = burst.payload.iter().filter(|p| p.is_some()).count();
+                        let (header, snr_db) = (burst.header, burst.snr_db);
+                        events.push(Event::Rx { t: now, station: i, name, header, codewords_ok, snr_db });
+                    }
+                    RxEvent::Miss(miss) => {
+                        let start_s = self.stations[i].rx_time(miss.start_sample, end_s);
+                        events.push(Event::Miss { t: now, station: i, name, start_s, miss });
+                    }
+                }
             }
         }
 
