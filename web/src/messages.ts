@@ -62,6 +62,10 @@ export const sendsAudio = (speed: number, sound: boolean) => sound && (speed ===
 /// `miss`: a detection that did not become a burst, which noise can cause too;
 /// `start_s` is where the detector placed it, `stage` "header" or "demodulate", `snr_db`
 /// null if it did not demodulate.
+/// Where a receiver gave up a detection: `header` failed its decode or CRC,
+/// `demodulate` started before the audio the receiver still held.
+export type MissStage = "header" | "demodulate";
+
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
   | { kind: "data"; t: number; station: number; bytes: number; text: string }
@@ -92,7 +96,7 @@ export type JsEvent =
       t: number;
       station: number;
       start_s: number;
-      stage: string;
+      stage: MissStage;
       snr_db: number | null;
       text: string;
     };

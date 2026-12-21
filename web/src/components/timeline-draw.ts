@@ -1,4 +1,4 @@
-import { type JsEvent, STEP_S, type Stations } from "../messages";
+import { type JsEvent, type MissStage, STEP_S, type Stations } from "../messages";
 
 type Tx = Extract<JsEvent, { kind: "tx" }>;
 type Rx = Extract<JsEvent, { kind: "rx" }>;
@@ -137,10 +137,19 @@ export function busySpans(events: JsEvent[], station: number, now: number): Span
 }
 
 /// The stage of the first miss at `station` that the detector placed inside `tx`, if any.
-export function missStage(tx: Tx, misses: Miss[], station: number): string | undefined {
-  const end = tx.t + tx.seconds;
-  return misses.find((m) => m.station === station && m.start_s >= tx.t && m.start_s < end)?.stage;
+/// `tx.t` is the start of a step and `start_s` an estimate, so the window has a step of
+/// slack on each side. Bursts that collide can share one miss; it is a fair reason for each.
+export function missStage(tx: Tx, misses: Miss[], station: number): MissStage | undefined {
+  const [t0, t1] = [tx.t - STEP_S, tx.t + tx.seconds + STEP_S];
+  return misses.find((m) => m.station === station && m.start_s >= t0 && m.start_s < t1)?.stage;
 }
+
+/// Why the addressee missed `tx`, in words.
+const WHY: Record<MissStage | "none", string> = {
+  header: "header failed",
+  demodulate: "not demodulated",
+  none: "not detected",
+};
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
@@ -190,10 +199,7 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
     const ty = y(tx.station);
     const to = tx.addressee === null ? "unknown" : esc(stations.names[tx.addressee] ?? "unknown");
     // A detector miss inside the burst at its addressee says why it was missed.
-    const why =
-      tx.addressee !== null && missStage(tx, misses, tx.addressee) !== undefined
-        ? "header failed"
-        : "not detected";
+    const why = WHY[(tx.addressee !== null && missStage(tx, misses, tx.addressee)) || "none"];
     const title =
       esc(tx.text) +
       `\nfor: ${to}${judged ? "" : ", not judged"}` +
@@ -234,7 +240,7 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
       const my = y(at);
       parts.push(
         `<path class="mark missed" d="M${mx} ${my + LANE_H + 2} l-4 7 h8 z"><title>missed: ${why}</title></path>`,
-        `<text class="note failed" x="${mx + 6}" y="${my + LANE_H + 10}">${why === "header failed" ? why : "missed"}</text>`,
+        `<text class="note failed" x="${mx + 6}" y="${my + LANE_H + 10}">${why === WHY.none ? "missed" : why}</text>`,
       );
     }
   }

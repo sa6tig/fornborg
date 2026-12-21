@@ -305,7 +305,8 @@ fn bystander_loses_bursts_for_b_that_c_decoded_and_c_never_transmits() {
 }
 
 /// Town-car's fading costs some headers. Each miss is placed inside a burst from a
-/// station that its receiver hears, and is reported after it starts.
+/// station that its receiver hears, and is reported after it starts. Noise can cause
+/// a miss outside any burst too; at the default seed none does.
 #[test]
 fn town_car_reports_header_misses_inside_bursts_it_hears() {
     let (_, log) = run("town-car", None);
