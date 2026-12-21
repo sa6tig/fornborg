@@ -477,6 +477,14 @@ input[type="checkbox"] {
   border: 2px dashed var(--fail);
 }
 
+.legend .miss::before {
+  content: "×";
+  width: auto;
+  height: auto;
+  font-weight: bold;
+  color: var(--fail-text);
+}
+
 .legend .unjudged::before {
   background: var(--tl-data);
   opacity: 0.45;
@@ -601,6 +609,13 @@ input[type="checkbox"] {
 
 .timeline .note.failed {
   fill: var(--fail-text);
+}
+
+/* A detection given up: a cross, so it reads apart from the decode triangles. */
+.timeline .miss {
+  fill: none;
+  stroke: var(--fail-text);
+  stroke-width: 1.5;
 }
 
 /* A decode at a station the burst is not for. */

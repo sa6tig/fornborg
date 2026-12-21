@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { JsEvent, Stations } from "../messages";
-import { assign, busySpans, draw, height, outcome } from "./timeline-draw";
+import type { JsEvent, MissStage, Stations } from "../messages";
+import { assign, busySpans, draw, height, missStage, outcome } from "./timeline-draw";
 
 const busy = (t: number, station: number, on: boolean): JsEvent => ({
   kind: "host",
@@ -26,6 +26,21 @@ const tx = (
   repeat,
   addressee,
   text: "",
+});
+
+const miss = (
+  t: number,
+  station: number,
+  start_s: number,
+  stage: MissStage = "header",
+): Extract<JsEvent, { kind: "miss" }> => ({
+  kind: "miss",
+  t,
+  station,
+  start_s,
+  stage,
+  snr_db: 1,
+  text: `miss from ${start_s}`,
 });
 
 const PAIR: Stations = {
@@ -116,6 +131,21 @@ const rx = (t: number, station: number, ok = 2): Extract<JsEvent, { kind: "rx" }
   ok,
   snr_db: 18,
   text: "",
+});
+
+describe("missStage", () => {
+  it("finds a miss placed inside the burst at the given station only", () => {
+    const burst = tx(1, 0, 0.5, false, 1);
+    expect(missStage(burst, [miss(1.6, 1, 1.1)], 1)).toBe("header");
+    expect(missStage(burst, [miss(1.6, 1, 1.1)], 0)).toBeUndefined();
+    expect(missStage(burst, [miss(1.6, 1, 0.98), miss(2.2, 1, 1.52)], 1)).toBeUndefined();
+  });
+
+  it("takes a miss placed up to a step outside the burst", () => {
+    const burst = tx(1, 0, 0.5, false, 1);
+    expect(missStage(burst, [miss(1.6, 1, 0.995, "demodulate")], 1)).toBe("demodulate");
+    expect(missStage(burst, [miss(1.6, 1, 1.505)], 1)).toBe("header");
+  });
 });
 
 describe("outcome", () => {
@@ -317,5 +347,24 @@ describe("draw", () => {
     // In the chain B does not hear A.
     const { html } = drawn([tx(1, 0, 0.5, false, 1)], 3, CHAIN);
     expect(html).toMatch(/<rect class="data unjudged" [^>]*><title>[^<]*for: B, not judged/);
+  });
+
+  it("crosses each miss low in its lane and says the header failed at the addressee", () => {
+    const { html } = drawn([tx(1, 0, 0.5, false, 1), miss(1.4, 1, 1.1)], 3, PAIR);
+    expect(html.match(/<path class="miss" d="M[\d.]+ (\d+)/)?.[1]).toBe("99");
+    expect(html).toContain("<title>missed: header failed</title>");
+    expect(html).toContain(">header failed</text>");
+  });
+
+  it("says not demodulated when the addressee gave up before the header", () => {
+    const { html } = drawn([tx(1, 0, 0.5, false, 1), miss(1.4, 1, 1.1, "demodulate")], 3, PAIR);
+    expect(html).toContain("<title>missed: not demodulated</title>");
+    expect(html).toContain(">not demodulated</text>");
+  });
+
+  it("calls a miss with no detection at the addressee not detected", () => {
+    const { html } = drawn([tx(1, 0, 0.5, false, 1)], 3, PAIR);
+    expect(html).toContain("<title>missed: not detected</title>");
+    expect(html).not.toContain('class="miss"');
   });
 });

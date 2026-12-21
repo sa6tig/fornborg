@@ -1,7 +1,8 @@
-import { type JsEvent, STEP_S, type Stations } from "../messages";
+import { type JsEvent, type MissStage, STEP_S, type Stations } from "../messages";
 
 type Tx = Extract<JsEvent, { kind: "tx" }>;
 type Rx = Extract<JsEvent, { kind: "rx" }>;
+type Miss = Extract<JsEvent, { kind: "miss" }>;
 
 /// A burst counts as not decoded if no Rx comes within this long after it ends.
 const DECODE_WINDOW_S = 0.5;
@@ -135,6 +136,21 @@ export function busySpans(events: JsEvent[], station: number, now: number): Span
   return out;
 }
 
+/// The stage of the first miss at `station` that the detector placed inside `tx`, if any.
+/// `tx.t` is the start of a step and `start_s` an estimate, so the window has a step of
+/// slack on each side. Bursts that collide can share one miss; it is a fair reason for each.
+export function missStage(tx: Tx, misses: Miss[], station: number): MissStage | undefined {
+  const [t0, t1] = [tx.t - STEP_S, tx.t + tx.seconds + STEP_S];
+  return misses.find((m) => m.station === station && m.start_s >= t0 && m.start_s < t1)?.stage;
+}
+
+/// Why the addressee missed `tx`, in words.
+const WHY: Record<MissStage | "none", string> = {
+  header: "header failed",
+  demodulate: "not demodulated",
+  none: "not detected",
+};
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 /// Draws the whole session so far into `svg`, scaled to fit its width, one lane per
@@ -152,6 +168,7 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
     events.filter((e): e is Rx => e.kind === "rx" && known(e)),
     stations,
   );
+  const misses = events.filter((e): e is Miss => e.kind === "miss" && known(e));
   const parts: string[] = [
     `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern>` +
       `<pattern id="tl-hatch-ack" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe on-ack" width="2" height="6"/></pattern></defs>`,
@@ -181,10 +198,12 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
     const [x0, x1] = [x(tx.t), x(Math.min(end, now))];
     const ty = y(tx.station);
     const to = tx.addressee === null ? "unknown" : esc(stations.names[tx.addressee] ?? "unknown");
+    // A detector miss inside the burst at its addressee says why it was missed.
+    const why = WHY[(tx.addressee !== null && missStage(tx, misses, tx.addressee)) || "none"];
     const title =
       esc(tx.text) +
       `\nfor: ${to}${judged ? "" : ", not judged"}` +
-      (missed ? "\nmissed: not detected or header failed" : "");
+      (missed ? `\nmissed: ${why}` : "");
     const box = `x="${x0}" y="${ty}" width="${Math.max(x1 - x0, 1)}" height="${LANE_H}"`;
     const cls = `${kind(tx)}${tx.repeat ? " repeat" : ""}${judged ? "" : " unjudged"}`;
     parts.push(`<rect class="${cls}" ${box}><title>${title}</title></rect>`);
@@ -220,10 +239,21 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
       const mx = x(end);
       const my = y(at);
       parts.push(
-        `<path class="mark missed" d="M${mx} ${my + LANE_H + 2} l-4 7 h8 z"><title>missed: not detected or header failed</title></path>`,
-        `<text class="note failed" x="${mx + 6}" y="${my + LANE_H + 10}">missed</text>`,
+        `<path class="mark missed" d="M${mx} ${my + LANE_H + 2} l-4 7 h8 z"><title>missed: ${why}</title></path>`,
+        `<text class="note failed" x="${mx + 6}" y="${my + LANE_H + 10}">${why === WHY.none ? "missed" : why}</text>`,
       );
     }
+  }
+
+  // A detection given up: a cross where the detector placed it, low in its station's lane,
+  // which is free then: a station does not receive while it transmits. Below the lane it
+  // would collide with the decode notes.
+  for (const m of misses) {
+    const mx = x(m.start_s);
+    const my = y(m.station) + LANE_H - 6;
+    parts.push(
+      `<path class="miss" d="M${mx - 3} ${my - 3} l6 6 m0 -6 l-6 6"><title>${esc(m.text)}</title></path>`,
+    );
   }
 
   const axis = axisY(stations.order.length);

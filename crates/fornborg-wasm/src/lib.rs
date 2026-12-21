@@ -13,6 +13,8 @@ use wasm_bindgen::prelude::*;
 /// `text` is the event's log line. A `Data` is a [`HostOut::Data`]: `bytes` reached the
 /// host of `station`. `repeat`: a digipeater repeats another station's burst.
 /// `addressee`: the station a burst is for, null where the core found none.
+/// A `Miss` is a detection that did not become a burst: `start_s` is where the detector
+/// placed it, `stage` the name of its `MissStage`, `snr_db` null if it did not demodulate.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum JsEvent {
@@ -47,6 +49,14 @@ enum JsEvent {
         snr_db: f32,
         text: String,
     },
+    Miss {
+        t: f64,
+        station: usize,
+        start_s: f64,
+        stage: &'static str,
+        snr_db: Option<f32>,
+        text: String,
+    },
 }
 
 impl From<&Event> for JsEvent {
@@ -63,6 +73,9 @@ impl From<&Event> for JsEvent {
             }
             Event::Rx { t, station, header: h, codewords_ok, snr_db, .. } => {
                 JsEvent::Rx { t, station, burst: format!("{:?}", h.kind), ncw: h.ncw, ok: codewords_ok, snr_db, text }
+            }
+            Event::Miss { t, station, start_s, miss, .. } => {
+                JsEvent::Miss { t, station, start_s, stage: miss.stage.name(), snr_db: miss.snr_db, text }
             }
         }
     }
@@ -581,6 +594,28 @@ mod tests {
         let delivered: u64 =
             of("data").iter().filter(|e| e["station"] == 1).map(|e| e["bytes"].as_u64().unwrap()).sum();
         assert_eq!(delivered, fornborg_core::Clean::TEXT.len() as u64);
+    }
+
+    /// Every event of clean in the narrow mode at `cnr_db`, as the page reads them.
+    fn clean_json(cnr_db: f32) -> Vec<Value> {
+        let mut session = JsSession(build("narrow", 1.0, cnr_db, None, "sc", Some("clean")).unwrap());
+        let mut events: Vec<Value> = Vec::new();
+        while session.0.state() == State::Running {
+            events.extend(serde_json::from_str::<Vec<Value>>(&session.run(100.0).unwrap()).unwrap());
+        }
+        events
+    }
+
+    #[test]
+    fn a_miss_reaches_the_page_with_its_start_and_stage() {
+        let events = clean_json(0.0);
+        let misses: Vec<_> = events.iter().filter(|e| e["kind"] == "miss").collect();
+        assert!(!misses.is_empty(), "{events:?}");
+        for m in misses {
+            assert!(m["start_s"].as_f64().unwrap() <= m["t"].as_f64().unwrap(), "{m}");
+            assert!(["header", "demodulate"].contains(&m["stage"].as_str().unwrap()), "{m}");
+            assert!(m["snr_db"].is_number() || m["snr_db"].is_null(), "{m}");
+        }
     }
 
     #[test]

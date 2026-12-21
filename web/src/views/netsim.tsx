@@ -409,6 +409,9 @@ export function NetSim() {
           <span class="missed">
             missed by the station it is for (not detected, or its header failed)
           </span>
+          {events.value.some((e) => e.kind === "miss") && (
+            <span class="miss">detected, then given up (noise can cause one too)</span>
+          )}
           {events.value.some((e) => e.kind === "tx" && e.addressee === null) && (
             <span class="unjudged">not known whom it is for, so not judged</span>
           )}

@@ -55,10 +55,16 @@ export const STEP_S = 0.01;
 /// page offers, the wide mode's band would pass the output's Nyquist frequency.
 export const sendsAudio = (speed: number, sound: boolean) => sound && (speed === 1 || speed === 2);
 
+/// Where a receiver gave up a detection: `header` failed its decode or CRC,
+/// `demodulate` started before the audio the receiver still held.
+export type MissStage = "header" | "demodulate";
+
 /// Mirrors `JsEvent` in `crates/fornborg-wasm/src/lib.rs`. `text` is the log line.
 /// `station` indexes `Stations.names`. `data`: `bytes` of payload reached the host of
 /// `station`. `repeat`: a digipeater repeats another station's burst. `addressee`: the
 /// station a burst is for, which the core infers; null where it found none.
+/// `miss`: a detection that did not become a burst, which noise can cause too;
+/// `start_s` is where the detector placed it, `snr_db` null if it did not demodulate.
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
   | { kind: "data"; t: number; station: number; bytes: number; text: string }
@@ -82,6 +88,15 @@ export type JsEvent =
       ncw: number;
       ok: number;
       snr_db: number;
+      text: string;
+    }
+  | {
+      kind: "miss";
+      t: number;
+      station: number;
+      start_s: number;
+      stage: MissStage;
+      snr_db: number | null;
       text: string;
     };
 
