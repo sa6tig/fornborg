@@ -9,7 +9,7 @@
     0.40 s D host  BUSY ON
     1.84 s D rx    ConnectReq cw  1/1  SNR  18.5 dB
     1.84 s D host  BUSY OFF
-    1.85 s A wait  6.15 s: ConnectAck, else connect again or give up
+    1.85 s A wait  6.15 s: expecting ConnectAck
     1.85 s A host  PTT OFF
     1.85 s D host  BUSY ON
     2.04 s D tx    ConnectReq level 0 cw  1 air 1.85 s repeat
@@ -58,7 +58,7 @@
    14.54 s A host  PTT ON
    14.59 s D host  BUSY ON
    15.18 s D rx    Data       cw  1/1  SNR  20.7 dB
-   15.19 s A wait  7.12 s: answer, else retry or give up
+   15.19 s A wait  7.12 s: expecting answer
    15.19 s A host  PTT OFF
    15.38 s D tx    Data       level 6 cw  1 air 0.65 s repeat
    15.38 s D host  PTT ON
@@ -93,7 +93,7 @@
    17.51 s A host  PTT ON
    17.59 s D host  BUSY ON
    17.91 s D rx    Disc       cw  0/0  SNR  19.6 dB
-   17.92 s A wait  6.88 s: answer, else retry or give up
+   17.92 s A wait  6.88 s: expecting answer
    17.92 s A host  PTT OFF
    18.11 s D tx    Disc       level 0 cw  0 air 0.41 s repeat
    18.11 s D host  PTT ON

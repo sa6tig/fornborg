@@ -9,12 +9,12 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/sa6tig/fornborg"
 
 [workspace.dependencies]
-vardefm-dsp = { git = "https://github.com/notepid/vardeFM", rev = "eb7a44bbfc18fe7407fd973b0c11641caeb95c7c" }
-vardefm-engine = { git = "https://github.com/notepid/vardeFM", rev = "eb7a44bbfc18fe7407fd973b0c11641caeb95c7c" }
-vardefm-fec = { git = "https://github.com/notepid/vardeFM", rev = "eb7a44bbfc18fe7407fd973b0c11641caeb95c7c" }
-vardefm-link = { git = "https://github.com/notepid/vardeFM", rev = "eb7a44bbfc18fe7407fd973b0c11641caeb95c7c" }
-vardefm-modem = { git = "https://github.com/notepid/vardeFM", rev = "eb7a44bbfc18fe7407fd973b0c11641caeb95c7c" }
-vardefm-sim = { git = "https://github.com/notepid/vardeFM", rev = "eb7a44bbfc18fe7407fd973b0c11641caeb95c7c" }
+vardefm-dsp = { git = "https://github.com/notepid/vardeFM", rev = "0baef8c86c99031dbc056e22b8989ec8a6e103e4" }
+vardefm-engine = { git = "https://github.com/notepid/vardeFM", rev = "0baef8c86c99031dbc056e22b8989ec8a6e103e4" }
+vardefm-fec = { git = "https://github.com/notepid/vardeFM", rev = "0baef8c86c99031dbc056e22b8989ec8a6e103e4" }
+vardefm-link = { git = "https://github.com/notepid/vardeFM", rev = "0baef8c86c99031dbc056e22b8989ec8a6e103e4" }
+vardefm-modem = { git = "https://github.com/notepid/vardeFM", rev = "0baef8c86c99031dbc056e22b8989ec8a6e103e4" }
+vardefm-sim = { git = "https://github.com/notepid/vardeFM", rev = "0baef8c86c99031dbc056e22b8989ec8a6e103e4" }
 
 # To build against a local checkout instead, add:
 # [patch."https://github.com/notepid/vardeFM"]

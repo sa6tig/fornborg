@@ -33,7 +33,7 @@ const wait = (t: number, station: number, seconds: number | null): JsEvent => ({
   t,
   station,
   seconds,
-  reason: seconds === null ? "channel busy" : "answer, else retry",
+  reason: seconds === null ? "channel busy" : "expecting answer",
   text: `wait at ${t}`,
 });
 
