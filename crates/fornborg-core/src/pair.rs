@@ -270,7 +270,9 @@ pub enum Event {
     /// A station's receiver detected a frame that did not become a burst. `t`: when it
     /// gave up; `start_s`: where the detector placed preamble A. Noise can cause one too.
     Miss { t: f64, station: usize, name: Arc<str>, start_s: f64, miss: RxMiss },
-    /// A station's link chose to hold back its next burst; `t` is `wait.at_s`.
+    /// A station's link chose to hold back its next burst. `t` is the step it was reported
+    /// in, like every other event's, so events stay in time order; `wait.at_s` is when it was
+    /// decided.
     Wait { t: f64, station: usize, name: Arc<str>, wait: Wait },
 }
 
@@ -535,7 +537,7 @@ impl Pair {
 
         for i in 0..n {
             for wait in self.stations[i].take_waits() {
-                events.push(Event::Wait { t: wait.at_s, station: i, name: self.names[i].clone(), wait });
+                events.push(Event::Wait { t: now, station: i, name: self.names[i].clone(), wait });
             }
         }
 

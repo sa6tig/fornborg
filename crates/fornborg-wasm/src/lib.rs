@@ -16,7 +16,7 @@ use wasm_bindgen::prelude::*;
 /// A `Miss` is a detection that did not become a burst: `start_s` is where the detector
 /// placed it, `stage` the name of its `MissStage`, `snr_db` null if it did not demodulate.
 /// A `Wait` is a wait the link chose: `seconds` its planned length, null while the
-/// channel is busy; `reason` in words.
+/// channel is busy. Its reason is in `text`.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum JsEvent {
@@ -63,7 +63,6 @@ enum JsEvent {
         t: f64,
         station: usize,
         seconds: Option<f64>,
-        reason: String,
         text: String,
     },
 }
@@ -86,9 +85,7 @@ impl From<&Event> for JsEvent {
             Event::Miss { t, station, start_s, miss, .. } => {
                 JsEvent::Miss { t, station, start_s, stage: miss.stage.name(), snr_db: miss.snr_db, text }
             }
-            Event::Wait { t, station, ref wait, .. } => {
-                JsEvent::Wait { t, station, seconds: wait.wait_s, reason: wait.reason.to_string(), text }
-            }
+            Event::Wait { t, station, ref wait, .. } => JsEvent::Wait { t, station, seconds: wait.wait_s, text },
         }
     }
 }
@@ -635,7 +632,7 @@ mod tests {
         let events = clean_json(20.0);
         let waits: Vec<_> = events.iter().filter(|e| e["kind"] == "wait").collect();
         assert!(waits.iter().any(|w| w["seconds"].as_f64().is_some_and(|s| s > 0.0)), "{waits:?}");
-        assert!(waits.iter().any(|w| w["seconds"].is_null() && w["reason"] == "channel busy"), "{waits:?}");
+        assert!(waits.iter().any(|w| w["seconds"].is_null()), "{waits:?}");
     }
 
     #[test]

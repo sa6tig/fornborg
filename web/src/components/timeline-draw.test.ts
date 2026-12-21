@@ -33,7 +33,6 @@ const wait = (t: number, station: number, seconds: number | null): JsEvent => ({
   t,
   station,
   seconds,
-  reason: seconds === null ? "channel busy" : "expecting answer",
   text: `wait at ${t}`,
 });
 
@@ -161,6 +160,23 @@ describe("waitSpans", () => {
   it("runs a busy wait until the next burst, and ignores other stations", () => {
     const events = [wait(1, 0, null), tx(1.2, 1, 0.5), wait(1.3, 1, 1), tx(2.5, 0, 0.4)];
     expect(waitSpans(events, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2.5]]);
+  });
+
+  it("ends a busy wait when the station hears the channel clear, though no burst follows", () => {
+    const events = [busy(0.5, 0, true), wait(1, 0, null), busy(1.8, 0, false), busy(1.9, 1, false)];
+    expect(waitSpans(events, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 1.8]]);
+  });
+
+  it("ends a wait for the peer at the station's next decode, and not at another's", () => {
+    const events = [wait(1, 0, 1.2), rx(1.4, 1), rx(1.6, 0)];
+    expect(waitSpans(events, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 1.6]]);
+  });
+
+  it("cuts a busy wait at neither a decode nor a timed wait at a BUSY OFF", () => {
+    const busyWait = [wait(1, 0, null), rx(1.4, 0), tx(2, 0, 0.4)];
+    expect(waitSpans(busyWait, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2]]);
+    const timed = [wait(1, 0, 1.2), busy(1.5, 0, false)];
+    expect(waitSpans(timed, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2.2]]);
   });
 });
 

@@ -155,21 +155,29 @@ const WHY: Record<MissStage | "none", string> = {
 /// A wait drawn from `t0` to `t1`.
 export type WaitSpan = { t0: number; t1: number; wait: Wait };
 
-/// The waits of `station`, each as long as it was planned, or until the channel is clear
-/// for a busy wait, but cut short by the station's next burst or next wait, and at `now`.
-/// A wait for the peer ends early when the peer's burst comes in, and the station's next
-/// burst or wait shows when it did. Events come in time order.
+/// The waits of `station`, each cut at the first of: its planned length, the station's
+/// next burst or wait, and `now`. A wait for the peer also ends at the station's next
+/// decode, since the peer's burst has come in; a busy wait, which has no planned length,
+/// ends when the station hears the channel clear (its next `BUSY OFF`), as the burst it
+/// held back may never go out. Events come in time order.
 export function waitSpans(events: JsEvent[], station: number, now: number): WaitSpan[] {
-  const own = events.filter(
-    (e): e is Tx | Wait => e.station === station && (e.kind === "tx" || e.kind === "wait"),
-  );
   const out: WaitSpan[] = [];
-  own.forEach((wait, i) => {
-    if (wait.kind !== "wait") return;
-    const next = own[i + 1]?.t ?? Infinity;
-    const t1 = Math.min(wait.t + (wait.seconds ?? Infinity), next, now);
-    if (t1 > wait.t) out.push({ t0: wait.t, t1, wait });
-  });
+  let open: Wait | undefined;
+  const close = (t: number) => {
+    if (!open) return;
+    const t1 = Math.min(t, open.t + (open.seconds ?? Infinity), now);
+    if (t1 > open.t) out.push({ t0: open.t, t1, wait: open });
+    open = undefined;
+  };
+  for (const e of events) {
+    if (e.station !== station) continue;
+    const busy = open?.seconds === null;
+    if (e.kind === "tx" || e.kind === "wait") close(e.t);
+    else if (e.kind === "rx" && !busy) close(e.t);
+    else if (e.kind === "host" && busy && e.text.endsWith(" BUSY OFF")) close(e.t);
+    if (e.kind === "wait") open = e;
+  }
+  close(Infinity);
   return out;
 }
 

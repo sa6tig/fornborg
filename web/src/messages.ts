@@ -66,7 +66,7 @@ export type MissStage = "header" | "demodulate";
 /// `miss`: a detection that did not become a burst, which noise can cause too;
 /// `start_s` is where the detector placed it, `snr_db` null if it did not demodulate.
 /// `wait`: the link holds back its next burst; `seconds` is the planned length, null
-/// while the channel is busy.
+/// while the channel is busy; its reason is in `text`.
 export type JsEvent =
   | { kind: "host"; t: number; station: number; text: string }
   | { kind: "data"; t: number; station: number; bytes: number; text: string }
@@ -106,7 +106,6 @@ export type JsEvent =
       t: number;
       station: number;
       seconds: number | null;
-      reason: string;
       text: string;
     };
 
