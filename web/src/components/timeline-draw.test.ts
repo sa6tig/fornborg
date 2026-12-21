@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsEvent, MissStage, Stations } from "../messages";
-import { assign, busySpans, draw, height, missStage, outcome } from "./timeline-draw";
+import { assign, busySpans, draw, height, missStage, outcome, waitSpans } from "./timeline-draw";
 
 const busy = (t: number, station: number, on: boolean): JsEvent => ({
   kind: "host",
@@ -26,6 +26,15 @@ const tx = (
   repeat,
   addressee,
   text: "",
+});
+
+const wait = (t: number, station: number, seconds: number | null): JsEvent => ({
+  kind: "wait",
+  t,
+  station,
+  seconds,
+  reason: seconds === null ? "channel busy" : "answer, else retry",
+  text: `wait at ${t}`,
 });
 
 const miss = (
@@ -131,6 +140,28 @@ const rx = (t: number, station: number, ok = 2): Extract<JsEvent, { kind: "rx" }
   ok,
   snr_db: 18,
   text: "",
+});
+
+describe("waitSpans", () => {
+  it("runs a wait its planned length when nothing comes after it", () => {
+    const spans = waitSpans([wait(1, 0, 1.2)], 0, 5);
+    expect(spans.map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2.2]]);
+  });
+
+  it("cuts a wait at the station's next burst or wait, and at now", () => {
+    const events = [wait(1, 0, 1.2), tx(1.5, 0, 0.4), wait(2, 0, 1.2), wait(3, 0, 1.2)];
+    const spans = waitSpans(events, 0, 3.5);
+    expect(spans.map(({ t0, t1 }) => [t0, t1])).toEqual([
+      [1, 1.5],
+      [2, 3],
+      [3, 3.5],
+    ]);
+  });
+
+  it("runs a busy wait until the next burst, and ignores other stations", () => {
+    const events = [wait(1, 0, null), tx(1.2, 1, 0.5), wait(1.3, 1, 1), tx(2.5, 0, 0.4)];
+    expect(waitSpans(events, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2.5]]);
+  });
 });
 
 describe("missStage", () => {
@@ -347,6 +378,12 @@ describe("draw", () => {
     // In the chain B does not hear A.
     const { html } = drawn([tx(1, 0, 0.5, false, 1)], 3, CHAIN);
     expect(html).toMatch(/<rect class="data unjudged" [^>]*><title>[^<]*for: B, not judged/);
+  });
+
+  it("draws each wait on its station's lane, and a busy one apart", () => {
+    const { html } = drawn([wait(1, 0, 1.2), wait(2, 1, null)], 3, PAIR);
+    expect(html).toContain('<g class="wait"><title>wait at 1</title><line x1="');
+    expect(html).toMatch(/<g class="wait until-clear"><title>wait at 2<\/title><line [^>]*y1="95"/);
   });
 
   it("crosses each miss low in its lane and says the header failed at the addressee", () => {

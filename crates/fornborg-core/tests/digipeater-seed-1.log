@@ -9,6 +9,7 @@
     0.40 s D host  BUSY ON
     1.84 s D rx    ConnectReq cw  1/1  SNR  18.5 dB
     1.84 s D host  BUSY OFF
+    1.85 s A wait  6.15 s: ConnectAck, else connect again or give up
     1.85 s A host  PTT OFF
     1.85 s D host  BUSY ON
     2.04 s D tx    ConnectReq level 0 cw  1 air 1.85 s repeat
@@ -31,6 +32,7 @@
     4.48 s D host  BUSY ON
     5.92 s D rx    ConnectAck cw  1/1  SNR  18.4 dB
     5.92 s D host  BUSY OFF
+    5.93 s B wait  2.55 s: digipeaters repeat the ConnectAck
     5.93 s B host  PTT OFF
     5.93 s B host  BUSY OFF
     5.94 s D host  BUSY ON
@@ -40,6 +42,7 @@
     6.52 s B host  BUSY ON
     7.96 s A rx    ConnectAck cw  1/1  SNR  18.4 dB
     7.96 s B rx    ConnectAck cw  1/1  SNR  18.2 dB
+    7.96 s A wait  6.47 s: let the called station speak first
     7.96 s A host  BUSY OFF
     7.96 s A host  CONNECTED LA1AAA LA2BBB NARROW
     7.96 s B host  BUSY OFF
@@ -55,6 +58,7 @@
    14.54 s A host  PTT ON
    14.59 s D host  BUSY ON
    15.18 s D rx    Data       cw  1/1  SNR  20.7 dB
+   15.19 s A wait  7.12 s: answer, else retry or give up
    15.19 s A host  PTT OFF
    15.38 s D tx    Data       level 6 cw  1 air 0.65 s repeat
    15.38 s D host  PTT ON
@@ -70,6 +74,7 @@
    16.29 s A host  BUSY OFF
    16.30 s D host  BUSY ON
    16.62 s D rx    Data       cw  0/0  SNR  21.3 dB
+   16.63 s B wait  6.88 s: peer's turn
    16.63 s B host  PTT OFF
    16.63 s B host  BUSY OFF
    16.82 s D tx    Data       level 0 cw  0 air 0.41 s repeat
@@ -79,6 +84,7 @@
    17.22 s A rx    Data       cw  0/0  SNR  20.7 dB
    17.22 s B rx    Data       cw  0/0  SNR  20.8 dB
    17.22 s A host  BUFFER 0
+   17.23 s A wait until clear: channel busy
    17.23 s D host  PTT OFF
    17.23 s D host  BUSY OFF
    17.49 s A host  BUSY OFF
@@ -87,6 +93,7 @@
    17.51 s A host  PTT ON
    17.59 s D host  BUSY ON
    17.91 s D rx    Disc       cw  0/0  SNR  19.6 dB
+   17.92 s A wait  6.88 s: answer, else retry or give up
    17.92 s A host  PTT OFF
    18.11 s D tx    Disc       level 0 cw  0 air 0.41 s repeat
    18.11 s D host  PTT ON

@@ -30,6 +30,8 @@
   --tl-lane: #1c4b57;
   --tl-axis: #586e75;
   --tl-busy: #b58900;
+  /* A planned wait: a line on the lane, apart from the busy strip above it. */
+  --tl-wait: #6c71c4;
   /* The outline of a digipeater's repeat, on the timeline and in its legend. */
   --tl-repeat: var(--text-strong);
   --tl-repeat-width: 1.5px;
@@ -477,6 +479,18 @@ input[type="checkbox"] {
   border: 2px dashed var(--fail);
 }
 
+.legend .wait::before {
+  height: 3px;
+  vertical-align: middle;
+  background: var(--tl-wait);
+}
+
+.legend .until-clear::before {
+  height: 0;
+  vertical-align: middle;
+  border-top: 3px dashed var(--tl-wait);
+}
+
 .legend .miss::before {
   content: "×";
   width: auto;
@@ -609,6 +623,15 @@ input[type="checkbox"] {
 
 .timeline .note.failed {
   fill: var(--fail-text);
+}
+
+.timeline .wait {
+  stroke: var(--tl-wait);
+  stroke-width: 3;
+}
+
+.timeline .wait.until-clear line:first-of-type {
+  stroke-dasharray: 4 3;
 }
 
 /* A detection given up: a cross, so it reads apart from the decode triangles. */
