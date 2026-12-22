@@ -1,10 +1,11 @@
-//! JavaScript wrapper around [`fornborg_core::Session`] and [`fornborg_core::Anatomy`].
+//! JavaScript wrapper around [`fornborg_core::Session`], [`fornborg_core::Anatomy`] and
+//! [`fornborg_core::Probe`].
 
 #![forbid(unsafe_code)]
 
 use fornborg_core::{
-    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Part, Role, Session, State, Topology,
-    CHANNELS, LEVELS,
+    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, Outcome, PairConfig, Part, Probe, Role, Run, Session,
+    State, Topology, Trial, Verdict, CHANNELS, LEVELS,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -127,6 +128,13 @@ struct JsScenario {
     description: &'static str,
     defaults: JsDefaults,
     stations: JsStations,
+}
+
+/// The names of the speed levels, level 0 first, as a JSON array.
+#[wasm_bindgen]
+pub fn levels() -> String {
+    // invariant: a list of strings always serializes.
+    serde_json::to_string(&LEVELS.iter().map(|l| l.name).collect::<Vec<_>>()).expect("level names serialize")
 }
 
 /// Every scenario the `scenario` argument of `new Session` accepts, with its
@@ -564,6 +572,105 @@ impl JsBurst {
     }
 }
 
+/// A trial as the page reads it. Mirrored by `ProbeTrial` in `web/src/messages.ts`.
+/// `outcome`: "received", "missed", "wrong-header" or "codewords"; `failed`: the
+/// codewords lost, 0 unless `outcome` is "codewords". `snr_db`: the receiver's estimate,
+/// null where it returned no burst.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsTrial {
+    outcome: &'static str,
+    failed: usize,
+    snr_db: Option<f32>,
+}
+
+impl From<Trial> for JsTrial {
+    fn from(t: Trial) -> Self {
+        let (outcome, failed) = match t.outcome {
+            Outcome::Received => ("received", 0),
+            Outcome::Missed => ("missed", 0),
+            Outcome::WrongHeader => ("wrong-header", 0),
+            Outcome::Codewords { failed } => ("codewords", failed),
+        };
+        Self { outcome, failed, snr_db: t.snr_db }
+    }
+}
+
+/// One step of a run as the page reads it. Mirrored by `ProbeStep` in `web/src/messages.ts`.
+/// `trials` and `lost` are the tally after this trial; `lo` and `hi` the bounds of its
+/// Wilson interval (see `Tally::interval`); `verdict`: "below", "above" or "undecided"
+/// once the run has one, which ends it, null before.
+#[derive(Serialize)]
+struct JsStep {
+    trial: JsTrial,
+    trials: u32,
+    lost: u32,
+    lo: f64,
+    hi: f64,
+    verdict: Option<&'static str>,
+}
+
+impl JsStep {
+    fn new(trial: Trial, run: &Run) -> Self {
+        let tally = run.tally();
+        let (lo, hi) = tally.interval();
+        let verdict = run.verdict().map(|v| match v {
+            Verdict::Below => "below",
+            Verdict::Above => "above",
+            Verdict::Undecided => "undecided",
+        });
+        Self { trial: trial.into(), trials: tally.trials, lost: tally.lost, lo, hi, verdict }
+    }
+}
+
+/// The trials of the sensitivity view for one mode, and the one run it steps.
+#[wasm_bindgen(js_name = Probe)]
+pub struct JsProbe {
+    probe: Probe,
+    run: Option<Run>,
+}
+
+impl JsProbe {
+    fn begin(&mut self, level: f64, cnr_db: f64, seed: f64) -> Result<(), String> {
+        let level: u8 = whole("level", level)?;
+        let seed: u32 = whole("seed", seed)?;
+        if !cnr_db.is_finite() {
+            return Err(format!("cnr_db must be a finite number, not {cnr_db}"));
+        }
+        self.run = Some(self.probe.start(level, cnr_db as f32, seed).map_err(|e| e.to_string())?);
+        Ok(())
+    }
+
+    fn next(&mut self) -> Result<String, String> {
+        let run = self.run.as_mut().ok_or("no run to step: start one first")?;
+        let t = self.probe.step(run).map_err(|e| e.to_string())?;
+        // invariant: a step holds only strings, integers, finite numbers and an f32, which always serialize.
+        Ok(serde_json::to_string(&JsStep::new(t, run)).expect("step serializes"))
+    }
+}
+
+#[wasm_bindgen(js_class = Probe)]
+impl JsProbe {
+    /// The modem and channel of `mode`, "narrow" or "wide"; building it takes a while.
+    #[wasm_bindgen(constructor)]
+    pub fn new(mode: &str) -> Result<JsProbe, JsError> {
+        let probe = Probe::new(mode).map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(JsProbe { probe, run: None })
+    }
+
+    /// Starts a run of trials at `level` (0 to 6) through the channel at `cnr_db`, replacing
+    /// any run before. `seed` is a whole number that fits a u32. A refused run leaves the
+    /// one before as it was.
+    pub fn start(&mut self, level: f64, cnr_db: f64, seed: f64) -> Result<(), JsError> {
+        self.begin(level, cnr_db, seed).map_err(|e| JsError::new(&e))
+    }
+
+    /// Runs the run's next trial; returns the step as JSON. Refuses a run with a verdict.
+    pub fn step(&mut self) -> Result<String, JsError> {
+        self.next().map_err(|e| JsError::new(&e))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -899,6 +1006,81 @@ mod tests {
     fn a_session_without_a_scenario_runs_the_pair() {
         let session = build("narrow", 1.0, 20.0, None, "sc", None).unwrap();
         assert_eq!(session.topology(), &Topology::pair());
+    }
+
+    #[test]
+    fn a_probe_steps_its_run_in_order_and_reports_the_tally() {
+        let mut probe = JsProbe::new("narrow").unwrap();
+        assert!(probe.next().unwrap_err().contains("no run"));
+        probe.begin(0.0, 30.0, 1.0).unwrap();
+        for i in 1..=3 {
+            let step: Value = serde_json::from_str(&probe.next().unwrap()).unwrap();
+            assert_eq!(step["trial"]["outcome"], "received");
+            assert_eq!(step["trial"]["failed"], 0);
+            assert!(step["trial"]["snrDb"].is_number());
+            assert_eq!((step["trials"].as_u64(), step["lost"].as_u64()), (Some(i), Some(0)));
+            assert!(step["lo"].as_f64().unwrap() == 0.0 && step["hi"].as_f64().unwrap() < 1.0);
+            assert_eq!(step["verdict"], Value::Null);
+        }
+    }
+
+    #[test]
+    fn a_trial_s_outcome_and_a_verdict_reach_the_page_as_their_names() {
+        let run = Probe::new("narrow").unwrap().start(0, 10.0, 1).unwrap();
+        let missed = Trial { outcome: Outcome::Missed, snr_db: None };
+        let step = serde_json::to_value(JsStep::new(missed, &run)).unwrap();
+        assert_eq!(step["trial"], serde_json::json!({ "outcome": "missed", "failed": 0, "snrDb": null }));
+        assert_eq!((step["lo"].as_f64(), step["hi"].as_f64()), (Some(0.0), Some(1.0)));
+        let lost = Trial { outcome: Outcome::Codewords { failed: 2 }, snr_db: Some(3.5) };
+        assert_eq!(
+            serde_json::to_value(JsTrial::from(lost)).unwrap(),
+            serde_json::json!({ "outcome": "codewords", "failed": 2, "snrDb": 3.5 })
+        );
+        let wrong = Trial { outcome: Outcome::WrongHeader, snr_db: Some(1.0) };
+        assert_eq!(serde_json::to_value(JsTrial::from(wrong)).unwrap()["outcome"], "wrong-header");
+    }
+
+    #[test]
+    fn a_clean_run_ends_below_the_target_at_its_second_look_and_refuses_more() {
+        let mut probe = JsProbe::new("narrow").unwrap();
+        probe.begin(0.0, 30.0, 1.0).unwrap();
+        let steps: Vec<Value> = (0..100).map(|_| serde_json::from_str(&probe.next().unwrap()).unwrap()).collect();
+        // 0 of 50 leaves the upper bound at 0.111, above the target; 0 of 100 clears it.
+        assert!(steps[..99].iter().all(|s| s["verdict"].is_null()));
+        assert_eq!(steps[99]["verdict"], "below");
+        assert_eq!(steps[99]["trials"], 100);
+        assert!(probe.next().unwrap_err().contains("verdict already"));
+    }
+
+    #[test]
+    fn a_bad_run_is_refused_with_a_message_and_leaves_the_run_before() {
+        let mut probe = JsProbe::new("wide").unwrap();
+        probe.begin(1.0, 20.0, 1.0).unwrap();
+        for x in NOT_U32.into_iter().chain([256.0]) {
+            let e = probe.begin(x, 10.0, 1.0).unwrap_err();
+            assert!(e.starts_with("level must be a whole number that fits a u8"), "{x}: {e}");
+        }
+        for x in NOT_U32 {
+            let e = probe.begin(0.0, 10.0, x).unwrap_err();
+            assert!(e.starts_with("seed must be a whole number that fits a u32"), "{x}: {e}");
+        }
+        for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let e = probe.begin(0.0, x, 1.0).unwrap_err();
+            assert!(e.starts_with("cnr_db must be a finite number"), "{x}: {e}");
+        }
+        assert!(probe.begin(7.0, 10.0, 1.0).unwrap_err().contains("no level 7"));
+        assert_eq!(probe.run.as_ref().map(|r| (r.level(), r.cnr_db(), r.seed())), Some((1, 20.0, 1)));
+    }
+
+    #[test]
+    fn the_page_s_copies_of_the_probe_constants_match_the_core() {
+        // web/src/sensitivity.ts copies these for its text and tile grid; update it with them.
+        assert_eq!(fornborg_core::LOOKS, [50, 100, 200, 400]);
+        assert_eq!(fornborg_core::TARGET_FER, 0.1);
+        assert_eq!(fornborg_core::CODEWORDS, 4);
+        assert_eq!(fornborg_core::LEVELS.len(), 7);
+        // The page labels the interval at `Z` as 98.75 %: 5 % split over the four looks.
+        assert_eq!(fornborg_core::Z, 2.498);
     }
 
     /// Numbers that wasm-bindgen would truncate or wrap into a valid `u32`.

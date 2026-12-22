@@ -31,7 +31,9 @@ npm run wasm
 npm run dev
 ```
 
-Open the address Vite prints. The net simulator is at `#/netsim`, the OFDM explorer at `#/ofdm`.
+Open the address Vite prints. The net simulator is at `#/netsim`, the OFDM explorer at `#/ofdm`, and
+the sensitivity view, which counts frame errors of the whole receiver at one level and CNR, at
+`#/sensitivity`.
 
 `cargo test` runs the scenarios natively and checks that each reaches its intended outcome.
 `npm test` in `web/` tests the page and worker logic in Node, with the wasm replaced by a fake.

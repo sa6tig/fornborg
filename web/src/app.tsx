@@ -5,10 +5,12 @@ import { About } from "./views/about";
 import { Faq } from "./views/faq";
 import { NetSim } from "./views/netsim";
 import { Ofdm } from "./views/ofdm";
+import { Sensitivity } from "./views/sensitivity";
 
 const ROUTES: Record<string, { title: string; view: ComponentType }> = {
   "/netsim": { title: "Net Simulator", view: NetSim },
   "/ofdm": { title: "OFDM burst", view: Ofdm },
+  "/sensitivity": { title: "Sensitivity", view: Sensitivity },
   "/faq": { title: "FAQ", view: Faq },
   "/about": { title: "About", view: About },
 };

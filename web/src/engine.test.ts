@@ -3,6 +3,8 @@ import type {
   BurstData,
   BurstRequest,
   FromWorker,
+  ProbeRequest,
+  ProbeStep,
   ScenarioInfo,
   SessionConfig,
   ToWorker,
@@ -82,6 +84,13 @@ describe("engine", () => {
       { kind: "open", id: b, config },
     ]);
     expect(b).toBeGreaterThan(a);
+  });
+
+  it("resolves the level names with the reply to its own request", async () => {
+    const asked = engine.levels();
+    expect(workers[0].sent).toEqual([{ kind: "levels", id: 1 }]);
+    workers[0].reply({ id: 1, kind: "levels", names: ["BPSK 1/2"] });
+    expect(await asked).toEqual(["BPSK 1/2"]);
   });
 
   it("asks the worker for the scenarios once and keeps the answer", async () => {
@@ -320,5 +329,93 @@ describe("engine", () => {
 
     expect(await asked).toEqual(data(3));
     expect(seen).toEqual([{ id, kind: "built", ms: 2 }]);
+  });
+  const probeRequest: ProbeRequest = { mode: "narrow", level: 2, cnrDb: 6.25, seed: 1 };
+  const step = (trials: number, verdict: ProbeStep["verdict"] = null): ProbeStep => ({
+    trial: { outcome: "received", failed: 0, snrDb: 9 },
+    trials,
+    lost: 0,
+    lo: 0,
+    hi: 0.5,
+    verdict,
+  });
+
+  it("sends a probe and passes its trials to its handler in order, ending at the verdict", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.probe(probeRequest, (m) => seen.push(m));
+    expect(workers[0].sent).toEqual([{ kind: "probe", id, request: probeRequest }]);
+    workers[0].reply({ id, kind: "trial", step: step(1) });
+    workers[0].reply({ id, kind: "trial", step: step(2, "below") });
+    workers[0].reply({ id, kind: "trial", step: step(3) });
+    engine.stopProbe(id);
+
+    expect(seen.map((m) => m.kind === "trial" && m.step.trials)).toEqual([1, 2]);
+    // The run ended with its verdict, so there is nothing to stop.
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["probe"]);
+  });
+
+  it("stops a probe and drops its stragglers", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.probe(probeRequest, (m) => seen.push(m));
+    engine.stopProbe(id);
+    workers[0].reply({ id, kind: "trial", step: step(1) });
+
+    expect(workers[0].sent.at(-1)).toEqual({ kind: "stop", id });
+    expect(seen).toEqual([]);
+  });
+
+  it("tells a replaced probe so, then drops its stragglers and ignores its stop", () => {
+    const old: FromWorker[] = [];
+    const a = engine.probe(probeRequest, (m) => old.push(m));
+    const b = engine.probe(probeRequest, () => {});
+    workers[0].reply({ id: a, kind: "trial", step: step(1) });
+    engine.stopProbe(a);
+
+    expect(old).toEqual([{ id: a, kind: "error", message: "replaced by a newer run" }]);
+    expect(workers[0].sent).toEqual([
+      { kind: "probe", id: a, request: probeRequest },
+      { kind: "probe", id: b, request: probeRequest },
+    ]);
+  });
+
+  it("passes a probe's error to its handler with its id and ends the run", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.probe(probeRequest, (m) => seen.push(m));
+    workers[0].reply({ id, kind: "error", message: "Error: no level 9" });
+    workers[0].reply({ id, kind: "trial", step: step(1) });
+    engine.stopProbe(id);
+
+    expect(seen).toEqual([{ id, kind: "error", message: "Error: no level 9" }]);
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["probe"]);
+  });
+
+  it("keeps a probe and a session apart: each gets its own messages and neither closes the other", () => {
+    const session: FromWorker[] = [];
+    const run: FromWorker[] = [];
+    const s = engine.open(config, (m) => session.push(m));
+    const p = engine.probe(probeRequest, (m) => run.push(m));
+    const t = engine.open(config, (m) => session.push(m));
+    workers[0].reply({ id: p, kind: "trial", step: step(1) });
+    workers[0].reply({ id: t, kind: "built", ms: 1 });
+    engine.close(t);
+    workers[0].reply({ id: p, kind: "trial", step: step(2) });
+
+    expect(session).toEqual([
+      { id: s, kind: "error", message: "closed by a newer session" },
+      { id: t, kind: "built", ms: 1 },
+    ]);
+    expect(run.map((m) => m.kind === "trial" && m.step.trials)).toEqual([1, 2]);
+  });
+
+  it("tells the probe when the worker fails to load", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.probe(probeRequest, (m) => seen.push(m));
+    workers[0].onerror?.({ message: "SyntaxError: bad module" });
+
+    expect(seen).toEqual([{ id, kind: "error", message: "SyntaxError: bad module" }]);
+    engine.stopProbe(id);
+    engine.probe(probeRequest, () => {});
+    expect(seen).toHaveLength(1);
+    expect(workers[1].sent.map((m) => m.kind)).toEqual(["probe"]);
   });
 });
