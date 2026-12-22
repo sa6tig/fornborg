@@ -9,6 +9,7 @@ use crate::pair::{STEP, TXDELAY_S};
 use crate::resample::Resampler;
 use std::borrow::Cow;
 use std::sync::Arc;
+use vardefm_dsp::MAX_SAMPLE;
 use vardefm_modem::{
     AudioLevel, Detector, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, RxEvent, RxMiss, LEVELS,
 };
@@ -155,7 +156,8 @@ pub struct RxMon {
     /// None when the input is at the modem's rate already: then the audio is passed on as
     /// it is, as vardeFM's own sound card input does.
     resampler: Option<Resampler>,
-    /// The modem's sample rate, Hz.
+    /// The modem's sample rate, Hz: the resampler's target and the clock of every `t`, one
+    /// number for both.
     fs: f64,
     /// The receiver's busy state after the last slice.
     busy: bool,
@@ -172,10 +174,11 @@ impl RxMon {
             return Err(RxMonError::InputRate(input_hz));
         }
         let modem = Arc::new(Modem::new(params, TXDELAY_S).with_detector(detector));
-        let fs = modem.fs();
-        let fs_hz = fs as u32;
+        // Every mode runs at a whole number of Hz (48 kHz), which
+        // `every_mode_runs_at_a_whole_number_of_hz` checks at each repin.
+        let fs_hz = modem.fs() as u32;
         let resampler = (input_hz != fs_hz).then(|| Resampler::new(input_hz, fs_hz));
-        Ok(Self { receiver: Receiver::new(modem), resampler, fs: f64::from(fs), busy: false, buf: Vec::new() })
+        Ok(Self { receiver: Receiver::new(modem), resampler, fs: f64::from(fs_hz), busy: false, buf: Vec::new() })
     }
 
     /// Seconds of audio the receiver has had, at the modem's rate.
@@ -183,13 +186,15 @@ impl RxMon {
         self.receiver.position() as f64 / self.fs
     }
 
-    /// Pushes audio at the input rate, in chunks of any size. A NaN or infinite sample
-    /// counts as 0, so that the input level stays a number.
+    /// Pushes audio at the input rate, in chunks of any size. A sample that is NaN,
+    /// infinite or beyond [`MAX_SAMPLE`] counts as 0: the receiver would refuse it anyway,
+    /// and a huge one would overflow the input level's square sum to infinity.
     pub fn push(&mut self, samples: &[f32]) -> RxMonOut {
-        let input: Cow<[f32]> = if samples.iter().all(|x| x.is_finite()) {
+        let good = |x: f32| x.abs() <= MAX_SAMPLE;
+        let input: Cow<[f32]> = if samples.iter().all(|&x| good(x)) {
             Cow::Borrowed(samples)
         } else {
-            Cow::Owned(samples.iter().map(|&x| if x.is_finite() { x } else { 0.0 }).collect())
+            Cow::Owned(samples.iter().map(|&x| if good(x) { x } else { 0.0 }).collect())
         };
         self.resample(&input);
         let buf = std::mem::take(&mut self.buf);
@@ -224,37 +229,12 @@ impl RxMon {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vardefm_modem::Burst;
+    use vardefm_modem::{Burst, MissStage};
+    use vardefm_sim::{transmit, FmChannelConfig};
 
     const FS: f64 = 48_000.0;
-
-    /// Gaussian noise of `rms`, from a fixed seed.
-    struct Noise {
-        state: u64,
-        rms: f32,
-    }
-
-    impl Noise {
-        fn new(seed: u64, rms: f32) -> Self {
-            Self { state: seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1, rms }
-        }
-
-        fn uniform(&mut self) -> f64 {
-            self.state ^= self.state << 13;
-            self.state ^= self.state >> 7;
-            self.state ^= self.state << 17;
-            ((self.state >> 11) as f64 + 0.5) / (1u64 << 53) as f64
-        }
-
-        fn sample(&mut self) -> f32 {
-            let (u, v) = (self.uniform(), self.uniform());
-            ((-2.0 * u.ln()).sqrt() * (2.0 * std::f64::consts::PI * v).cos()) as f32 * self.rms
-        }
-
-        fn add_to(&mut self, audio: &mut [f32]) {
-            audio.iter_mut().for_each(|x| *x += self.sample());
-        }
-    }
+    /// Carrier-to-noise ratio of the test channel, dB: high enough that every burst decodes.
+    const CNR_DB: f32 = 30.0;
 
     fn modem() -> Modem {
         Modem::new(OfdmParams::by_name("narrow").unwrap(), TXDELAY_S)
@@ -268,17 +248,32 @@ mod tests {
         Burst { header: Header { kind: Kind::Data, session, level: 1, ncw, ..Header::default() }, payload }
     }
 
-    /// `lead_s` of silence, then each burst followed by `gap_s` of silence, all with noise
-    /// 20 dB below the level-0 transmit level. Also returns where each burst ends, in samples.
-    fn on_air(modem: &Modem, bursts: &[Burst], lead_s: f64, gap_s: f64) -> (Vec<f32>, Vec<usize>) {
+    /// What a radio on the narrow FM channel hears: `lead_s` of closed squelch, then each
+    /// burst sent with its own noise seed and followed by `gap_s`, which starts with the
+    /// squelch tail. Also returns where each burst ends, in samples; with a clock offset
+    /// the ends are those before it.
+    fn on_air(
+        modem: &Modem,
+        bursts: &[Burst],
+        lead_s: f64,
+        gap_s: f64,
+        clock_offset_ppm: f32,
+    ) -> (Vec<f32>, Vec<usize>) {
         let mut audio = vec![0.0; (lead_s * FS) as usize];
         let mut ends = Vec::new();
-        for b in bursts {
-            audio.extend(modem.modulate(b));
-            ends.push(audio.len());
-            audio.resize(audio.len() + (gap_s * FS) as usize, 0.0);
+        for (seed, b) in (1..).zip(bursts) {
+            let sent = modem.modulate(b);
+            let channel = FmChannelConfig {
+                cnr_db: Some(CNR_DB),
+                lead_silence_s: 0.0,
+                trail_silence_s: gap_s as f32,
+                clock_offset_ppm,
+                seed,
+                ..FmChannelConfig::by_name("narrow").unwrap()
+            };
+            ends.push(audio.len() + sent.len());
+            audio.extend(transmit(&channel, &sent));
         }
-        Noise::new(7, modem.tx_rms(0) * 0.1).add_to(&mut audio);
         (audio, ends)
     }
 
@@ -314,23 +309,49 @@ mod tests {
             .collect()
     }
 
+    fn misses(events: &[RxMonEvent]) -> Vec<(f64, &RxMiss)> {
+        events
+            .iter()
+            .filter_map(|e| match e {
+                RxMonEvent::Miss { t, miss } => Some((*t, miss)),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn narrow(input_hz: u32) -> RxMon {
         RxMon::new("narrow", Detector::default(), input_hz).unwrap()
+    }
+
+    /// Asserts that `events` hold exactly the bursts `sent`, whole, in order, each reported
+    /// within 2 ms of its end in `ends_s`.
+    fn assert_heard(events: &[RxMonEvent], sent: &[Burst], ends_s: &[f64]) {
+        let got = bursts(events);
+        assert_eq!(got.len(), sent.len(), "{events:?}");
+        for ((b, s), end) in got.iter().zip(sent).zip(ends_s) {
+            assert_eq!((b.header, b.codewords_ok), (s.header, usize::from(s.header.ncw)));
+            assert!((b.t - end).abs() < 0.002, "session {}: ended at {end} s, reported at {} s", s.header.session, b.t);
+        }
+    }
+
+    #[test]
+    fn every_mode_runs_at_a_whole_number_of_hz() {
+        for name in ["narrow", "wide"] {
+            let fs = Modem::new(OfdmParams::by_name(name).unwrap(), TXDELAY_S).fs();
+            assert_eq!(fs.fract(), 0.0, "{name}: {fs} Hz");
+        }
     }
 
     #[test]
     fn a_burst_pushed_in_odd_sized_chunks_decodes_once_with_its_header_and_end_time() {
         let modem = modem();
         let sent = data_burst(5, 3);
-        let (audio, ends) = on_air(&modem, std::slice::from_ref(&sent), 0.5, 0.5);
+        let (audio, ends) = on_air(&modem, std::slice::from_ref(&sent), 0.5, 0.5, 0.0);
         let mut mon = narrow(48_000);
         let events = run(&mut mon, &audio, &[1, 7, 333, 1021, 4999]);
-        let got = bursts(&events);
-        assert_eq!(got.len(), 1, "{events:?}");
-        let b = got[0];
-        assert_eq!(b.header, sent.header);
-        assert_eq!((b.codewords_ok, b.level_name), (3, Some("QPSK 1/2")));
-        assert!((b.t - ends[0] as f64 / FS).abs() < 0.002, "ended at {} s, reported at {} s", ends[0] as f64 / FS, b.t);
+        assert_heard(&events, std::slice::from_ref(&sent), &[ends[0] as f64 / FS]);
+        let b = bursts(&events)[0];
+        assert_eq!(b.level_name, Some("QPSK 1/2"));
         assert_eq!(b.calls, None);
         assert_eq!(b.preview.text, "The quick brown fox jumps over t");
         assert!(b.preview.hex.starts_with("54 68 65 20"), "{}", b.preview.hex);
@@ -341,34 +362,30 @@ mod tests {
     fn a_burst_at_44_1_khz_input_decodes_at_its_end_time() {
         let modem = modem();
         let sent = data_burst(9, 2);
-        let (audio, ends) = on_air(&modem, std::slice::from_ref(&sent), 0.5, 0.5);
+        let (audio, ends) = on_air(&modem, std::slice::from_ref(&sent), 0.5, 0.5, 0.0);
         let mut mon = narrow(44_100);
         let events = run(&mut mon, &resampled(&audio, 48_000, 44_100), &[441]);
-        let got = bursts(&events);
-        assert_eq!(got.len(), 1, "{events:?}");
-        assert_eq!((got[0].header, got[0].codewords_ok), (sent.header, 2));
-        assert!((got[0].t - ends[0] as f64 / FS).abs() < 0.002, "{} s", got[0].t);
+        assert_heard(&events, &[sent], &[ends[0] as f64 / FS]);
     }
 
     #[test]
     fn a_burst_from_a_sound_card_clock_100_ppm_off_either_way_decodes() {
         let modem = modem();
         let sent = data_burst(3, 4);
-        let (audio, _) = on_air(&modem, std::slice::from_ref(&sent), 0.5, 0.5);
-        // 48 005 and 47 995 Hz against 48 000: 104 ppm.
-        for card_hz in [48_005, 47_995] {
+        for ppm in [100.0, -100.0] {
+            let (audio, _) = on_air(&modem, std::slice::from_ref(&sent), 0.5, 0.5, ppm);
             let mut mon = narrow(48_000);
-            let events = run(&mut mon, &resampled(&audio, 48_000, card_hz), &[960]);
+            let events = run(&mut mon, &audio, &[960]);
             let got = bursts(&events);
-            assert_eq!(got.len(), 1, "{card_hz} Hz: {events:?}");
-            assert_eq!((got[0].header, got[0].codewords_ok), (sent.header, 4), "{card_hz} Hz");
+            assert_eq!(got.len(), 1, "{ppm} ppm: {events:?}");
+            assert_eq!((got[0].header, got[0].codewords_ok), (sent.header, 4), "{ppm} ppm");
         }
     }
 
     #[test]
     fn busy_turns_on_before_a_burst_decodes_and_off_after_it_ends() {
         let modem = modem();
-        let (audio, ends) = on_air(&modem, &[data_burst(1, 2)], 1.0, 1.0);
+        let (audio, ends) = on_air(&modem, &[data_burst(1, 2)], 1.0, 1.0, 0.0);
         let start_s = 1.0;
         let end_s = ends[0] as f64 / FS;
         let mut mon = narrow(48_000);
@@ -403,32 +420,90 @@ mod tests {
     #[test]
     fn two_bursts_back_to_back_give_two_events_in_order() {
         let modem = modem();
-        let (audio, ends) = on_air(&modem, &[data_burst(1, 1), data_burst(2, 1)], 0.5, 0.05);
+        let sent = [data_burst(1, 1), data_burst(2, 1)];
+        let (audio, ends) = on_air(&modem, &sent, 0.5, 0.05, 0.0);
         let mut mon = narrow(48_000);
         let events = run(&mut mon, &audio, &[1000]);
-        let got = bursts(&events);
-        assert_eq!(got.iter().map(|b| b.header.session).collect::<Vec<_>>(), [1, 2], "{events:?}");
-        for (b, end) in got.iter().zip(ends) {
-            assert!((b.t - end as f64 / FS).abs() < 0.002, "{} s against {} s", b.t, end as f64 / FS);
-        }
+        assert_heard(&events, &sent, &ends.iter().map(|&e| e as f64 / FS).collect::<Vec<_>>());
     }
 
     #[test]
-    fn the_input_level_is_that_of_the_audio_as_pushed() {
+    fn ten_bursts_in_a_row_at_44_1_khz_all_decode_in_order_at_their_end_times() {
+        let modem = modem();
+        let sent: Vec<Burst> = (1..=10).map(|s| data_burst(s, 2)).collect();
+        let (audio, ends) = on_air(&modem, &sent, 0.5, 0.5, 0.0);
+        let mut mon = narrow(44_100);
+        let events = run(&mut mon, &resampled(&audio, 48_000, 44_100), &[882]);
+        assert_heard(&events, &sent, &ends.iter().map(|&e| e as f64 / FS).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_burst_after_a_minute_of_exact_silence_decodes_at_its_end_time() {
+        let modem = modem();
+        let sent = data_burst(4, 2);
+        let (audio, ends) = on_air(&modem, std::slice::from_ref(&sent), 0.0, 0.5, 0.0);
+        let mut mon = narrow(44_100);
+        let mut events = Vec::new();
+        for _ in 0..3000 {
+            events.extend(mon.push(&[0.0; 882]).events);
+        }
+        assert_eq!(events, vec![]);
+        events.extend(run(&mut mon, &resampled(&audio, 48_000, 44_100), &[882]));
+        assert_heard(&events, &[sent], &[60.0 + ends[0] as f64 / FS]);
+    }
+
+    #[test]
+    fn a_burst_after_nan_infinite_and_huge_samples_at_44_1_khz_decodes_at_its_end_time() {
+        let modem = modem();
+        let sent = data_burst(6, 2);
+        let (audio, ends) = on_air(&modem, std::slice::from_ref(&sent), 0.5, 0.5, 0.0);
+        let bad = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -1e30, 2.0 * MAX_SAMPLE];
+        let mut mon = narrow(44_100);
+        // A quarter of a second of nothing but bad samples.
+        for _ in 0..25 {
+            let out = mon.push(&bad.repeat(74)[..441]);
+            assert_eq!(out.events, vec![]);
+            assert_eq!(out.input, AudioLevel { rms_dbfs: -120.0, peak_dbfs: -120.0 });
+        }
+        let events = run(&mut mon, &resampled(&audio, 48_000, 44_100), &[441]);
+        assert_heard(&events, &[sent], &[0.25 + ends[0] as f64 / FS]);
+    }
+
+    #[test]
+    fn a_burst_whose_header_fails_gives_a_header_miss_at_its_preamble_and_no_burst() {
+        let modem = modem();
+        let lead_s = 0.5;
+        let (mut audio, _) = on_air(&modem, &[data_burst(2, 2)], lead_s, 0.5, 0.0);
+        let sym = modem.ofdm.p.symbol_len();
+        let preamble_a = (lead_s * FS) as usize + modem.ofdm.leader_symbols(modem.txdelay) * sym;
+        let header = preamble_a + 2 * sym;
+        audio[header..header + modem.header_symbols() * sym].fill(0.0);
+        let mut mon = narrow(44_100);
+        let events = run(&mut mon, &resampled(&audio, 48_000, 44_100), &[441]);
+        assert_eq!(bursts(&events).len(), 0, "{events:?}");
+        let heard = misses(&events);
+        let &(t, miss) = heard.first().unwrap_or_else(|| panic!("no miss: {events:?}"));
+        assert_eq!(miss.stage, MissStage::Header);
+        let want = preamble_a as f64 / FS;
+        assert!((t - want).abs() < 0.002, "preamble A at {want} s, miss at {t} s");
+        assert!(heard.iter().all(|&(later, _)| later >= t), "{heard:?}");
+    }
+
+    #[test]
+    fn the_input_level_is_that_of_the_audio_as_pushed_with_bad_samples_as_0() {
         let mut mon = narrow(44_100);
         let out = mon.push(&[0.5, -0.5, 0.5, -0.5]);
         assert!((out.input.rms_dbfs + 6.02).abs() < 0.01, "{:?}", out.input);
         assert!((out.input.peak_dbfs + 6.02).abs() < 0.01, "{:?}", out.input);
-        let out = mon.push(&[f32::NAN, f32::INFINITY, 0.5, 0.0]);
+        let out = mon.push(&[f32::NAN, f32::INFINITY, 1e30, 0.5, 0.0, 0.0, 0.0, 0.0]);
         assert!((out.input.peak_dbfs + 6.02).abs() < 0.01, "{:?}", out.input);
-        assert!(out.input.rms_dbfs.is_finite(), "{:?}", out.input);
+        assert!((out.input.rms_dbfs + 15.05).abs() < 0.01, "{:?}", out.input);
     }
 
     #[test]
     fn audio_at_48_khz_reaches_the_receiver_bit_for_bit() {
         let mut mon = narrow(48_000);
-        let mut noise = Noise::new(3, 0.3);
-        let input: Vec<f32> = (0..4801).map(|_| noise.sample()).collect();
+        let input: Vec<f32> = (0..4801u32).map(|i| (i * 7919 % 2000) as f32 / 1000.0 - 1.0).collect();
         mon.resample(&input);
         assert!(mon.buf.iter().map(|x| x.to_bits()).eq(input.iter().map(|x| x.to_bits())));
     }

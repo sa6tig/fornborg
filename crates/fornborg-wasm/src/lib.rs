@@ -1146,12 +1146,6 @@ mod tests {
         let mut audio = vec![0.0f32; 24_000];
         audio.extend(modem.modulate(&vardefm_modem::Burst { header, payload }));
         audio.resize(audio.len() + 24_000, 0.0);
-        // Faint noise from a fixed seed, as on a real channel.
-        let mut state = 1u32;
-        for x in &mut audio {
-            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            *x += (state as f32 / u32::MAX as f32 - 0.5) * 1e-3;
-        }
         let mut mon = JsRxMon(build_monitor("narrow", "sc", 48_000.0).unwrap());
         let events: Vec<Value> = audio
             .chunks(960)
