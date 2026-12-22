@@ -232,7 +232,7 @@ export type ProbeStep = {
 };
 
 /// What a knee request names: a search at `level` (0 to 6) in `mode` for the CNR at which the
-/// frame error rate crosses the target, its bracket set around `aroundDb`, the level's recorded
+/// frame error rate crosses the target, starting at `aroundDb`, the level's recorded
 /// point, dB. `detector` and `seed` as for `ProbeRequest`; every CNR probed uses them.
 export type KneeRequest = Omit<ProbeRequest, "cnrDb"> & { aroundDb: number };
 

@@ -743,7 +743,7 @@ impl JsProbe {
         self.next().map_err(|e| JsError::new(&e))
     }
 
-    /// Starts a knee search at `level` with its bracket around `around_db`, the level's
+    /// Starts a knee search at `level` from `around_db`, the level's
     /// recorded point, replacing any search before; `seed` as for `start`. A refused search
     /// leaves the one before as it was.
     pub fn start_knee(&mut self, level: f64, around_db: f64, seed: f64) -> Result<(), JsError> {
@@ -1163,7 +1163,7 @@ mod tests {
         assert!(probe.next_knee().unwrap_err().contains("no knee search"));
         probe.begin_knee(0.0, 30.0, 1.0).unwrap();
         let step: Value = serde_json::from_str(&probe.next_knee().unwrap()).unwrap();
-        assert_eq!(step["cnrDb"], 32.0);
+        assert_eq!(step["cnrDb"], 30.0);
         assert_eq!(step["step"]["trial"]["outcome"], "received");
         assert_eq!(step["step"]["trials"], 1);
         assert_eq!(step["end"], Value::Null);
