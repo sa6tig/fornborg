@@ -1,10 +1,14 @@
-import init, { Anatomy, scenarios, Session as WasmSession } from "../pkg/fornborg_wasm.js";
+import init, { Anatomy, RxMon, scenarios, Session as WasmSession } from "../pkg/fornborg_wasm.js";
+import { chunkFrames } from "./audio/capture";
 import {
   type BurstData,
   type BurstMeta,
   type BurstRequest,
   type FromWorker,
   type JsEvent,
+  MONITOR_CHUNK_S,
+  type MonitorEvent,
+  type MonitorPush,
   type ScenarioInfo,
   type SessionConfig,
   sendsAudio,
@@ -52,12 +56,13 @@ const load = () =>
   }));
 
 // Nested setTimeout(0) is clamped to about 4 ms, which would show as idle time
-// in an unpaced run; a message to ourselves yields without the clamp.
+// in an unpaced run; a message to ourselves yields without the clamp. An unpaced
+// session and a file being fed to a monitor can both be waiting, each its own turn.
 const channel = new MessageChannel();
-let resume: (() => void) | undefined;
-channel.port1.onmessage = () => resume?.();
+const resumes: (() => void)[] = [];
+channel.port1.onmessage = () => resumes.shift()?.();
 const yieldThen = (f: () => void) => {
-  resume = f;
+  resumes.push(f);
   channel.port2.postMessage(null);
 };
 
@@ -187,6 +192,119 @@ const open = async (id: number, config: SessionConfig) => {
 /// Whether session `id` is neither closed nor older than the open one: one still waiting for the wasm.
 const isPending = (id: number) => id > closedUpTo && (current === undefined || id > current.id);
 
+type MonitorOpen = Extract<ToWorker, { kind: "monitorOpen" }>;
+
+type Monitor = { id: number; mon: RxMon; port?: MessagePort };
+
+let monitor: Monitor | undefined;
+/// The highest monitor id the page has closed, as `closedUpTo` for sessions.
+let monitorClosedUpTo = 0;
+/// `monitorAudio` for a monitor still being built, pushed once it is.
+let early: { id: number; chunks: Float32Array[] } | undefined;
+
+const isMonitorPending = (id: number) =>
+  id > monitorClosedUpTo && (monitor === undefined || id > monitor.id);
+
+const closeMonitor = () => {
+  if (!monitor) return;
+  const { mon, port } = monitor;
+  monitor = undefined;
+  if (port) {
+    port.onmessage = null;
+    port.close();
+  }
+  mon.free();
+};
+
+const push = (m: Monitor, samples: Float32Array) => JSON.parse(m.mon.push(samples)) as MonitorPush;
+
+/// Posts what the monitor heard, if anything, and the level of the last audio pushed, if any.
+const report = (m: Monitor, events: MonitorEvent[], input?: MonitorPush["input"]) => {
+  if (events.length > 0) post({ id: m.id, kind: "monitor", events });
+  if (input) {
+    const seconds = m.mon.now();
+    post({ id: m.id, kind: "level", rmsDbfs: input.rms_dbfs, peakDbfs: input.peak_dbfs, seconds });
+  }
+};
+
+/// Pushes `chunks` in order and reports them as one push.
+const pushAll = (m: Monitor, chunks: Float32Array[]) => {
+  const events: MonitorEvent[] = [];
+  let input: MonitorPush["input"] | undefined;
+  for (const c of chunks) {
+    const out = push(m, c);
+    events.push(...out.events);
+    input = out.input;
+  }
+  report(m, events, input);
+};
+
+/// Runs `f` on monitor `m`; a failure is reported and closes the monitor.
+const guard = (m: Monitor, f: () => void) => {
+  try {
+    f();
+  } catch (err) {
+    post({ id: m.id, kind: "error", message: String(err) });
+    if (monitor === m) closeMonitor();
+  }
+};
+
+/// Feeds a whole file to monitor `m` in chunks of `MONITOR_CHUNK_S`, as fast as it can,
+/// yielding every `SLICE_MS` so a close can get in.
+const feedFile = (m: Monitor, samples: Float32Array, inputHz: number) => {
+  const chunk = chunkFrames(inputHz, MONITOR_CHUNK_S);
+  let at = 0;
+  const next = () => {
+    if (monitor !== m) return;
+    guard(m, () => {
+      const until = performance.now() + SLICE_MS;
+      const events: MonitorEvent[] = [];
+      let input: MonitorPush["input"] | undefined;
+      do {
+        const out = push(m, samples.subarray(at, at + chunk));
+        events.push(...out.events);
+        input = out.input;
+        at += chunk;
+      } while (at < samples.length && performance.now() < until);
+      report(m, events, input);
+      if (at < samples.length) yieldThen(next);
+      else post({ id: m.id, kind: "monitorDone", seconds: m.mon.now() });
+    });
+  };
+  next();
+};
+
+const openMonitor = async (o: MonitorOpen) => {
+  const port = o.source.kind === "port" ? o.source.port : undefined;
+  try {
+    await load();
+    if (o.id <= monitorClosedUpTo) {
+      port?.close();
+      return;
+    }
+    // After the await, as for sessions: the later of two opens closes the earlier.
+    closeMonitor();
+    const t0 = performance.now();
+    const m: Monitor = { id: o.id, mon: new RxMon(o.mode, o.detector, o.inputHz), port };
+    monitor = m;
+    post({ id: o.id, kind: "built", ms: performance.now() - t0 });
+    const queued = early?.id === o.id ? early.chunks : [];
+    early = undefined;
+    if (queued.length > 0) guard(m, () => pushAll(m, queued));
+    if (monitor !== m) return;
+    if (port) {
+      port.onmessage = (e: MessageEvent<Float32Array>) => {
+        if (monitor === m) guard(m, () => pushAll(m, [e.data]));
+      };
+    } else if (o.source.kind === "file") {
+      feedFile(m, o.source.samples, o.inputHz);
+    }
+  } catch (err) {
+    port?.close();
+    throw err;
+  }
+};
+
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
   try {
@@ -223,6 +341,23 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       case "close":
         closedUpTo = Math.max(closedUpTo, m.id);
         if (current?.id === m.id) close();
+        break;
+      case "monitorOpen":
+        await openMonitor(m);
+        break;
+      case "monitorAudio":
+        if (monitor?.id === m.id) {
+          const mon = monitor;
+          guard(mon, () => pushAll(mon, [m.samples]));
+        } else if (isMonitorPending(m.id)) {
+          if (early?.id !== m.id) early = { id: m.id, chunks: [] };
+          early.chunks.push(m.samples);
+        }
+        break;
+      case "monitorClose":
+        monitorClosedUpTo = Math.max(monitorClosedUpTo, m.id);
+        if (early !== undefined && early.id <= m.id) early = undefined;
+        if (monitor?.id === m.id) closeMonitor();
         break;
     }
   } catch (err) {

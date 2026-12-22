@@ -2,6 +2,8 @@ import type {
   BurstData,
   BurstRequest,
   FromWorker,
+  MonitorConfig,
+  MonitorSource,
   ScenarioInfo,
   SessionConfig,
   ToWorker,
@@ -12,6 +14,8 @@ type Handler = (m: FromWorker) => void;
 let worker: Worker | undefined;
 let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
+/// The open monitor, which runs beside any session.
+let monitor: { id: number; handler: Handler } | undefined;
 /// The scenario list, asked for once and kept; forgotten if the asking fails.
 let list: Promise<ScenarioInfo[]> | undefined;
 
@@ -40,6 +44,12 @@ const get = () => {
       else waiting.reject(new Error(`a ${e.data.kind} reply to a ${waiting.kind} request`));
       return;
     }
+    if (monitor && e.data.id === monitor.id) {
+      const { handler } = monitor;
+      if (e.data.kind === "error") monitor = undefined;
+      handler(e.data);
+      return;
+    }
     if (e.data.id !== active?.id) return;
     const { handler } = active;
     if (e.data.kind === "end" || e.data.kind === "error") active = undefined;
@@ -50,6 +60,7 @@ const get = () => {
   w.onerror = (e) => {
     const message = e.message || "the worker failed to load; has npm run wasm been run?";
     if (active) active.handler({ id: active.id, kind: "error", message });
+    if (monitor) monitor.handler({ id: monitor.id, kind: "error", message });
     for (const r of requests.values()) r.reject(new Error(message));
     requests.clear();
     w.terminate();
@@ -122,4 +133,44 @@ export function close(id: number) {
   if (active?.id !== id) return;
   active = undefined;
   send({ kind: "close", id });
+}
+
+/// Opens a monitor fed from `source`, closing any monitor before it; the closed
+/// monitor's handler gets a last `error`, as `open` does for sessions. A session open
+/// meanwhile runs on. A `port` or `file` source is transferred to the worker, so the
+/// caller must not use it afterwards. Returns the monitor's id for `pushMonitor` and
+/// `closeMonitor`.
+export function openMonitor(
+  config: MonitorConfig,
+  source: MonitorSource,
+  handler: Handler,
+): number {
+  const id = nextId++;
+  const replaced = monitor;
+  monitor = { id, handler };
+  const transfer: Transferable[] =
+    source.kind === "port"
+      ? [source.port]
+      : source.kind === "file"
+        ? [source.samples.buffer as ArrayBuffer]
+        : [];
+  get().postMessage({ kind: "monitorOpen", id, source, ...config } satisfies ToWorker, transfer);
+  replaced?.handler({ id: replaced.id, kind: "error", message: "closed by a newer monitor" });
+  return id;
+}
+
+/// Pushes `samples` into monitor `id` if it is still the open one. The samples' buffer
+/// is transferred, so the caller must not use it afterwards.
+export function pushMonitor(id: number, samples: Float32Array) {
+  if (monitor?.id !== id) return;
+  worker?.postMessage({ kind: "monitorAudio", id, samples } satisfies ToWorker, [
+    samples.buffer as ArrayBuffer,
+  ]);
+}
+
+/// Closes monitor `id` if it is still the open one.
+export function closeMonitor(id: number) {
+  if (monitor?.id !== id) return;
+  monitor = undefined;
+  send({ kind: "monitorClose", id });
 }

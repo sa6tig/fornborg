@@ -1,10 +1,11 @@
-//! JavaScript wrapper around [`fornborg_core::Session`] and [`fornborg_core::Anatomy`].
+//! JavaScript wrapper around [`fornborg_core::Session`], [`fornborg_core::Anatomy`] and
+//! [`fornborg_core::RxMon`].
 
 #![forbid(unsafe_code)]
 
 use fornborg_core::{
-    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Part, Role, Session, State, Topology,
-    CHANNELS, LEVELS,
+    Anatomy, AudioLevel, BurstAnatomy, Detector, Event, Fading, HostOut, PairConfig, Part, Role, RxMon, RxMonEvent,
+    Session, State, Topology, CHANNELS, LEVELS,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -564,6 +565,163 @@ impl JsBurst {
     }
 }
 
+/// A [`RxMonEvent`] as the page reads it. Mirrored by `MonitorEvent` in
+/// `web/src/messages.ts`. A `Burst` carries its header's fields, `burst` being its kind;
+/// `level_name` is null for a level vardeFM does not know; `ok` counts the codewords that
+/// decoded, out of `ncw`; `rms_dbfs` and `peak_dbfs` are the received level over the
+/// burst; `calls` is set only for a connect request or acknowledgement whose call signs
+/// decoded. A `Miss` is placed at `t`, the start of its preamble A, and reported later;
+/// `stage` is the name of its `MissStage`, `snr_db` null if it did not demodulate.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum JsMonEvent {
+    Burst {
+        t: f64,
+        burst: String,
+        session: u8,
+        level: u8,
+        level_name: Option<&'static str>,
+        ncw: u8,
+        ok: usize,
+        req_level: u8,
+        burst_id: u8,
+        ack_burst: u8,
+        ack_offset: u32,
+        bitmap: u32,
+        flags: u8,
+        snr_db: f32,
+        rms_dbfs: f32,
+        peak_dbfs: f32,
+        calls: Option<JsCalls>,
+        preview: JsPreview,
+    },
+    Miss {
+        t: f64,
+        stage: &'static str,
+        snr_db: Option<f32>,
+        rms_dbfs: f32,
+        peak_dbfs: f32,
+    },
+    Busy {
+        t: f64,
+        on: bool,
+    },
+}
+
+/// [`fornborg_core::Calls`]. Mirrored by `MonitorCalls` in `web/src/messages.ts`.
+#[derive(Serialize)]
+struct JsCalls {
+    src: String,
+    dst: String,
+    digis: Vec<String>,
+}
+
+/// [`fornborg_core::Preview`]. Mirrored by `MonitorPreview` in `web/src/messages.ts`.
+#[derive(Serialize)]
+struct JsPreview {
+    hex: String,
+    text: String,
+    bytes: usize,
+}
+
+impl From<RxMonEvent> for JsMonEvent {
+    fn from(e: RxMonEvent) -> Self {
+        match e {
+            RxMonEvent::Burst(b) => {
+                let h = b.header;
+                JsMonEvent::Burst {
+                    t: b.t,
+                    burst: format!("{:?}", h.kind),
+                    session: h.session,
+                    level: h.level,
+                    level_name: b.level_name,
+                    ncw: h.ncw,
+                    ok: b.codewords_ok,
+                    req_level: h.req_level,
+                    burst_id: h.burst_id,
+                    ack_burst: h.ack_burst,
+                    ack_offset: h.ack_offset,
+                    bitmap: h.bitmap,
+                    flags: h.flags,
+                    snr_db: b.snr_db,
+                    rms_dbfs: b.audio.rms_dbfs,
+                    peak_dbfs: b.audio.peak_dbfs,
+                    calls: b.calls.map(|c| JsCalls { src: c.src, dst: c.dst, digis: c.digis }),
+                    preview: JsPreview { hex: b.preview.hex, text: b.preview.text, bytes: b.preview.bytes },
+                }
+            }
+            RxMonEvent::Miss { t, miss } => JsMonEvent::Miss {
+                t,
+                stage: miss.stage.name(),
+                snr_db: miss.snr_db,
+                rms_dbfs: miss.level.rms_dbfs,
+                peak_dbfs: miss.level.peak_dbfs,
+            },
+            RxMonEvent::Busy { t, on } => JsMonEvent::Busy { t, on },
+        }
+    }
+}
+
+/// An [`AudioLevel`] as the page reads it. Mirrored by `MonitorPush.input` in `web/src/messages.ts`.
+#[derive(Serialize)]
+struct JsLevelDbfs {
+    rms_dbfs: f32,
+    peak_dbfs: f32,
+}
+
+impl From<AudioLevel> for JsLevelDbfs {
+    fn from(l: AudioLevel) -> Self {
+        Self { rms_dbfs: l.rms_dbfs, peak_dbfs: l.peak_dbfs }
+    }
+}
+
+/// What one [`JsRxMon::push`] gives. Mirrored by `MonitorPush` in `web/src/messages.ts`.
+/// `input`: the level of the pushed audio as it came in.
+#[derive(Serialize)]
+struct JsMonPush {
+    events: Vec<JsMonEvent>,
+    input: JsLevelDbfs,
+}
+
+/// Validated arguments of [`JsRxMon::new`]; refusals as messages, since a `JsError`
+/// cannot be made outside wasm.
+fn build_monitor(mode: &str, detector: &str, input_hz: f64) -> Result<RxMon, String> {
+    let detector: Detector = detector.parse()?;
+    let input_hz: u32 = whole("input_hz", input_hz)?;
+    RxMon::new(mode, detector, input_hz).map_err(|e| e.to_string())
+}
+
+/// A receive-only listener: audio in, every vardeFM burst it hears out.
+#[wasm_bindgen(js_name = RxMon)]
+pub struct JsRxMon(RxMon);
+
+#[wasm_bindgen(js_class = RxMon)]
+impl JsRxMon {
+    /// `mode`: "narrow" or "wide". `detector`: "sc" (Schmidl-Cox) or "mf" (matched
+    /// filter). `input_hz`: the rate of the audio `push` gets, a whole number of Hz from
+    /// [`fornborg_core::MIN_INPUT_HZ`] to [`fornborg_core::MAX_INPUT_HZ`]. Builds the modem, which takes a while.
+    #[wasm_bindgen(constructor)]
+    pub fn new(mode: &str, detector: &str, input_hz: f64) -> Result<JsRxMon, JsError> {
+        build_monitor(mode, detector, input_hz).map(JsRxMon).map_err(|e| JsError::new(&e))
+    }
+
+    /// Pushes audio at the input rate, full scale 1, in chunks of any size; returns what
+    /// the monitor heard and the chunk's level as JSON.
+    pub fn push(&mut self, samples: &[f32]) -> String {
+        let out = self.0.push(samples);
+        let push =
+            JsMonPush { events: out.events.into_iter().map(JsMonEvent::from).collect(), input: out.input.into() };
+        // invariant: the push holds only strings, numbers and options; serde_json writes a
+        // non-finite number as null rather than failing.
+        serde_json::to_string(&push).expect("monitor push serializes")
+    }
+
+    /// Seconds of audio the receiver has had, at the modem's rate.
+    pub fn now(&self) -> f64 {
+        self.0.now()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -948,5 +1106,111 @@ mod tests {
         assert_eq!(session.now(), 0.0);
         assert!(session.run(3.0).is_ok());
         assert!(session.now() > 0.0);
+    }
+
+    #[test]
+    fn a_monitor_with_a_bad_mode_detector_or_rate_is_refused_with_a_message() {
+        let err = |mode, detector, hz| build_monitor(mode, detector, hz).err().unwrap();
+        assert!(err("bogus", "sc", 48_000.0).contains("unknown mode"));
+        assert!(err("narrow", "bogus", 48_000.0).contains("unknown detector"));
+        assert!(err("narrow", "sc", 4_000.0).contains("input rate 4000 Hz"));
+        for x in NOT_U32 {
+            let e = err("narrow", "sc", x);
+            assert!(e.starts_with("input_hz must be a whole number that fits a u32"), "{x}: {e}");
+        }
+        assert!(build_monitor("wide", "mf", 44_100.0).is_ok());
+    }
+
+    #[test]
+    fn silence_pushed_to_the_monitor_gives_no_events_and_its_level() {
+        let mut mon = JsRxMon(build_monitor("narrow", "sc", 44_100.0).unwrap());
+        let out: Value = serde_json::from_str(&mon.push(&[0.0; 4410])).unwrap();
+        assert_eq!(out, serde_json::json!({ "events": [], "input": { "rms_dbfs": -120.0, "peak_dbfs": -120.0 } }));
+        assert!((mon.now() - 0.1).abs() < 1e-3, "{}", mon.now());
+    }
+
+    #[test]
+    fn a_burst_heard_by_the_monitor_reaches_the_page_with_its_header_and_busy_edges() {
+        let params = vardefm_modem::OfdmParams::by_name("narrow").unwrap();
+        let modem = vardefm_modem::Modem::new(params, 0.1);
+        let size = vardefm_modem::Modem::payload_bytes(0);
+        let header = vardefm_modem::Header {
+            kind: fornborg_core::Kind::Data,
+            session: 9,
+            level: 0,
+            ncw: 2,
+            burst_id: 4,
+            ..Default::default()
+        };
+        let payload = (0..2).map(|i| vec![b'a' + i; size]).collect();
+        let mut audio = vec![0.0f32; 24_000];
+        audio.extend(modem.modulate(&vardefm_modem::Burst { header, payload }));
+        audio.resize(audio.len() + 24_000, 0.0);
+        let mut mon = JsRxMon(build_monitor("narrow", "sc", 48_000.0).unwrap());
+        let events: Vec<Value> = audio
+            .chunks(960)
+            .flat_map(|c| {
+                let out: Value = serde_json::from_str(&mon.push(c)).unwrap();
+                out["events"].as_array().unwrap().clone()
+            })
+            .collect();
+        let kinds: Vec<&str> = events.iter().map(|e| e["kind"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["busy", "burst", "busy"], "{events:?}");
+        let b = &events[1];
+        assert_eq!(
+            (&b["burst"], &b["session"], &b["ncw"], &b["ok"], &b["burst_id"]),
+            (&"Data".into(), &9.into(), &2.into(), &2.into(), &4.into())
+        );
+        assert_eq!(b["level_name"], LEVELS[0].name);
+        assert_eq!(b["calls"], Value::Null);
+        assert!(b["preview"]["text"].as_str().unwrap().starts_with("aaaa"), "{b}");
+        assert_eq!(b["preview"]["bytes"], 2 * size);
+        assert!(b["snr_db"].as_f64().unwrap() > 10.0, "{b}");
+        assert!(b["peak_dbfs"].as_f64().unwrap() > b["rms_dbfs"].as_f64().unwrap(), "{b}");
+        assert_eq!((&events[0]["on"], &events[2]["on"]), (&true.into(), &false.into()));
+        let t = |e: &Value| e["t"].as_f64().unwrap();
+        assert!(t(&events[0]) < t(b) && t(b) <= t(&events[2]) + 0.01, "{events:?}");
+    }
+
+    #[test]
+    fn a_miss_heard_by_the_monitor_reaches_the_page_with_its_stage_and_level() {
+        let level = AudioLevel { rms_dbfs: -30.0, peak_dbfs: -20.0 };
+        let miss = fornborg_core::RxMiss {
+            stage: fornborg_core::MissStage::Header,
+            start_sample: 48_000,
+            snr_db: None,
+            level,
+        };
+        let json = serde_json::to_value(JsMonEvent::from(RxMonEvent::Miss { t: 1.0, miss })).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "kind": "miss", "t": 1.0, "stage": "header", "snr_db": null, "rms_dbfs": -30.0, "peak_dbfs": -20.0,
+            })
+        );
+    }
+
+    #[test]
+    fn the_call_signs_of_a_connect_request_reach_the_page() {
+        let burst = fornborg_core::RxMonBurst {
+            t: 2.0,
+            header: vardefm_modem::Header { kind: fornborg_core::Kind::ConnectReq, ncw: 1, ..Default::default() },
+            level_name: None,
+            codewords_ok: 1,
+            snr_db: 12.0,
+            audio: AudioLevel { rms_dbfs: -30.0, peak_dbfs: -20.0 },
+            calls: Some(fornborg_core::Calls {
+                src: "LA1AAA".into(),
+                dst: "LA2BBB".into(),
+                digis: vec!["LA3DDD".into()],
+            }),
+            preview: fornborg_core::Preview { hex: "56 46".into(), text: "VF".into(), bytes: 2 },
+        };
+        let json = serde_json::to_value(JsMonEvent::from(RxMonEvent::Burst(burst))).unwrap();
+        assert_eq!(json["kind"], "burst");
+        assert_eq!(json["burst"], "ConnectReq");
+        assert_eq!(json["level_name"], Value::Null);
+        assert_eq!(json["calls"], serde_json::json!({ "src": "LA1AAA", "dst": "LA2BBB", "digis": ["LA3DDD"] }));
+        assert_eq!(json["preview"], serde_json::json!({ "hex": "56 46", "text": "VF", "bytes": 2 }));
     }
 }
