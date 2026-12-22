@@ -405,6 +405,8 @@ export function NetSim() {
           <span class="data">data</span>
           <span class="ack">ack</span>
           <span class="busy">channel busy</span>
+          <span class="wait">planned wait</span>
+          <span class="until-clear">waits until the channel is clear</span>
           <span class="failed">header decoded, codewords failed at the station it is for</span>
           <span class="missed">
             missed by the station it is for (not detected, or its header failed)

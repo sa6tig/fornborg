@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use vardefm_engine::host::valid_call;
 use vardefm_engine::{HostOut, Station, TxStart};
-use vardefm_link::LinkConfig;
+use vardefm_link::{LinkConfig, Wait};
 use vardefm_modem::{Detector, Header, Modem, OfdmParams, RxEvent, RxMiss};
 use vardefm_sim::{transmit, Fading, FmChannelConfig};
 
@@ -270,6 +270,10 @@ pub enum Event {
     /// A station's receiver detected a frame that did not become a burst. `t`: when it
     /// gave up; `start_s`: where the detector placed preamble A. Noise can cause one too.
     Miss { t: f64, station: usize, name: Arc<str>, start_s: f64, miss: RxMiss },
+    /// A station's link chose to hold back its next burst. `t` is the step it was reported
+    /// in, like every other event's, so events stay in time order; `wait.at_s` is when it was
+    /// decided.
+    Wait { t: f64, station: usize, name: Arc<str>, wait: Wait },
 }
 
 /// One log line, in the style of sim-pair's log.
@@ -300,6 +304,7 @@ impl std::fmt::Display for Event {
             Event::Miss { t, name, start_s, miss, .. } => {
                 write!(f, "{t:8.2} s {name} miss  {miss} from {start_s:.2} s")
             }
+            Event::Wait { t, name, wait, .. } => write!(f, "{t:8.2} s {name} {wait}"),
         }
     }
 }
@@ -527,6 +532,12 @@ impl Pair {
                         events.push(Event::Miss { t: now, station: i, name, start_s, miss });
                     }
                 }
+            }
+        }
+
+        for i in 0..n {
+            for wait in self.stations[i].take_waits() {
+                events.push(Event::Wait { t: now, station: i, name: self.names[i].clone(), wait });
             }
         }
 

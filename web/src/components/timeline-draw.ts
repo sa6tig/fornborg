@@ -3,6 +3,7 @@ import { type JsEvent, type MissStage, STEP_S, type Stations } from "../messages
 type Tx = Extract<JsEvent, { kind: "tx" }>;
 type Rx = Extract<JsEvent, { kind: "rx" }>;
 type Miss = Extract<JsEvent, { kind: "miss" }>;
+type Wait = Extract<JsEvent, { kind: "wait" }>;
 
 /// A burst counts as not decoded if no Rx comes within this long after it ends.
 const DECODE_WINDOW_S = 0.5;
@@ -151,6 +152,35 @@ const WHY: Record<MissStage | "none", string> = {
   none: "not detected",
 };
 
+/// A wait drawn from `t0` to `t1`.
+export type WaitSpan = { t0: number; t1: number; wait: Wait };
+
+/// The waits of `station`, each cut at the first of: its planned length, the station's
+/// next burst or wait, and `now`. A wait for the peer also ends at the station's next
+/// decode, since the peer's burst has come in; a busy wait, which has no planned length,
+/// ends when the station hears the channel clear (its next `BUSY OFF`), as the burst it
+/// held back may never go out. Events come in time order.
+export function waitSpans(events: JsEvent[], station: number, now: number): WaitSpan[] {
+  const out: WaitSpan[] = [];
+  let open: Wait | undefined;
+  const close = (t: number) => {
+    if (!open) return;
+    const t1 = Math.min(t, open.t + (open.seconds ?? Infinity), now);
+    if (t1 > open.t) out.push({ t0: open.t, t1, wait: open });
+    open = undefined;
+  };
+  for (const e of events) {
+    if (e.station !== station) continue;
+    const busy = open?.seconds === null;
+    if (e.kind === "tx" || e.kind === "wait") close(e.t);
+    else if (e.kind === "rx" && !busy) close(e.t);
+    else if (e.kind === "host" && busy && e.text.endsWith(" BUSY OFF")) close(e.t);
+    if (e.kind === "wait") open = e;
+  }
+  close(Infinity);
+  return out;
+}
+
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 /// Draws the whole session so far into `svg`, scaled to fit its width, one lane per
@@ -185,6 +215,15 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
       parts.push(
         `<rect class="busy" x="${x(t0)}" y="${busyY}" width="${Math.max(x(t1) - x(t0), 1)}" height="${BUSY_H}">` +
           `<title>${name} hears the channel busy</title></rect>`,
+      );
+    }
+    const mid = y(i) + LANE_H / 2;
+    for (const { t0, t1, wait } of waitSpans(events, i, now)) {
+      const cls = `wait${wait.seconds === null ? " until-clear" : ""}`;
+      parts.push(
+        `<g class="${cls}"><title>${esc(wait.text)}</title>` +
+          `<line x1="${x(t0)}" x2="${Math.max(x(t1), x(t0) + 1)}" y1="${mid}" y2="${mid}"/>` +
+          `<line x1="${x(t0)}" x2="${x(t0)}" y1="${mid - 4}" y2="${mid + 4}"/></g>`,
       );
     }
   }
