@@ -833,14 +833,6 @@ input[type="checkbox"] {
   fill: var(--accent);
 }
 
-.waterfall-card .note {
-  margin: var(--space-2) 0 0;
-  padding: 0 var(--space-1);
-  font-size: var(--fs-small);
-  color: var(--text-muted);
-  max-width: var(--measure);
-}
-
 .legend .recorded::before {
   height: 0;
   vertical-align: middle;
