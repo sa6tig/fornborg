@@ -1,5 +1,10 @@
 /// The names of vardeFM's `Detector` values: Schmidl-Cox and matched filter.
 export type Detector = "sc" | "mf";
+/// The detectors as the pickers name them, vardeFM's default first.
+export const DETECTORS: { value: Detector; name: string }[] = [
+  { value: "sc", name: "Schmidl-Cox" },
+  { value: "mf", name: "matched filter" },
+];
 
 /// `speed`: simulated seconds per real second; 0 or less = as fast as possible.
 /// `cnrDb`: carrier-to-noise ratio of the channel, dB; with fading, the mean CNR.
@@ -191,9 +196,15 @@ export type BurstData = {
 };
 
 /// What a probe request names: a run of trials at `level` (0 to 6) in `mode`, through a
-/// channel at `cnrDb`, dB. `seed` is a whole number that fits a u32; it picks the data
-/// and noise of every trial.
-export type ProbeRequest = { mode: string; level: number; cnrDb: number; seed: number };
+/// channel at `cnrDb`, dB, into receivers that find bursts with `detector`. `seed` is a whole
+/// number that fits a u32; it picks the data and noise of every trial.
+export type ProbeRequest = {
+  mode: string;
+  detector: Detector;
+  level: number;
+  cnrDb: number;
+  seed: number;
+};
 
 /// Mirrors `JsTrial` in `crates/fornborg-wasm/src/lib.rs`. `received`: header and every
 /// codeword as sent. `missed`: the receiver returned no burst. `wrong-header`: it returned
@@ -220,17 +231,40 @@ export type ProbeStep = {
   verdict: Verdict | null;
 };
 
+/// What a knee request names: a search at `level` (0 to 6) in `mode` for the CNR at which the
+/// frame error rate crosses the target, its bracket set around `aroundDb`, the level's recorded
+/// point, dB. `detector` and `seed` as for `ProbeRequest`; every CNR probed uses them.
+export type KneeRequest = Omit<ProbeRequest, "cnrDb"> & { aroundDb: number };
+
+/// Mirrors `JsKneeEnd` in `crates/fornborg-wasm/src/lib.rs`: how a knee search ended.
+/// `crossing`: the rate is above the target at `loDb` and below it at `hiDb`; `undecided`: the
+/// run at `loDb` = `hiDb` could not tell its rate from the target; `beyond`: the search gave up
+/// with the knee past its last probe, the open side null. `kneeDb`: the knee, dB, null for `beyond`.
+export type KneeEnd = {
+  end: "crossing" | "undecided" | "beyond";
+  kneeDb: number | null;
+  loDb: number | null;
+  hiDb: number | null;
+};
+
+/// Mirrors `JsKneeStep` in `crates/fornborg-wasm/src/lib.rs`: one trial of a knee search.
+/// `step` belongs to the run at `cnrDb`, dB; its verdict ends that run, and the next step
+/// starts the run at the next CNR. An `end` other than null ends the search.
+export type KneeStep = { cnrDb: number; step: ProbeStep; end: KneeEnd | null };
+
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
 /// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
 /// `scenarios` asks for the list of scenarios, `levels` for the names of the speed levels
 /// and `burst` for one burst, with no session;
 /// their `id` names the reply, not a session, and comes from the same count as the sessions' ids.
-/// `probe` starts a run of trials, apart from any session; at most one run exists, and a
-/// new one replaces the one before. `stop` ends run `id`; `close` is for sessions only.
+/// `probe` starts a run of trials and `knee` a knee search, apart from any session; at most
+/// one of the two exists, and a new one replaces the one before. `stop` ends run or search
+/// `id`; `close` is for sessions only.
 export type ToWorker =
   | { kind: "open"; id: number; config: SessionConfig }
   | { kind: "probe"; id: number; request: ProbeRequest }
+  | { kind: "knee"; id: number; request: KneeRequest }
   | { kind: "stop"; id: number }
   | { kind: "scenarios"; id: number }
   | { kind: "levels"; id: number }
@@ -242,8 +276,9 @@ export type ToWorker =
 /// Every message carries the id of the session or request it answers, so the page
 /// can drop the stragglers of a session it has closed. A `scenarios`, `levels` or `burst` request
 /// gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays are
-/// transferred, not copied. A run sends one `trial` per trial, in order, until one with a
-/// verdict or an `error`.
+/// transferred, not copied. A run sends one `trial` per trial, in
+/// order, until one with a verdict or an `error`; a knee search one `knee` per trial, until one
+/// with an `end` or an `error`.
 export type FromWorker = { id: number } & (
   | { kind: "scenarios"; scenarios: ScenarioInfo[] }
   /// `names[i]`: the name of level `i`, such as "QPSK 3/4".
@@ -256,6 +291,7 @@ export type FromWorker = { id: number } & (
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "trial"; step: ProbeStep }
+  | { kind: "knee"; step: KneeStep }
   | { kind: "error"; message: string }
 );
 

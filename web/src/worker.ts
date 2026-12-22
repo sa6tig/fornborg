@@ -9,8 +9,11 @@ import {
   type BurstData,
   type BurstMeta,
   type BurstRequest,
+  type Detector,
   type FromWorker,
   type JsEvent,
+  type KneeRequest,
+  type KneeStep,
   type ProbeRequest,
   type ProbeStep,
   type ScenarioInfo,
@@ -212,39 +215,41 @@ const open = async (id: number, config: SessionConfig) => {
   tick();
 };
 
-/// The modems of the probe runs, one per mode, built on first use and kept for the life of the worker.
+/// The modems of the probe runs, one per mode and detector, built on first use and kept for the
+/// life of the worker: at most four, each with its own LDPC codes, and wasm memory never
+/// shrinks. Keeping them spares a rebuild each time the visitor switches back.
 const probes = new Map<string, Probe>();
-/// The id of the probe run that steps; undefined when none does.
+/// The id of the probe run or knee search that steps; undefined when none does.
 let probing: number | undefined;
-/// The highest probe id the page has asked for. A probe that finds a higher one after
+/// The highest probe or knee id the page has asked for. One that finds a higher one after
 /// the wasm load was replaced while it waited.
 let newestProbe = 0;
-/// The highest probe id the page has stopped, as `closedUpTo` for sessions.
+/// The highest probe or knee id the page has stopped, as `closedUpTo` for sessions.
 let stoppedUpTo = 0;
 
-/// Runs trials for about `SLICE_MS` at a time, posting each, until a verdict, an error,
-/// a stop or a newer run.
-const probe = async (id: number, r: ProbeRequest) => {
-  await load();
-  if (id <= stoppedUpTo || id < newestProbe) return;
-  // The run before stops here even if this one is refused below: the page has replaced it.
-  probing = undefined;
-  let p = probes.get(r.mode);
+const probeFor = (mode: string, detector: Detector) => {
+  const key = `${mode} ${detector}`;
+  let p = probes.get(key);
   if (!p) {
-    p = new Probe(r.mode);
-    probes.set(r.mode, p);
+    p = new Probe(mode, detector);
+    probes.set(key, p);
   }
-  p.start(r.level, r.cnrDb, r.seed);
+  return p;
+};
+
+/// Whether run `id` should start once the wasm has loaded: neither stopped nor replaced.
+const starts = (id: number) => id > stoppedUpTo && id >= newestProbe;
+
+/// Makes `id` the run that steps and calls `step` for about `SLICE_MS` at a time, until it
+/// returns true for the last step, throws, or the run is stopped or replaced.
+const slices = (id: number, step: () => boolean) => {
   probing = id;
-  const wasm = p;
   const slice = () => {
     if (probing !== id) return;
     try {
       const until = performance.now() + SLICE_MS;
       do {
-        const step = JSON.parse(wasm.step()) as ProbeStep;
-        post({ id, kind: "trial", step });
-        if (step.verdict !== null) {
+        if (step()) {
           probing = undefined;
           return;
         }
@@ -256,6 +261,40 @@ const probe = async (id: number, r: ProbeRequest) => {
     }
   };
   slice();
+};
+
+/// The probe for run or search `id` once the wasm is loaded, with the one before stopped;
+/// undefined if `id` is stopped or no longer the newest.
+const probeAfterLoad = async (id: number, r: { mode: string; detector: Detector }) => {
+  await load();
+  if (!starts(id)) return undefined;
+  // The run before stops here even if this one is refused: the page has replaced it.
+  probing = undefined;
+  return probeFor(r.mode, r.detector);
+};
+
+/// Runs trials, posting each, until a verdict, an error, a stop or a newer run.
+const probe = async (id: number, r: ProbeRequest) => {
+  const p = await probeAfterLoad(id, r);
+  if (!p) return;
+  p.start(r.level, r.cnrDb, r.seed);
+  slices(id, () => {
+    const step = JSON.parse(p.step()) as ProbeStep;
+    post({ id, kind: "trial", step });
+    return step.verdict !== null;
+  });
+};
+
+/// Runs a knee search, posting each trial, until its end, an error, a stop or a newer run.
+const knee = async (id: number, r: KneeRequest) => {
+  const p = await probeAfterLoad(id, r);
+  if (!p) return;
+  p.start_knee(r.level, r.aroundDb, r.seed);
+  slices(id, () => {
+    const step = JSON.parse(p.step_knee()) as KneeStep;
+    post({ id, kind: "knee", step });
+    return step.end !== null;
+  });
 };
 
 /// Whether session `id` is neither closed nor older than the open one: one still waiting for the wasm.
@@ -281,8 +320,9 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await open(m.id, m.config);
         break;
       case "probe":
+      case "knee":
         newestProbe = Math.max(newestProbe, m.id);
-        await probe(m.id, m.request);
+        await (m.kind === "probe" ? probe(m.id, m.request) : knee(m.id, m.request));
         break;
       case "stop":
         stoppedUpTo = Math.max(stoppedUpTo, m.id);

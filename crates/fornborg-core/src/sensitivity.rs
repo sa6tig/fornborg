@@ -6,12 +6,13 @@
 //! burst position and decodes in the first pass only.
 //!
 //! A [`Run`] repeats trials at one level and CNR and tests whether the frame error rate
-//! is below or above [`TARGET_FER`], looking at the tally only after [`LOOKS`] trials.
+//! is below or above [`TARGET_FER`], looking at the tally only after [`LOOKS`] trials. A
+//! [`Knee`] search bisects CNR with such runs to find where the rate crosses the target.
 
 use std::sync::Arc;
 
 use vardefm_dsp::prng::Prng;
-use vardefm_modem::{Burst, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, LEVELS};
+use vardefm_modem::{Burst, Detector, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, LEVELS};
 use vardefm_sim::{transmit, FmChannelConfig};
 
 use crate::pair::TXDELAY_S;
@@ -178,19 +179,19 @@ impl std::fmt::Display for ProbeError {
 
 impl std::error::Error for ProbeError {}
 
-/// The modem and channel of one mode, ready to run trials. Building it constructs the
-/// modem's LDPC codes; keep it for every trial of the mode.
+/// The modem and channel of one mode, ready to run trials with one burst detector. Building it
+/// constructs the modem's LDPC codes; keep it for every trial of the mode and detector.
 pub struct Probe {
     modem: Arc<Modem>,
     channel: FmChannelConfig,
 }
 
 impl Probe {
-    pub fn new(mode: &str) -> Result<Self, ProbeError> {
+    pub fn new(mode: &str, detector: Detector) -> Result<Self, ProbeError> {
         let unknown = || ProbeError::UnknownMode(mode.into());
         let params = OfdmParams::by_name(mode).ok_or_else(unknown)?;
         let channel = FmChannelConfig::by_name(mode).ok_or_else(unknown)?;
-        let mut modem = Modem::new(params, TXDELAY_S);
+        let mut modem = Modem::new(params, TXDELAY_S).with_detector(detector);
         // One thread: the browser has one, and natively the trials stay comparable.
         modem.decode_threads = 1;
         Ok(Self { modem: Arc::new(modem), channel })
@@ -271,6 +272,191 @@ impl Probe {
         run.tally.add(t.outcome.received());
         Ok(t)
     }
+
+    /// A knee search at `level`, its bracket set around `around_db`, the level's recorded
+    /// point; nothing run yet. Every run of the search uses `seed`, so each CNR it probes sends
+    /// the same data, each with its own noise.
+    pub fn start_knee(&self, level: u8, around_db: f32, seed: u32) -> Result<Knee, ProbeError> {
+        if !around_db.is_finite() {
+            return Err(ProbeError::Channel(format!("CNR must be a finite number of dB, not {around_db}")));
+        }
+        let bracket = Bracket::around(around_db);
+        // A starting bracket is wider than `KNEE_STEP_DB`, so its first probe is its midpoint.
+        let cnr_db = (bracket.lo_db + bracket.hi_db) / 2.0;
+        Ok(Knee { bracket, run: self.start(level, cnr_db, seed)?, end: None })
+    }
+
+    /// Runs the next trial of `knee`'s search. A trial that ends a run moves the bracket, and
+    /// the next call starts the run at the next CNR; a trial that ends the search sets
+    /// [`Knee::end`]. Refuses a search that has ended.
+    pub fn step_knee(&self, knee: &mut Knee) -> Result<Trial, ProbeError> {
+        if knee.end.is_some() {
+            return Err(ProbeError::Finished);
+        }
+        if knee.run.verdict().is_some() {
+            let Next::Probe(cnr_db) = knee.bracket.next() else {
+                return Err(ProbeError::Finished);
+            };
+            knee.run = self.start(knee.run.level, cnr_db, knee.run.seed)?;
+        }
+        let t = self.step(&mut knee.run)?;
+        if let Some(verdict) = knee.run.verdict() {
+            knee.end = knee.bracket.tell(knee.run.cnr_db, verdict).or(match knee.bracket.next() {
+                Next::Probe(_) => None,
+                Next::End(end) => Some(end),
+            });
+        }
+        Ok(t)
+    }
+}
+
+/// Width of the bracket, dB, at which a knee search stops halving it. It is the spacing of
+/// vardeFM's recorded points in `perf/levels.toml` and the margin its own check allows a
+/// recorded point, so the knee is told to the same grain as the curves it is drawn beside.
+/// Finer gains little: the recorded curves fall from about 20 % to about 5 % within 0.25 dB of
+/// their crossing, so a probe nearer the knee than that sits where the sequential test is
+/// likely to run all 400 trials and end undecided.
+pub const KNEE_STEP_DB: f32 = 0.25;
+/// The starting bracket, dB below and above the point a search starts around: the level's
+/// recorded decoder-only point. The whole receiver loses bursts the decoder alone would keep,
+/// so its knee lies right of that point. `knee_per_level` (seed 1, both detectors) found it at
+/// most 0.35 dB right of the point at levels 2 to 6 and wide level 1. Narrow level 1 and level
+/// 0, which detection and the header limit, lie farther right: with Schmidl-Cox up to 2.0 dB
+/// (narrow level 0), with the matched filter up to 0.9 dB (wide level 0). None lay left of it
+/// by more than 0.05 dB. The bracket leaves 2 dB below and 4 dB above those. 8 dB on the 0.25 dB
+/// grid halves to [`KNEE_STEP_DB`] in five verdicts, fewer when a run ends undecided.
+pub const KNEE_BELOW_DB: f32 = 2.0;
+/// The starting bracket's reach above the recorded point, dB; see [`KNEE_BELOW_DB`].
+pub const KNEE_ABOVE_DB: f32 = 6.0;
+/// The times a search moves its bracket on by its whole starting width when the verdicts all
+/// point past one of its ends, before it gives up. A safety net: the starting bracket holds
+/// every knee `knee_per_level` measured.
+pub const KNEE_MOVES: u32 = 2;
+
+/// How a knee search ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum KneeEnd {
+    /// The frame error rate is above the target at `lo_db` and below it at `hi_db`, at most
+    /// [`KNEE_STEP_DB`] apart; the knee is their midpoint.
+    Crossing { lo_db: f32, hi_db: f32 },
+    /// The run at `cnr_db` ended undecided after the full 400 trials: its rate is too near
+    /// the target to tell apart, so the knee is reported near there, not to [`KNEE_STEP_DB`].
+    /// How near depends on the curve's slope. Rates of about 7 % to 14 % end undecided; where
+    /// the decoder limits, they span well under [`KNEE_STEP_DB`], but where missed bursts
+    /// limit (narrow level 0 with Schmidl-Cox) they span about 1 dB. Halving on by each run's
+    /// estimate would cost a full run per step and still be a coin flip near the knee.
+    Undecided { cnr_db: f32 },
+    /// The bracket moved [`KNEE_MOVES`] times and the verdict at `cnr_db`, its far end, still
+    /// points past it: the knee lies above `cnr_db` if `verdict` is above, below it if below.
+    Beyond { cnr_db: f32, verdict: Verdict },
+}
+
+impl KneeEnd {
+    /// The CNR of the knee, dB; None where the search found none.
+    pub fn knee_db(self) -> Option<f32> {
+        match self {
+            Self::Crossing { lo_db, hi_db } => Some((lo_db + hi_db) / 2.0),
+            Self::Undecided { cnr_db } => Some(cnr_db),
+            Self::Beyond { .. } => None,
+        }
+    }
+}
+
+/// A search for the CNR at which the frame error rate crosses [`TARGET_FER`]: bisection, a run
+/// with its sequential test at each CNR it probes, stepped one trial at a time with
+/// [`Probe::step_knee`]. A verdict of above moves the bracket's lower end up to the CNR probed,
+/// below moves its upper end down. Once the bracket is [`KNEE_STEP_DB`] wide, any end no verdict
+/// has confirmed is probed itself, so a knee outside the starting bracket is never reported
+/// inside it. Each verdict errs with a chance of about 5 %, most of it near the knee, where an
+/// error moves the result least.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Knee {
+    bracket: Bracket,
+    run: Run,
+    end: Option<KneeEnd>,
+}
+
+impl Knee {
+    /// The run of the CNR probed last: the one running, or the one whose verdict last moved
+    /// the bracket.
+    pub fn run(&self) -> &Run {
+        &self.run
+    }
+
+    /// The bracket, dB: the knee lies between its ends.
+    pub fn bracket(&self) -> (f32, f32) {
+        (self.bracket.lo_db, self.bracket.hi_db)
+    }
+
+    /// How the search ended; None while it runs.
+    pub fn end(&self) -> Option<KneeEnd> {
+        self.end
+    }
+}
+
+/// Where a knee search stands, apart from its trials.
+#[derive(Clone, Debug, PartialEq)]
+struct Bracket {
+    lo_db: f32,
+    hi_db: f32,
+    /// A verdict of above at `lo_db` confirms the lower end.
+    lo_held: bool,
+    /// A verdict of below at `hi_db` confirms the upper end.
+    hi_held: bool,
+    moves: u32,
+}
+
+/// What a knee search does next.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Next {
+    Probe(f32),
+    End(KneeEnd),
+}
+
+impl Bracket {
+    /// The starting bracket around `cnr_db`, its ends on the [`KNEE_STEP_DB`] grid so that every
+    /// midpoint is too.
+    fn around(cnr_db: f32) -> Self {
+        let c = (cnr_db / KNEE_STEP_DB).round() * KNEE_STEP_DB;
+        Self { lo_db: c - KNEE_BELOW_DB, hi_db: c + KNEE_ABOVE_DB, lo_held: false, hi_held: false, moves: 0 }
+    }
+
+    fn next(&self) -> Next {
+        if self.hi_db - self.lo_db > KNEE_STEP_DB {
+            Next::Probe((self.lo_db + self.hi_db) / 2.0)
+        } else if !self.hi_held {
+            Next::Probe(self.hi_db)
+        } else if !self.lo_held {
+            Next::Probe(self.lo_db)
+        } else {
+            Next::End(KneeEnd::Crossing { lo_db: self.lo_db, hi_db: self.hi_db })
+        }
+    }
+
+    /// Takes the verdict of the run at `cnr_db`; returns how the search ends, if this ends it.
+    fn tell(&mut self, cnr_db: f32, verdict: Verdict) -> Option<KneeEnd> {
+        let width = KNEE_BELOW_DB + KNEE_ABOVE_DB;
+        match verdict {
+            Verdict::Undecided => return Some(KneeEnd::Undecided { cnr_db }),
+            Verdict::Above if cnr_db >= self.hi_db => {
+                if self.moves == KNEE_MOVES {
+                    return Some(KneeEnd::Beyond { cnr_db, verdict });
+                }
+                *self =
+                    Self { lo_db: cnr_db, hi_db: cnr_db + width, lo_held: true, hi_held: false, moves: self.moves + 1 };
+            }
+            Verdict::Below if cnr_db <= self.lo_db => {
+                if self.moves == KNEE_MOVES {
+                    return Some(KneeEnd::Beyond { cnr_db, verdict });
+                }
+                *self =
+                    Self { lo_db: cnr_db - width, hi_db: cnr_db, lo_held: false, hi_held: true, moves: self.moves + 1 };
+            }
+            Verdict::Above => (self.lo_db, self.lo_held) = (cnr_db, true),
+            Verdict::Below => (self.hi_db, self.hi_held) = (cnr_db, true),
+        }
+        None
+    }
 }
 
 /// What became of `sent`, given every burst the receiver returned: a whole copy of it
@@ -315,7 +501,7 @@ mod tests {
 
     #[test]
     fn a_false_burst_before_the_real_one_does_not_spoil_the_trial() {
-        let sent = Probe::new("narrow").unwrap().burst(1, 1, 0).unwrap();
+        let sent = Probe::new("narrow", Detector::SchmidlCox).unwrap().burst(1, 1, 0).unwrap();
         let other = Header { session: 0x17, ..sent.header };
         let whole: Vec<_> = sent.payload.iter().cloned().map(Some).collect();
         let got = [rx(other, vec![None]), rx(sent.header, whole.clone())];
@@ -333,7 +519,7 @@ mod tests {
     #[test]
     fn every_level_is_received_on_a_clean_channel() {
         for mode in ["narrow", "wide"] {
-            let p = Probe::new(mode).unwrap();
+            let p = Probe::new(mode, Detector::SchmidlCox).unwrap();
             for level in 0..LEVELS.len() as u8 {
                 let t = p.trial(level, 40.0, 1, 0).unwrap();
                 assert_eq!(t.outcome, Outcome::Received, "{mode} level {level}");
@@ -343,13 +529,13 @@ mod tests {
 
     #[test]
     fn a_burst_far_below_its_knee_is_lost() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         assert!(!p.trial(6, 0.0, 1, 0).unwrap().outcome.received());
     }
 
     #[test]
     fn a_trial_repeats_exactly_and_the_next_one_sends_other_data() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         assert_eq!(p.trial(1, 4.0, 7, 3).unwrap(), p.trial(1, 4.0, 7, 3).unwrap());
         assert_ne!(p.burst(1, 7, 3).unwrap(), p.burst(1, 7, 4).unwrap());
         assert_ne!(p.burst(1, 7, 3).unwrap(), p.burst(1, 8, 3).unwrap());
@@ -357,8 +543,8 @@ mod tests {
 
     #[test]
     fn unknown_modes_and_levels_are_refused() {
-        assert!(matches!(Probe::new("bogus"), Err(ProbeError::UnknownMode(_))));
-        let p = Probe::new("wide").unwrap();
+        assert!(matches!(Probe::new("bogus", Detector::SchmidlCox), Err(ProbeError::UnknownMode(_))));
+        let p = Probe::new("wide", Detector::SchmidlCox).unwrap();
         assert_eq!(p.trial(7, 10.0, 1, 0), Err(ProbeError::UnknownLevel(7)));
     }
 
@@ -422,7 +608,7 @@ mod tests {
 
     #[test]
     fn a_run_steps_through_its_trials_in_order_and_repeats_exactly() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         let (mut a, mut b) = (p.start(1, 4.0, 7).unwrap(), p.start(1, 4.0, 7).unwrap());
         for i in 0..3 {
             let t = p.step(&mut a).unwrap();
@@ -435,7 +621,7 @@ mod tests {
 
     #[test]
     fn a_finished_run_is_refused_and_left_as_it_was() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         let mut run = p.start(0, 20.0, 1).unwrap();
         run.tally = tally(100, 0);
         assert_eq!(run.verdict(), Some(Verdict::Below));
@@ -445,10 +631,147 @@ mod tests {
 
     #[test]
     fn a_run_at_a_bad_level_or_cnr_is_refused_up_front() {
-        let p = Probe::new("narrow").unwrap();
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
         assert_eq!(p.start(7, 10.0, 1), Err(ProbeError::UnknownLevel(7)));
         for cnr in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             assert!(matches!(p.start(0, cnr, 1), Err(ProbeError::Channel(_))), "{cnr}");
+        }
+    }
+
+    /// Runs a bracket around `around` to its end against a channel whose rate crosses the
+    /// target at `knee`, telling apart only CNRs more than 0.05 dB from it. Returns the end
+    /// and the CNRs probed.
+    fn search(around: f32, knee: f32) -> (KneeEnd, Vec<f32>) {
+        let mut b = Bracket::around(around);
+        let mut probed = Vec::new();
+        loop {
+            let c = match b.next() {
+                Next::Probe(c) => c,
+                Next::End(end) => return (end, probed),
+            };
+            assert!(!probed.contains(&c), "{c} probed twice: {probed:?}");
+            probed.push(c);
+            let v = if c < knee - 0.05 {
+                Verdict::Above
+            } else if c > knee + 0.05 {
+                Verdict::Below
+            } else {
+                Verdict::Undecided
+            };
+            if let Some(end) = b.tell(c, v) {
+                return (end, probed);
+            }
+        }
+    }
+
+    #[test]
+    fn a_knee_in_the_starting_bracket_is_found_to_the_step_in_five_or_six_verdicts() {
+        for i in 0..=800 {
+            let knee = 3.0 - KNEE_BELOW_DB + i as f32 * 0.01;
+            let (end, probed) = search(3.04, knee);
+            assert!(probed.iter().all(|c| (c / KNEE_STEP_DB).fract() == 0.0), "{probed:?}");
+            match end {
+                KneeEnd::Crossing { lo_db, hi_db } => {
+                    assert!(lo_db < knee && knee < hi_db && hi_db - lo_db == KNEE_STEP_DB, "{knee}: {end:?}");
+                }
+                // Rounding puts a CNR 0.05 dB from the knee a hair either side of the oracle's line.
+                KneeEnd::Undecided { cnr_db } => assert!((cnr_db - knee).abs() <= 0.051, "{knee}: {end:?}"),
+                KneeEnd::Beyond { .. } => panic!("{knee}: {end:?}"),
+            }
+            assert!(probed.len() <= 6, "{knee}: {probed:?}");
+        }
+    }
+
+    #[test]
+    fn a_knee_outside_the_starting_bracket_moves_it_rather_than_being_reported_inside() {
+        let width = KNEE_BELOW_DB + KNEE_ABOVE_DB;
+        let reach = KNEE_MOVES as f32 * width;
+        for knee in [8.1, 9.13, 3.0 + KNEE_ABOVE_DB + reach - 0.1, -0.4, 3.0 - KNEE_BELOW_DB - reach + 0.1] {
+            let (end, probed) = search(3.0, knee);
+            let found = end.knee_db().unwrap_or_else(|| panic!("{knee}: {end:?} after {probed:?}"));
+            assert!((found - knee).abs() <= KNEE_STEP_DB / 2.0, "{knee}: {end:?}");
+        }
+        let (end, _) = search(3.0, 3.0 + KNEE_ABOVE_DB + reach + 0.1);
+        assert_eq!(end, KneeEnd::Beyond { cnr_db: 3.0 + KNEE_ABOVE_DB + reach, verdict: Verdict::Above });
+        let (end, _) = search(3.0, 3.0 - KNEE_BELOW_DB - reach - 0.1);
+        assert_eq!(end, KneeEnd::Beyond { cnr_db: 3.0 - KNEE_BELOW_DB - reach, verdict: Verdict::Below });
+    }
+
+    #[test]
+    fn an_undecided_run_ends_the_search_at_its_cnr() {
+        let (end, probed) = search(3.0, 5.0);
+        assert_eq!(end, KneeEnd::Undecided { cnr_db: 5.0 });
+        assert_eq!(end.knee_db(), Some(5.0));
+        assert_eq!(probed, [5.0]);
+    }
+
+    #[test]
+    fn a_knee_search_starts_the_next_run_at_the_bisected_cnr_on_the_step_after_a_verdict() {
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
+        let mut knee = p.start_knee(0, 38.1, 9).unwrap();
+        assert_eq!(knee.bracket(), (36.0, 44.0));
+        assert_eq!((knee.run().cnr_db(), knee.run().seed(), knee.run().level()), (40.0, 9, 0));
+        // At 40 dB every burst arrives, so the 100th trial ends the run below the target.
+        knee.run.tally = tally(99, 0);
+        let t = p.step_knee(&mut knee).unwrap();
+        assert_eq!(t, p.trial(0, 40.0, 9, 99).unwrap());
+        assert_eq!(knee.run().verdict(), Some(Verdict::Below));
+        assert_eq!((knee.bracket(), knee.end()), ((36.0, 40.0), None));
+        let t = p.step_knee(&mut knee).unwrap();
+        assert_eq!(t, p.trial(0, 38.0, 9, 0).unwrap());
+        assert_eq!((knee.run().cnr_db(), knee.run().tally().trials), (38.0, 1));
+    }
+
+    #[test]
+    fn a_knee_search_ends_on_the_verdict_that_closes_its_bracket_and_refuses_more() {
+        let p = Probe::new("narrow", Detector::SchmidlCox).unwrap();
+        let mut knee = p.start_knee(0, 30.0, 1).unwrap();
+        knee.bracket = Bracket { lo_db: 29.75, hi_db: 30.0, lo_held: true, hi_held: false, moves: 0 };
+        knee.run = p.start(0, 30.0, 1).unwrap();
+        knee.run.tally = tally(99, 0);
+        p.step_knee(&mut knee).unwrap();
+        assert_eq!(knee.end(), Some(KneeEnd::Crossing { lo_db: 29.75, hi_db: 30.0 }));
+        assert_eq!(knee.end().and_then(KneeEnd::knee_db), Some(29.875));
+        assert_eq!(p.step_knee(&mut knee), Err(ProbeError::Finished));
+        assert!(matches!(p.start_knee(0, f32::NAN, 1), Err(ProbeError::Channel(_))));
+        assert_eq!(p.start_knee(7, 5.0, 1), Err(ProbeError::UnknownLevel(7)));
+    }
+
+    /// Finds the knee of every level of both modes, with each detector, by the search the page
+    /// runs, and reports it beside the recorded decoder-only point, with the verdicts and trials
+    /// it took. Takes about 10 min.
+    /// `cargo test --release -p fornborg-core knee_per_level -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn knee_per_level() {
+        let points = [
+            ("narrow", [3.04, 4.17, 5.42, 6.26, 8.07, 12.73, 16.13]),
+            ("wide", [4.86, 6.15, 8.01, 10.91, 14.95, 20.61, 24.18]),
+        ];
+        for (mode, cnrs) in points {
+            for detector in [Detector::SchmidlCox, Detector::MatchedFilter] {
+                let p = Probe::new(mode, detector).unwrap();
+                for (level, recorded) in cnrs.into_iter().enumerate() {
+                    let t0 = std::time::Instant::now();
+                    let mut knee = p.start_knee(level as u8, recorded, 1).unwrap();
+                    let (mut trials, mut verdicts) = (0, Vec::new());
+                    while knee.end().is_none() {
+                        p.step_knee(&mut knee).unwrap();
+                        trials += 1;
+                        if let Some(v) = knee.run().verdict() {
+                            verdicts.push(format!("{:.2} {v:?} n={}", knee.run().cnr_db(), knee.run().tally().trials));
+                        }
+                    }
+                    let end = knee.end().unwrap();
+                    println!(
+                    "{mode} {} level {level}: recorded {recorded:.2} dB, knee {:?} ({end:?}), {trials} trials in {:?}: {}",
+                    detector.name(),
+                    end.knee_db(),
+                    t0.elapsed(),
+                    verdicts.join(", ")
+                );
+                }
+            }
         }
     }
 
@@ -524,7 +847,7 @@ mod tests {
         ];
         for (mode, cnrs) in points {
             let t0 = std::time::Instant::now();
-            let p = Probe::new(mode).unwrap();
+            let p = Probe::new(mode, Detector::SchmidlCox).unwrap();
             println!("{mode}: probe built in {:?}", t0.elapsed());
             for (level, cnr) in cnrs.into_iter().enumerate() {
                 for dcnr in [0.0, 1.0] {

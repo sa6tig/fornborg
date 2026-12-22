@@ -4,7 +4,14 @@ import { baseline, levelCurves } from "../baseline";
 import { draw, HEIGHT, WIDTH } from "../components/tiles-draw";
 import * as waterfall from "../components/waterfall-draw";
 import * as engine from "../engine";
-import type { ProbeStep, ProbeTrial } from "../messages";
+import {
+  type Detector,
+  DETECTORS,
+  type FromWorker,
+  type KneeEnd,
+  type ProbeStep,
+  type ProbeTrial,
+} from "../messages";
 import {
   CAP,
   CODEWORDS,
@@ -12,7 +19,10 @@ import {
   INTERVAL_TEXT,
   LEVEL_COUNT,
   ferText,
+  kneeText,
+  offsetText,
   progressText,
+  runsText,
   TARGET_TEXT,
   verdictText,
 } from "../sensitivity";
@@ -22,20 +32,42 @@ import {
 const cnrText = (db: number) => `${db.toFixed(2).padStart(5, "\u2007")} dB`;
 
 /// The settings of a run, kept with it so its verdict names the CNR it ran at.
-type Ran = { mode: string; level: number; cnrDb: number; seed: number };
+type Ran = { mode: string; detector: Detector; level: number; cnrDb: number; seed: number };
 
-/// Repeats one burst through the FM channel and counts how often the whole receiver loses it.
+/// A knee search: its level's recorded point, dB, each run so far with its last step, in the
+/// order probed, and how it ended, null while it runs.
+type Search = {
+  mode: string;
+  detector: Detector;
+  level: number;
+  recordedDb: number;
+  runs: waterfall.Live[];
+  end: KneeEnd | null;
+};
+
+/// The recorded decoder-only point of `level` in `mode`, dB; undefined where none is recorded.
+const recordedDb = (mode: string, level: number) =>
+  levelCurves(mode).find((c) => c.level === level)?.cnr_db;
+
+/// Finds the CNR at which the whole receiver loses one burst in ten, by repeating bursts through
+/// the FM channel and counting how often the receiver loses them.
 export function Sensitivity() {
   const mode = useSignal("narrow");
   const level = useSignal(2);
-  const cnrDb = useSignal(6);
+  /// vardeFM's default detector, so the knee is the receiver's as shipped.
+  const detector = useSignal<Detector>("sc");
+  /// The CNR of a manual run: the level's recorded point, then the knee once one is found.
+  const cnrDb = useSignal(recordedDb("narrow", 2) ?? 6);
   const seed = useSignal(1);
+  const advanced = useSignal(false);
   /// The level names; undefined until the worker answers.
   const levels = useSignal<string[] | undefined>(undefined);
   const trials = useSignal<ProbeTrial[]>([]);
   const last = useSignal<ProbeStep | undefined>(undefined);
   const ran = useSignal<Ran | undefined>(undefined);
-  const running = useSignal(false);
+  /// What runs in the worker: a run at one CNR or a knee search; undefined for neither.
+  const busy = useSignal<"run" | "knee" | undefined>(undefined);
+  const search = useSignal<Search | undefined>(undefined);
   const stopped = useSignal(false);
   const error = useSignal<string | undefined>(undefined);
   const run = useRef<number | undefined>(undefined);
@@ -58,18 +90,26 @@ export function Sensitivity() {
     };
   }, []);
 
-  useEffect(() => {
-    if (svg.current) draw(svg.current, trials.value);
-  }, [trials.value]);
-
-  // The live point belongs to the run's mode and level, so it shows only while the
-  // pickers name them.
+  // The live point and a search's runs belong to their mode, level and detector, so they show
+  // only while the pickers name them.
   const r = ran.value;
   const step = last.value;
-  const point =
-    r && step && r.mode === mode.value && r.level === level.value
-      ? { cnrDb: r.cnrDb, step }
-      : undefined;
+  const k = search.value;
+  const here = <T extends { mode: string; detector: Detector; level: number }>(
+    x: T | undefined,
+  ): x is T =>
+    x !== undefined &&
+    x.mode === mode.value &&
+    x.detector === detector.value &&
+    x.level === level.value;
+  const point = !k && here(r) && step ? { cnrDb: r.cnrDb, step } : undefined;
+  const shown = here(k) ? k : undefined;
+  /// Whether the last run or search is of the picked mode, level and detector: its tiles and
+  /// text, like its points on the chart, show only then, so none is read as another pick's.
+  const current = k ? here(k) : r === undefined || here(r);
+  useEffect(() => {
+    if (svg.current) draw(svg.current, current ? trials.value : []);
+  }, [trials.value, current]);
   useEffect(() => {
     if (!chart.current) return;
     waterfall.draw(chart.current, {
@@ -78,38 +118,94 @@ export function Sensitivity() {
       recordedRate: baseline.target_rate,
       gateMarginDb: baseline.gate_margin_db,
       live: point,
+      runs: shown?.runs,
+      knee: shown?.end ?? undefined,
     });
-  }, [mode.value, level.value, point?.cnrDb, point?.step]);
+  }, [mode.value, detector.value, level.value, point?.cnrDb, point?.step, shown]);
+
+  /// Clears what the last run or search showed, before a new one starts.
+  const reset = () => {
+    trials.value = [];
+    last.value = undefined;
+    error.value = undefined;
+    stopped.value = false;
+  };
+
+  /// Passes on the errors of run or search `id`; any other message goes to `on`.
+  const handle = (on: (m: FromWorker) => void) => (m: FromWorker) => {
+    if (m.id !== run.current) return;
+    if (m.kind === "error") {
+      error.value = m.message;
+      ended();
+    } else {
+      on(m);
+    }
+  };
 
   const start = () => {
     const request = {
       mode: mode.value,
+      detector: detector.value,
       level: level.value,
       cnrDb: cnrDb.value,
       seed: seed.value,
     };
     ran.value = request;
-    trials.value = [];
-    last.value = undefined;
-    error.value = undefined;
-    stopped.value = false;
-    running.value = true;
-    const id = engine.probe(request, (m) => {
-      if (m.id !== run.current) return;
-      if (m.kind === "trial") {
+    search.value = undefined;
+    reset();
+    busy.value = "run";
+    run.current = engine.probe(
+      request,
+      handle((m) => {
+        if (m.kind !== "trial") return;
         trials.value = [...trials.value, m.step.trial];
         last.value = m.step;
         if (m.step.verdict !== null) ended();
-      } else if (m.kind === "error") {
-        error.value = m.message;
-        ended();
-      }
-    });
-    run.current = id;
+      }),
+    );
+  };
+
+  const findKnee = () => {
+    const around = recordedDb(mode.value, level.value);
+    if (around === undefined) return;
+    const at = { mode: mode.value, detector: detector.value, level: level.value, seed: seed.value };
+    search.value = { ...at, recordedDb: around, runs: [], end: null };
+    ran.value = undefined;
+    reset();
+    busy.value = "knee";
+    run.current = engine.findKnee(
+      { ...at, aroundDb: around },
+      handle((m) => {
+        const s = search.value;
+        if (m.kind !== "knee" || !s) return;
+        const { cnrDb: c, step: st, end } = m.step;
+        // A run's first trial starts the next CNR: a new point, and its own tiles.
+        const fresh = st.trials === 1;
+        const runs = fresh
+          ? [...s.runs, { cnrDb: c, step: st }]
+          : [...s.runs.slice(0, -1), { cnrDb: c, step: st }];
+        search.value = { ...s, runs, end };
+        if (fresh) ran.value = { ...at, cnrDb: c };
+        trials.value = fresh ? [st.trial] : [...trials.value, st.trial];
+        last.value = st;
+        if (end !== null) {
+          ended();
+          if (end.kneeDb !== null) cnrDb.value = end.kneeDb;
+        }
+      }),
+    );
+  };
+
+  /// Picks a mode and level; the CNR moves to the level's recorded point.
+  const pick = (m: string, l: number) => {
+    mode.value = m;
+    level.value = l;
+    const db = recordedDb(m, l);
+    if (db !== undefined) cnrDb.value = db;
   };
 
   const ended = () => {
-    running.value = false;
+    busy.value = undefined;
     run.current = undefined;
   };
 
@@ -121,27 +217,46 @@ export function Sensitivity() {
   };
 
   const names = levels.value ?? [];
-  const s = last.value;
+  const running = busy.value !== undefined;
+  const around = recordedDb(mode.value, level.value);
+  const s = current ? last.value : undefined;
   const status = () => {
     if (error.value !== undefined) return `error: ${error.value}`;
-    if (!ran.value) return "";
+    if (!current) return "";
     if (!s) {
-      if (running.value) return "Building the modem...";
-      return stopped.value ? "stopped before a verdict" : "";
+      if (running) return "Building the modem...";
+      return stopped.value && (ran.value || search.value) ? "stopped before a verdict" : "";
     }
+    if (!ran.value) return "";
     if (s.verdict !== null) return verdictText(s.verdict, ran.value.cnrDb, s.trials);
     return stopped.value ? "stopped before a verdict" : progressText(s.trials);
+  };
+  const found = () => {
+    if (!k) return "";
+    if (k.end === null) {
+      if (error.value !== undefined) return "knee search failed";
+      return stopped.value ? "knee search stopped" : "finding the knee...";
+    }
+    const text = kneeText(k.end, k.runs.at(-1)?.step);
+    return k.end.kneeDb === null ? text : `${text}; ${offsetText(k.end.kneeDb, k.recordedDb)}`;
   };
 
   return (
     <>
       <p class="intro">
-        A frame error is a burst that does not arrive whole. Each trial sends one burst of up to{" "}
-        {CODEWORDS} codewords, with its own data and noise, through the FM channel at the chosen CNR
-        into a fresh receiver. The whole receiver counts: finding the burst, decoding its header,
-        and every decoding pass. A trial succeeds only if the receiver returns the header and every
-        codeword as sent. A run stops once it can tell whether the frame error rate is below or
-        above {TARGET_TEXT}, or after {CAP} trials.
+        Find knee looks for the CNR at which the whole receiver loses {TARGET_TEXT} of bursts, at
+        the picked mode, level and burst detector. Schmidl-Cox is vardeFM's default detector; the
+        matched filter finds weak bursts more often. It starts around the level's recorded point and
+        halves the CNR range with a run at each step, until the crossing is pinned to 0.25 dB or a
+        run cannot tell its rate from {TARGET_TEXT}. Then the knee is only near that run's CNR:
+        within a fraction of a step where the curve is steep, but up to about 1 dB where it falls
+        slowly, as where the receiver misses bursts rather than failing to decode them. One knee
+        takes about 30 s to 2 min. A run sends one burst per trial, up to {CODEWORDS} codewords with
+        their own data and noise, through the FM channel into a fresh receiver. Finding the burst,
+        decoding its header and every decoding pass all count: a trial succeeds only if the receiver
+        returns the header and every codeword as sent. A run stops once it can tell whether the
+        frame error rate is below or above {TARGET_TEXT}, or after {CAP} trials. Advanced runs one
+        CNR by hand.
       </p>
       <div class="controls">
         <label>
@@ -149,7 +264,7 @@ export function Sensitivity() {
           <select
             value={mode}
             disabled={running}
-            onChange={(e) => (mode.value = e.currentTarget.value)}
+            onChange={(e) => pick(e.currentTarget.value, level.value)}
           >
             <option value="narrow">narrow</option>
             <option value="wide">wide</option>
@@ -160,7 +275,7 @@ export function Sensitivity() {
           <select
             value={level}
             disabled={running}
-            onChange={(e) => (level.value = Number(e.currentTarget.value))}
+            onChange={(e) => pick(mode.value, Number(e.currentTarget.value))}
           >
             {Array.from({ length: LEVEL_COUNT }, (_, i) => (
               <option key={i} value={i}>
@@ -170,43 +285,77 @@ export function Sensitivity() {
           </select>
         </label>
         <label>
-          CNR
-          <span class="range">
-            <input
-              type="range"
-              min="0"
-              max="30"
-              step="0.25"
-              value={cnrDb}
-              disabled={running}
-              onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
-            />
-            <output>{cnrText(cnrDb.value)}</output>
-          </span>
-        </label>
-        <label>
-          Seed
-          <input
-            class="seed"
-            type="number"
-            min="0"
-            max="4294967295"
-            step="1"
-            value={seed}
+          Detector
+          <select
+            value={detector}
             disabled={running}
-            onChange={(e) => {
-              const n = Number(e.currentTarget.value);
-              if (Number.isInteger(n) && n >= 0 && n <= 0xffffffff) seed.value = n;
-              else e.currentTarget.value = String(seed.value);
-            }}
-          />
+            onChange={(e) => (detector.value = e.currentTarget.value as Detector)}
+          >
+            {DETECTORS.map((d) => (
+              <option key={d.value} value={d.value}>
+                {d.name}
+              </option>
+            ))}
+          </select>
         </label>
         <div class="actions">
-          <button class="primary" onClick={running.value ? stop : start}>
-            {running.value ? "Stop" : "Run"}
+          <button
+            aria-expanded={advanced.value}
+            aria-controls="sensitivity-advanced"
+            onClick={() => (advanced.value = !advanced.value)}
+          >
+            Advanced
+          </button>
+          <button
+            class="primary"
+            onClick={busy.value === "knee" ? stop : findKnee}
+            disabled={busy.value === "run" || around === undefined}
+          >
+            {busy.value === "knee" ? "Stop" : "Find knee"}
           </button>
         </div>
       </div>
+      {advanced.value && (
+        <div class="controls" id="sensitivity-advanced">
+          <label>
+            CNR
+            <span class="range">
+              <input
+                type="range"
+                min="0"
+                max="30"
+                step="any"
+                value={cnrDb}
+                disabled={running}
+                onInput={(e) => (cnrDb.value = Number(e.currentTarget.value))}
+              />
+              <output>{cnrText(cnrDb.value)}</output>
+            </span>
+          </label>
+          <label>
+            Seed
+            <input
+              class="seed"
+              type="number"
+              min="0"
+              max="4294967295"
+              step="1"
+              value={seed}
+              disabled={running}
+              onChange={(e) => {
+                const n = Number(e.currentTarget.value);
+                if (Number.isInteger(n) && n >= 0 && n <= 0xffffffff) seed.value = n;
+                else e.currentTarget.value = String(seed.value);
+              }}
+            />
+          </label>
+          <div class="actions">
+            <button onClick={busy.value === "run" ? stop : start} disabled={busy.value === "knee"}>
+              {busy.value === "run" ? "Stop" : "Run at this CNR"}
+            </button>
+          </div>
+        </div>
+      )}
       <figure class="card waterfall-card">
         <svg
           ref={chart}
@@ -227,8 +376,11 @@ export function Sensitivity() {
               {baseline.gate_margin_db} dB, the margin vardeFM checks it to
             </span>
             <span class="live-point">
-              this run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hollow until
-              decided, hatched if above {TARGET_TEXT}
+              a run: burst error rate of the whole receiver, {INTERVAL_TEXT}; hollow until decided,
+              hatched if above {TARGET_TEXT}; a knee search numbers its runs
+            </span>
+            <span class="knee-line">
+              knee: where the whole receiver loses {TARGET_TEXT} of bursts
             </span>
           </div>
           <p class="note">
@@ -249,6 +401,12 @@ export function Sensitivity() {
           aria-label="One tile per trial, in order"
         />
         <figcaption>
+          {k && current && (
+            <p class="probe-status">
+              <span class={k.end ? "verdict" : undefined}>{found()}</span>
+              {k.runs.length > 0 && <span class="runs">{runsText(k.runs)}</span>}
+            </p>
+          )}
           <p class="probe-status">
             {s && <span class="fer">{ferText(s)}</span>}
             <span class={s?.verdict ? "verdict" : undefined}>{status()}</span>

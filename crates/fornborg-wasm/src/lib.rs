@@ -4,8 +4,8 @@
 #![forbid(unsafe_code)]
 
 use fornborg_core::{
-    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, Outcome, PairConfig, Part, Probe, Role, Run, Session,
-    State, Topology, Trial, Verdict, CHANNELS, LEVELS,
+    Anatomy, BurstAnatomy, Detector, Event, Fading, HostOut, Knee, KneeEnd, Outcome, PairConfig, Part, Probe, Role,
+    Run, Session, State, Topology, Trial, Verdict, CHANNELS, LEVELS,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
@@ -614,13 +614,54 @@ impl JsStep {
     fn new(trial: Trial, run: &Run) -> Self {
         let tally = run.tally();
         let (lo, hi) = tally.interval();
-        let verdict = run.verdict().map(|v| match v {
-            Verdict::Below => "below",
-            Verdict::Above => "above",
-            Verdict::Undecided => "undecided",
-        });
+        let verdict = run.verdict().map(verdict_name);
         Self { trial: trial.into(), trials: tally.trials, lost: tally.lost, lo, hi, verdict }
     }
+}
+
+fn verdict_name(v: Verdict) -> &'static str {
+    match v {
+        Verdict::Below => "below",
+        Verdict::Above => "above",
+        Verdict::Undecided => "undecided",
+    }
+}
+
+/// How a knee search ended, as the page reads it. Mirrored by `KneeEnd` in
+/// `web/src/messages.ts`. `end`: "crossing", "undecided" or "beyond", as [`KneeEnd`]'s
+/// variants. The knee lies between `lo_db` and `hi_db`, dB; None leaves that side open.
+/// `knee_db`: the knee reported, None where the search found none.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct JsKneeEnd {
+    end: &'static str,
+    knee_db: Option<f32>,
+    lo_db: Option<f32>,
+    hi_db: Option<f32>,
+}
+
+impl From<KneeEnd> for JsKneeEnd {
+    fn from(e: KneeEnd) -> Self {
+        let knee_db = e.knee_db();
+        let (end, lo_db, hi_db) = match e {
+            KneeEnd::Crossing { lo_db, hi_db } => ("crossing", Some(lo_db), Some(hi_db)),
+            KneeEnd::Undecided { cnr_db } => ("undecided", Some(cnr_db), Some(cnr_db)),
+            KneeEnd::Beyond { cnr_db, verdict: Verdict::Below } => ("beyond", None, Some(cnr_db)),
+            KneeEnd::Beyond { cnr_db, .. } => ("beyond", Some(cnr_db), None),
+        };
+        Self { end, knee_db, lo_db, hi_db }
+    }
+}
+
+/// One step of a knee search as the page reads it. Mirrored by `KneeStep` in
+/// `web/src/messages.ts`. `step` belongs to the run at `cnr_db`, dB; `end` is None until the
+/// search ends.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct JsKneeStep {
+    cnr_db: f32,
+    step: JsStep,
+    end: Option<JsKneeEnd>,
 }
 
 /// The trials of the sensitivity view for one mode, and the one run it steps.
@@ -628,16 +669,30 @@ impl JsStep {
 pub struct JsProbe {
     probe: Probe,
     run: Option<Run>,
+    knee: Option<Knee>,
+}
+
+/// Validated arguments of [`JsProbe::new`]; refusals as messages, as for [`build`].
+fn probe(mode: &str, detector: &str) -> Result<JsProbe, String> {
+    let detector: Detector = detector.parse()?;
+    let probe = Probe::new(mode, detector).map_err(|e| e.to_string())?;
+    Ok(JsProbe { probe, run: None, knee: None })
 }
 
 impl JsProbe {
-    fn begin(&mut self, level: f64, cnr_db: f64, seed: f64) -> Result<(), String> {
+    /// The level, CNR and seed of a run or search, checked; `db_name` names the CNR in refusals.
+    fn args(level: f64, db_name: &str, db: f64, seed: f64) -> Result<(u8, f32, u32), String> {
         let level: u8 = whole("level", level)?;
         let seed: u32 = whole("seed", seed)?;
-        if !cnr_db.is_finite() {
-            return Err(format!("cnr_db must be a finite number, not {cnr_db}"));
+        if !db.is_finite() {
+            return Err(format!("{db_name} must be a finite number, not {db}"));
         }
-        self.run = Some(self.probe.start(level, cnr_db as f32, seed).map_err(|e| e.to_string())?);
+        Ok((level, db as f32, seed))
+    }
+
+    fn begin(&mut self, level: f64, cnr_db: f64, seed: f64) -> Result<(), String> {
+        let (level, cnr_db, seed) = Self::args(level, "cnr_db", cnr_db, seed)?;
+        self.run = Some(self.probe.start(level, cnr_db, seed).map_err(|e| e.to_string())?);
         Ok(())
     }
 
@@ -647,15 +702,33 @@ impl JsProbe {
         // invariant: a step holds only strings, integers, finite numbers and an f32, which always serialize.
         Ok(serde_json::to_string(&JsStep::new(t, run)).expect("step serializes"))
     }
+
+    fn begin_knee(&mut self, level: f64, around_db: f64, seed: f64) -> Result<(), String> {
+        let (level, around_db, seed) = Self::args(level, "around_db", around_db, seed)?;
+        self.knee = Some(self.probe.start_knee(level, around_db, seed).map_err(|e| e.to_string())?);
+        Ok(())
+    }
+
+    fn next_knee(&mut self) -> Result<String, String> {
+        let knee = self.knee.as_mut().ok_or("no knee search to step: start one first")?;
+        let t = self.probe.step_knee(knee).map_err(|e| e.to_string())?;
+        let step = JsKneeStep {
+            cnr_db: knee.run().cnr_db(),
+            step: JsStep::new(t, knee.run()),
+            end: knee.end().map(JsKneeEnd::from),
+        };
+        // invariant: as for `next`, plus optional f32s, which always serialize.
+        Ok(serde_json::to_string(&step).expect("knee step serializes"))
+    }
 }
 
 #[wasm_bindgen(js_class = Probe)]
 impl JsProbe {
-    /// The modem and channel of `mode`, "narrow" or "wide"; building it takes a while.
+    /// The modem and channel of `mode`, "narrow" or "wide", with `detector`, "sc" (Schmidl-Cox)
+    /// or "mf" (matched filter); building it takes a while.
     #[wasm_bindgen(constructor)]
-    pub fn new(mode: &str) -> Result<JsProbe, JsError> {
-        let probe = Probe::new(mode).map_err(|e| JsError::new(&e.to_string()))?;
-        Ok(JsProbe { probe, run: None })
+    pub fn new(mode: &str, detector: &str) -> Result<JsProbe, JsError> {
+        probe(mode, detector).map_err(|e| JsError::new(&e))
     }
 
     /// Starts a run of trials at `level` (0 to 6) through the channel at `cnr_db`, replacing
@@ -668,6 +741,18 @@ impl JsProbe {
     /// Runs the run's next trial; returns the step as JSON. Refuses a run with a verdict.
     pub fn step(&mut self) -> Result<String, JsError> {
         self.next().map_err(|e| JsError::new(&e))
+    }
+
+    /// Starts a knee search at `level` with its bracket around `around_db`, the level's
+    /// recorded point, replacing any search before; `seed` as for `start`. A refused search
+    /// leaves the one before as it was.
+    pub fn start_knee(&mut self, level: f64, around_db: f64, seed: f64) -> Result<(), JsError> {
+        self.begin_knee(level, around_db, seed).map_err(|e| JsError::new(&e))
+    }
+
+    /// Runs the knee search's next trial; returns the step as JSON. Refuses a search that has ended.
+    pub fn step_knee(&mut self) -> Result<String, JsError> {
+        self.next_knee().map_err(|e| JsError::new(&e))
     }
 }
 
@@ -1010,7 +1095,7 @@ mod tests {
 
     #[test]
     fn a_probe_steps_its_run_in_order_and_reports_the_tally() {
-        let mut probe = JsProbe::new("narrow").unwrap();
+        let mut probe = JsProbe::new("narrow", "sc").unwrap();
         assert!(probe.next().unwrap_err().contains("no run"));
         probe.begin(0.0, 30.0, 1.0).unwrap();
         for i in 1..=3 {
@@ -1026,7 +1111,7 @@ mod tests {
 
     #[test]
     fn a_trial_s_outcome_and_a_verdict_reach_the_page_as_their_names() {
-        let run = Probe::new("narrow").unwrap().start(0, 10.0, 1).unwrap();
+        let run = Probe::new("narrow", Detector::SchmidlCox).unwrap().start(0, 10.0, 1).unwrap();
         let missed = Trial { outcome: Outcome::Missed, snr_db: None };
         let step = serde_json::to_value(JsStep::new(missed, &run)).unwrap();
         assert_eq!(step["trial"], serde_json::json!({ "outcome": "missed", "failed": 0, "snrDb": null }));
@@ -1042,7 +1127,7 @@ mod tests {
 
     #[test]
     fn a_clean_run_ends_below_the_target_at_its_second_look_and_refuses_more() {
-        let mut probe = JsProbe::new("narrow").unwrap();
+        let mut probe = JsProbe::new("narrow", "sc").unwrap();
         probe.begin(0.0, 30.0, 1.0).unwrap();
         let steps: Vec<Value> = (0..100).map(|_| serde_json::from_str(&probe.next().unwrap()).unwrap()).collect();
         // 0 of 50 leaves the upper bound at 0.111, above the target; 0 of 100 clears it.
@@ -1054,7 +1139,7 @@ mod tests {
 
     #[test]
     fn a_bad_run_is_refused_with_a_message_and_leaves_the_run_before() {
-        let mut probe = JsProbe::new("wide").unwrap();
+        let mut probe = JsProbe::new("wide", "sc").unwrap();
         probe.begin(1.0, 20.0, 1.0).unwrap();
         for x in NOT_U32.into_iter().chain([256.0]) {
             let e = probe.begin(x, 10.0, 1.0).unwrap_err();
@@ -1070,6 +1155,53 @@ mod tests {
         }
         assert!(probe.begin(7.0, 10.0, 1.0).unwrap_err().contains("no level 7"));
         assert_eq!(probe.run.as_ref().map(|r| (r.level(), r.cnr_db(), r.seed())), Some((1, 20.0, 1)));
+    }
+
+    #[test]
+    fn a_knee_search_steps_with_the_cnr_of_each_trial_s_run_and_refuses_bad_arguments() {
+        let mut probe = JsProbe::new("narrow", "sc").unwrap();
+        assert!(probe.next_knee().unwrap_err().contains("no knee search"));
+        probe.begin_knee(0.0, 30.0, 1.0).unwrap();
+        let step: Value = serde_json::from_str(&probe.next_knee().unwrap()).unwrap();
+        assert_eq!(step["cnrDb"], 32.0);
+        assert_eq!(step["step"]["trial"]["outcome"], "received");
+        assert_eq!(step["step"]["trials"], 1);
+        assert_eq!(step["end"], Value::Null);
+        for x in NOT_U32 {
+            assert!(probe.begin_knee(0.0, 10.0, x).unwrap_err().starts_with("seed must be"), "{x}");
+        }
+        assert!(probe.begin_knee(0.0, f64::NAN, 1.0).unwrap_err().starts_with("around_db must be a finite"));
+        assert!(probe.begin_knee(7.0, 10.0, 1.0).unwrap_err().contains("no level 7"));
+        assert_eq!(probe.knee.as_ref().map(|k| k.run().tally().trials), Some(1));
+    }
+
+    #[test]
+    fn a_probe_is_built_with_either_detector_and_refuses_another() {
+        assert!(probe("narrow", "sc").is_ok());
+        assert!(probe("wide", "mf").is_ok());
+        assert!(probe("narrow", "xx").is_err());
+        assert!(probe("bogus", "sc").err().unwrap().contains("unknown mode"));
+    }
+
+    #[test]
+    fn a_knee_end_reaches_the_page_as_its_name_and_the_open_sides_of_its_bracket() {
+        let js = |e: KneeEnd| serde_json::to_value(JsKneeEnd::from(e)).unwrap();
+        assert_eq!(
+            js(KneeEnd::Crossing { lo_db: 4.5, hi_db: 4.75 }),
+            serde_json::json!({ "end": "crossing", "kneeDb": 4.625, "loDb": 4.5, "hiDb": 4.75 })
+        );
+        assert_eq!(
+            js(KneeEnd::Undecided { cnr_db: 5.0 }),
+            serde_json::json!({ "end": "undecided", "kneeDb": 5.0, "loDb": 5.0, "hiDb": 5.0 })
+        );
+        assert_eq!(
+            js(KneeEnd::Beyond { cnr_db: 25.0, verdict: Verdict::Above }),
+            serde_json::json!({ "end": "beyond", "kneeDb": null, "loDb": 25.0, "hiDb": null })
+        );
+        assert_eq!(
+            js(KneeEnd::Beyond { cnr_db: -15.0, verdict: Verdict::Below }),
+            serde_json::json!({ "end": "beyond", "kneeDb": null, "loDb": null, "hiDb": -15.0 })
+        );
     }
 
     #[test]
