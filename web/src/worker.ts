@@ -221,7 +221,10 @@ const push = (m: Monitor, samples: Float32Array) => JSON.parse(m.mon.push(sample
 /// Posts what the monitor heard, if anything, and the level of the last audio pushed, if any.
 const report = (m: Monitor, events: MonitorEvent[], input?: MonitorPush["input"]) => {
   if (events.length > 0) post({ id: m.id, kind: "monitor", events });
-  if (input) post({ id: m.id, kind: "level", rmsDbfs: input.rms_dbfs, peakDbfs: input.peak_dbfs });
+  if (input) {
+    const seconds = m.mon.now();
+    post({ id: m.id, kind: "level", rmsDbfs: input.rms_dbfs, peakDbfs: input.peak_dbfs, seconds });
+  }
 };
 
 /// Pushes `chunks` in order and reports them as one push.

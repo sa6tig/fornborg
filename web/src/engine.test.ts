@@ -358,11 +358,11 @@ describe("engine", () => {
     ]);
     expect(workers[0].transfers[0]).toEqual([]);
     workers[0].reply({ id, kind: "monitor", events: [burstEvent] });
-    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20, seconds: 0.02 });
 
     expect(seen).toEqual([
       { id, kind: "monitor", events: [burstEvent] },
-      { id, kind: "level", rmsDbfs: -30, peakDbfs: -20 },
+      { id, kind: "level", rmsDbfs: -30, peakDbfs: -20, seconds: 0.02 },
     ]);
   });
 
@@ -391,7 +391,7 @@ describe("engine", () => {
     engine.closeMonitor(id);
     engine.pushMonitor(id, new Float32Array(4));
     engine.closeMonitor(id);
-    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20, seconds: 0.02 });
 
     expect(workers[0].sent.map((m) => m.kind)).toEqual(["monitorOpen", "monitorClose"]);
     expect(seen).toEqual([]);
@@ -402,7 +402,7 @@ describe("engine", () => {
     const a = engine.openMonitor(monitorConfig, { kind: "audio" }, (m) => old.push(m));
     engine.openMonitor(monitorConfig, { kind: "audio" }, () => {});
     engine.pushMonitor(a, new Float32Array(4));
-    workers[0].reply({ id: a, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+    workers[0].reply({ id: a, kind: "level", rmsDbfs: -30, peakDbfs: -20, seconds: 0.02 });
 
     expect(old).toEqual([{ id: a, kind: "error", message: "closed by a newer monitor" }]);
     expect(workers[0].sent.map((m) => m.kind)).toEqual(["monitorOpen", "monitorOpen"]);
@@ -429,7 +429,7 @@ describe("engine", () => {
     const seen: FromWorker[] = [];
     const id = engine.openMonitor(monitorConfig, { kind: "audio" }, (m) => seen.push(m));
     workers[0].reply({ id, kind: "error", message: "Error: input rate 4000 Hz" });
-    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20, seconds: 0.02 });
     engine.closeMonitor(id);
 
     expect(seen).toEqual([{ id, kind: "error", message: "Error: input rate 4000 Hz" }]);

@@ -1,14 +1,12 @@
 import { type ReadonlySignal, useSignal } from "@preact/signals";
 import { useEffect, useRef } from "preact/hooks";
-import { chunkFrames } from "../audio/capture";
 import { type Input, type InputDevice, grantInputs, listInputs, openInput } from "../audio/input";
 import { Log } from "../components/log";
-import { drawMonitor, monitorHeight, sessionsSeen } from "../components/monitor-draw";
+import { drawMonitor, eventsSince, monitorHeight, sessionsSeen } from "../components/monitor-draw";
 import * as engine from "../engine";
 import {
   type Detector,
   type FromWorker,
-  MONITOR_CHUNK_S,
   type MonitorConfig,
   type MonitorEvent,
   type MonitorSource,
@@ -21,8 +19,13 @@ type SourceKind = "device" | "file";
 /// A live run's timeline shows only this many most recent seconds, so a run of hours
 /// keeps its bursts readable. A file's shows the whole file.
 const LIVE_WINDOW_S = 120;
-// The meter reading with no input, as the core reports an empty push.
+/// The log keeps only this many most recent lines, so a run of hours stays light.
+const MAX_LOG_LINES = 1000;
+/// The meter reading with no input, as the core reports an empty push.
 const SILENT_DBFS = -120;
+/// A live run on channel 2 that hears only digital silence this long says so once: a
+/// mono input whose browser does not report its channel count gives exactly that.
+const SILENT_WARN_S = 1;
 /// The meter's bars span this many dB below full scale.
 const METER_FLOOR_DB = -60;
 
@@ -121,9 +124,13 @@ export function Monitor() {
   /// it was stopped meanwhile.
   const generation = useRef(0);
   const live = useRef(true);
+  /// What the run has heard in all, as `events` keeps only a live run's window.
+  const heard = useRef({ bursts: 0, misses: 0 });
+  /// Whether the run has heard anything but digital silence, or warned that it has not.
+  const sounded = useRef(false);
 
   const print = (...more: string[]) => {
-    lines.value = [...lines.value, ...more];
+    lines.value = [...lines.value, ...more].slice(-MAX_LOG_LINES);
   };
 
   const list = (granted: boolean) => {
@@ -175,12 +182,7 @@ export function Monitor() {
     peakDbfs.value = SILENT_DBFS;
   };
 
-  const summary = () => {
-    const heard = events.value;
-    const bursts = heard.filter((e) => e.kind === "burst").length;
-    const misses = heard.filter((e) => e.kind === "miss").length;
-    return `${bursts} burst(s), ${misses} miss(es)`;
-  };
+  const summary = () => `${heard.current.bursts} burst(s), ${heard.current.misses} miss(es)`;
 
   const stop = () => {
     if (!running.value) return;
@@ -188,7 +190,7 @@ export function Monitor() {
     ended();
   };
 
-  const open = (config: MonitorConfig, from: MonitorSource, secondsPerLevel: number) => {
+  const open = (config: MonitorConfig, from: MonitorSource) => {
     const id = engine.openMonitor(config, from, (m: FromWorker) => {
       if (!live.current || monitorId.current !== m.id) return;
       switch (m.kind) {
@@ -196,21 +198,30 @@ export function Monitor() {
           print(`modem built in ${m.ms.toFixed(0)} ms`);
           break;
         case "monitor": {
-          events.value = [...events.value, ...m.events];
           const more: string[] = [];
           for (const e of m.events) {
             now.value = Math.max(now.value, e.t);
+            if (e.kind === "burst") heard.current.bursts++;
+            if (e.kind === "miss") heard.current.misses++;
             if (e.kind === "busy") busy.value = e.on;
             const line = eventLine(e);
             if (line !== undefined) more.push(line);
           }
+          const all = [...events.value, ...m.events];
+          events.value = ran.value === "device" ? eventsSince(all, now.value - LIVE_WINDOW_S) : all;
           if (more.length > 0) print(...more);
           break;
         }
         case "level":
           rmsDbfs.value = m.rmsDbfs;
           peakDbfs.value = m.peakDbfs;
-          now.value += secondsPerLevel;
+          now.value = Math.max(now.value, m.seconds);
+          if (m.peakDbfs > SILENT_DBFS) sounded.current = true;
+          const watch = ran.value === "device" && channel.value === 1;
+          if (!sounded.current && watch && m.seconds >= SILENT_WARN_S) {
+            sounded.current = true;
+            print(`channel 2 silent for ${SILENT_WARN_S} s: is the input mono?`);
+          }
           break;
         case "monitorDone":
           now.value = m.seconds;
@@ -238,8 +249,7 @@ export function Monitor() {
         `channel ${channel.value + 1}, mode ${mode.value}, detector ${detector.value}`,
     );
     const config = { mode: mode.value, detector: detector.value, inputHz: wav.rateHz };
-    // A file reports a level per batch of chunks, not per chunk: its time comes from events.
-    open(config, { kind: "file", samples: wav.samples }, 0);
+    open(config, { kind: "file", samples: wav.samples });
   };
 
   const startDevice = async (run: number) => {
@@ -265,8 +275,7 @@ export function Monitor() {
         `mode ${mode.value}, detector ${detector.value}`,
     );
     const config = { mode: mode.value, detector: detector.value, inputHz: opened.inputHz };
-    const perChunk = chunkFrames(opened.inputHz, MONITOR_CHUNK_S) / opened.inputHz;
-    open(config, { kind: "port", port: ports.port1 }, perChunk);
+    open(config, { kind: "port", port: ports.port1 });
   };
 
   const start = () => {
@@ -276,6 +285,8 @@ export function Monitor() {
     ran.value = source.value;
     lines.value = [];
     events.value = [];
+    heard.current = { bursts: 0, misses: 0 };
+    sounded.current = false;
     now.value = 0;
     busy.value = false;
     const starting = source.value === "file" ? startFile(run) : startDevice(run);

@@ -764,9 +764,9 @@ describe("worker", () => {
 
     expect(wasm.monitors[0].pushes).toEqual([[-20, 0], [-10]]);
     expect(ofMonitor()).toEqual([
-      { id: 1, kind: "level", rmsDbfs: -23, peakDbfs: -20 },
+      { id: 1, kind: "level", rmsDbfs: -23, peakDbfs: -20, seconds: 2 / 48000 },
       { id: 1, kind: "monitor", events: [miss] },
-      { id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10 },
+      { id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10, seconds: 3 / 48000 },
     ]);
   });
 
@@ -790,7 +790,9 @@ describe("worker", () => {
     await opening;
 
     expect(wasm.monitors[0].pushes).toEqual([[-20], [-10]]);
-    expect(ofMonitor()).toEqual([{ id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10 }]);
+    expect(ofMonitor()).toEqual([
+      { id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10, seconds: 2 / 48000 },
+    ]);
   });
 
   it("builds nothing for a monitor closed while the wasm loads", async () => {
@@ -847,7 +849,13 @@ describe("worker", () => {
     port2.postMessage(new Float32Array([-20]));
     port2.postMessage(new Float32Array([-10]));
     await vi.waitFor(() => expect(wasm.monitors[0].pushes).toEqual([[-20], [-10]]));
-    expect(ofMonitor().at(-1)).toEqual({ id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10 });
+    expect(ofMonitor().at(-1)).toEqual({
+      id: 1,
+      kind: "level",
+      rmsDbfs: -13,
+      peakDbfs: -10,
+      seconds: 2 / 48000,
+    });
 
     await send({ kind: "monitorClose", id: 1 });
     port2.postMessage(new Float32Array([-5]));
@@ -879,7 +887,13 @@ describe("worker", () => {
     expect(m.pushes.flat()).toEqual([...samples]);
     expect(posted.at(-1)).toEqual({ id: 1, kind: "monitorDone", seconds: 0.045 });
     // One level per batch of chunks: that of the last chunk in it.
-    expect(ofMonitor().at(-2)).toEqual({ id: 1, kind: "level", rmsDbfs: -323, peakDbfs: -320 });
+    expect(ofMonitor().at(-2)).toEqual({
+      id: 1,
+      kind: "level",
+      rmsDbfs: -323,
+      peakDbfs: -320,
+      seconds: 0.045,
+    });
   });
 
   it("stops feeding a file once its monitor is closed", async () => {

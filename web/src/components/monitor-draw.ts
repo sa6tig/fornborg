@@ -50,6 +50,21 @@ export function busySpans(events: MonitorEvent[], now: number): Span[] {
   return out;
 }
 
+/// The events of `events` from `from` on, for a live run that draws only its last
+/// seconds. A busy span open at `from` keeps the edge that opened it, so it is still drawn.
+export function eventsSince(events: MonitorEvent[], from: number): MonitorEvent[] {
+  const first = events.findIndex((e) => e.t >= from);
+  const kept = first < 0 ? [] : events.slice(first);
+  const before = first < 0 ? events : events.slice(0, first);
+  for (let i = before.length - 1; i >= 0; i--) {
+    const e = before[i];
+    if (e?.kind !== "busy") continue;
+    if (e.on) kept.unshift(e);
+    break;
+  }
+  return kept;
+}
+
 /// The CSS class of a burst's kind, as the net simulator's timeline colours it.
 export const burstClass = (b: Burst) => {
   if (b.burst === "Data") return b.ncw > 0 ? "data" : "ack";

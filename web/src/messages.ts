@@ -312,7 +312,8 @@ export type FromWorker = { id: number } & (
   | { kind: "error"; message: string }
   | { kind: "monitor"; events: MonitorEvent[] }
   /// The level of the audio as it came in, dB relative to full scale; -120 for silence.
-  | { kind: "level"; rmsDbfs: number; peakDbfs: number }
+  /// `seconds`: the monitor's time at the end of that audio, as its `t` counts.
+  | { kind: "level"; rmsDbfs: number; peakDbfs: number; seconds: number }
   /// A file is fed in full; `seconds`: its length at 48 kHz, as the monitor's `t` counts.
   | { kind: "monitorDone"; seconds: number }
 );

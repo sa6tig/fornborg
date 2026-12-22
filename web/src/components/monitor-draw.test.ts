@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { MonitorEvent } from "../messages";
-import { busySpans, drawMonitor, monitorHeight, sessionsSeen, tickStep } from "./monitor-draw";
+import {
+  busySpans,
+  drawMonitor,
+  eventsSince,
+  monitorHeight,
+  sessionsSeen,
+  tickStep,
+} from "./monitor-draw";
 
 type Burst = Extract<MonitorEvent, { kind: "burst" }>;
 
@@ -65,6 +72,26 @@ describe("busySpans", () => {
 
   it("ignores a clear edge with no busy one before it", () => {
     expect(busySpans([busy(1, false)], 5)).toEqual([]);
+  });
+});
+
+describe("eventsSince", () => {
+  it("drops the events before the window", () => {
+    expect(eventsSince([burst(1, 7), miss(2), burst(5, 7)], 3)).toEqual([burst(5, 7)]);
+  });
+
+  it("keeps the edge of a busy span still open where the window starts", () => {
+    const kept = eventsSince([busy(1, true), burst(2, 7), busy(4, false)], 3);
+    expect(kept).toEqual([busy(1, true), busy(4, false)]);
+    expect(busySpans(kept, 6)).toEqual([[1, 4]]);
+  });
+
+  it("drops a busy span that closed before the window", () => {
+    expect(eventsSince([busy(1, true), busy(2, false), miss(4)], 3)).toEqual([miss(4)]);
+  });
+
+  it("keeps a busy span open since before the window when nothing came after", () => {
+    expect(eventsSince([busy(1, true), miss(2)], 3)).toEqual([busy(1, true)]);
   });
 });
 
