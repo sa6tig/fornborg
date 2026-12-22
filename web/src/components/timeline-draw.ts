@@ -181,7 +181,12 @@ export function waitSpans(events: JsEvent[], station: number, now: number): Wait
   return out;
 }
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+/// The hatch patterns that `.timeline .lost` fills with, for any drawing in a `.timeline` svg.
+export const HATCH_DEFS =
+  `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern>` +
+  `<pattern id="tl-hatch-ack" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe on-ack" width="2" height="6"/></pattern></defs>`;
+
+export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 
 /// Draws the whole session so far into `svg`, scaled to fit its width, one lane per
 /// station in `stations.order`. Events of a station that `stations` lacks are left out.
@@ -199,10 +204,7 @@ export function draw(svg: SVGSVGElement, events: JsEvent[], now: number, station
     stations,
   );
   const misses = events.filter((e): e is Miss => e.kind === "miss" && known(e));
-  const parts: string[] = [
-    `<defs><pattern id="tl-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe" width="2" height="6"/></pattern>` +
-      `<pattern id="tl-hatch-ack" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect class="hatch-stripe on-ack" width="2" height="6"/></pattern></defs>`,
-  ];
+  const parts: string[] = [HATCH_DEFS];
 
   for (const i of stations.order) {
     const name = esc(stations.names[i]);

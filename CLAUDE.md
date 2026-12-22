@@ -10,10 +10,10 @@ fornborg runs vardeFM in the browser as WebAssembly. The layout and the run comm
 <!-- prettier-ignore -->
 | Path | Role |
 |---|---|
-| `crates/fornborg-core` | Stations joined by the channel (`Pair`, laid out by a `Topology` in `pair.rs`; `Pair` also infers each burst's addressee, a stopgap until vardeFM exposes the next hop), `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it; `bits.rs` is a stopgap copy of vardeFM's private burst bit layout, guarded by the sample-exact test `the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample` in `anatomy.rs`, which must pass at every repin. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
+| `crates/fornborg-core` | Stations joined by the channel (`Pair`, laid out by a `Topology` in `pair.rs`; `Pair` also infers each burst's addressee, a stopgap until vardeFM exposes the next hop), `Session` and the `Scenario` impls; `Anatomy` (`anatomy.rs`) builds one burst with no session and measures it; `bits.rs` is a stopgap copy of vardeFM's private burst bit layout, guarded by the sample-exact test `the_copy_s_carrier_values_modulate_to_the_modem_s_audio_sample_for_sample` in `anatomy.rs`, which must pass at every repin; `RxMon` (`rxmon.rs`) decodes bursts from received audio at any input rate, with no session; `resample.rs` and `calls.rs` are stopgap copies of vardeFM's private cubic `Resampler` and its connect call-sign parsing, each dropped once vardeFM exposes it, and the whole-session tests in `tests/rxmon.rs` guard the call-sign copy. Pure Rust, no I/O, no serde. `fornborg_core::scenarios()` in `lib.rs` is the one list of scenarios; the page reads it through the worker. |
 | `crates/fornborg-wasm` | The only crate that knows about wasm-bindgen and JSON. The page sets a session's channel; its stations are always its scenario's `defaults().topology`. |
 | `deploy/` | The Cloudflare Workers config and the npm package that locks wrangler; only the CI deploy job installs it. |
-| `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation; the page only draws. |
+| `web/` | TypeScript, Preact and Vite. One Web Worker runs the simulation and the monitor; the page only draws. Captured audio goes from the capture worklet (`web/src/audio/capture-worklet.ts`) to the worker over a `MessageChannel`, never through the page. |
 
 Dependency direction: `web` → `fornborg-wasm` → `fornborg-core` → vardeFM. Never the reverse.
 
@@ -130,6 +130,9 @@ The response headers and their reasons are in `web/public/_headers` and `deploy/
 - `strict` in `tsconfig.json` stays on. No `any`.
 - Messages between worker, page and audio worklet are typed in `web/src/messages.ts`, the single
   place that defines them.
+- The monitor's input is decoded only by `web/src/wav.ts`, never `decodeAudioData`, which resamples
+  in a browser-dependent way. A live input runs at the `AudioContext`'s default rate, which the
+  browser picks; the core resamples.
 - Audio plays through an `AudioWorklet` in `web/src/audio/`. Its logic lives in plain classes and
   functions without Web Audio globals (`ring.ts`, `mix.ts`), tested with vitest; the processor stays
   a thin wrapper. The same goes for the page's hold queue (`web/src/hold.ts`): while sound plays,

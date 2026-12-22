@@ -3,6 +3,8 @@ import type {
   BurstData,
   BurstRequest,
   FromWorker,
+  MonitorConfig,
+  MonitorEvent,
   ScenarioInfo,
   SessionConfig,
   ToWorker,
@@ -11,14 +13,17 @@ import type {
 /// Stands in for the Web Worker: records what the page sends, and lets a test reply.
 class FakeWorker {
   sent: ToWorker[] = [];
+  /// The transfer list of each sent message, by index into `sent`.
+  transfers: Transferable[][] = [];
   terminated = false;
   onmessage: ((e: { data: FromWorker }) => void) | null = null;
   onerror: ((e: { message: string }) => void) | null = null;
   constructor() {
     workers.push(this);
   }
-  postMessage(m: ToWorker) {
+  postMessage(m: ToWorker, transfer: Transferable[] = []) {
     this.sent.push(m);
+    this.transfers.push(transfer);
   }
   terminate() {
     this.terminated = true;
@@ -320,5 +325,122 @@ describe("engine", () => {
 
     expect(await asked).toEqual(data(3));
     expect(seen).toEqual([{ id, kind: "built", ms: 2 }]);
+  });
+
+  const monitorConfig: MonitorConfig = { mode: "narrow", detector: "sc", inputHz: 44100 };
+  const burstEvent: MonitorEvent = {
+    kind: "burst",
+    t: 1.5,
+    burst: "ConnectReq",
+    session: 3,
+    level: 0,
+    level_name: "BPSK 1/2",
+    ncw: 1,
+    ok: 1,
+    req_level: 0,
+    burst_id: 0,
+    ack_burst: 0,
+    ack_offset: 0,
+    bitmap: 0,
+    flags: 0,
+    snr_db: 12,
+    rms_dbfs: -30,
+    peak_dbfs: -20,
+    calls: { src: "LA1AAA", dst: "LA2BBB", digis: [] },
+    preview: { hex: "56", text: "V", bytes: 1 },
+  };
+
+  it("opens a monitor fed by messages and passes it its events and levels", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.openMonitor(monitorConfig, { kind: "audio" }, (m) => seen.push(m));
+    expect(workers[0].sent).toEqual([
+      { kind: "monitorOpen", id, source: { kind: "audio" }, ...monitorConfig },
+    ]);
+    expect(workers[0].transfers[0]).toEqual([]);
+    workers[0].reply({ id, kind: "monitor", events: [burstEvent] });
+    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+
+    expect(seen).toEqual([
+      { id, kind: "monitor", events: [burstEvent] },
+      { id, kind: "level", rmsDbfs: -30, peakDbfs: -20 },
+    ]);
+  });
+
+  it("pushes audio into the open monitor with its buffer transferred", () => {
+    const id = engine.openMonitor(monitorConfig, { kind: "audio" }, () => {});
+    const samples = new Float32Array(882);
+    engine.pushMonitor(id, samples);
+
+    expect(workers[0].sent.at(-1)).toEqual({ kind: "monitorAudio", id, samples });
+    expect(workers[0].transfers.at(-1)).toEqual([samples.buffer]);
+  });
+
+  it("transfers a monitor's port or file with its open", () => {
+    const { port1 } = new MessageChannel();
+    engine.openMonitor(monitorConfig, { kind: "port", port: port1 }, () => {});
+    const samples = new Float32Array(10);
+    engine.openMonitor(monitorConfig, { kind: "file", samples }, () => {});
+    port1.close();
+
+    expect(workers[0].transfers).toEqual([[port1], [samples.buffer]]);
+  });
+
+  it("closes a monitor, then sends it no audio and drops its stragglers", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.openMonitor(monitorConfig, { kind: "audio" }, (m) => seen.push(m));
+    engine.closeMonitor(id);
+    engine.pushMonitor(id, new Float32Array(4));
+    engine.closeMonitor(id);
+    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["monitorOpen", "monitorClose"]);
+    expect(seen).toEqual([]);
+  });
+
+  it("tells a replaced monitor it was closed and sends it no more audio", () => {
+    const old: FromWorker[] = [];
+    const a = engine.openMonitor(monitorConfig, { kind: "audio" }, (m) => old.push(m));
+    engine.openMonitor(monitorConfig, { kind: "audio" }, () => {});
+    engine.pushMonitor(a, new Float32Array(4));
+    workers[0].reply({ id: a, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+
+    expect(old).toEqual([{ id: a, kind: "error", message: "closed by a newer monitor" }]);
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["monitorOpen", "monitorOpen"]);
+  });
+
+  it("keeps a monitor and a session apart", () => {
+    const session: FromWorker[] = [];
+    const heard: FromWorker[] = [];
+    const s = engine.open(config, (m) => session.push(m));
+    const m = engine.openMonitor(monitorConfig, { kind: "audio" }, (x) => heard.push(x));
+    workers[0].reply({ id: s, kind: "built", ms: 1 });
+    workers[0].reply({ id: m, kind: "built", ms: 2 });
+    engine.close(s);
+    workers[0].reply({ id: m, kind: "monitorDone", seconds: 3 });
+
+    expect(session).toEqual([{ id: s, kind: "built", ms: 1 }]);
+    expect(heard).toEqual([
+      { id: m, kind: "built", ms: 2 },
+      { id: m, kind: "monitorDone", seconds: 3 },
+    ]);
+  });
+
+  it("drops a monitor's messages and sends no close after its error", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.openMonitor(monitorConfig, { kind: "audio" }, (m) => seen.push(m));
+    workers[0].reply({ id, kind: "error", message: "Error: input rate 4000 Hz" });
+    workers[0].reply({ id, kind: "level", rmsDbfs: -30, peakDbfs: -20 });
+    engine.closeMonitor(id);
+
+    expect(seen).toEqual([{ id, kind: "error", message: "Error: input rate 4000 Hz" }]);
+    expect(workers[0].sent.map((m) => m.kind)).toEqual(["monitorOpen"]);
+  });
+
+  it("reports a worker load failure to the open monitor", () => {
+    const seen: FromWorker[] = [];
+    const id = engine.openMonitor(monitorConfig, { kind: "audio" }, (m) => seen.push(m));
+    workers[0].onerror?.({ message: "SyntaxError: bad module" });
+
+    expect(seen).toEqual([{ id, kind: "error", message: "SyntaxError: bad module" }]);
   });
 });

@@ -1,11 +1,15 @@
-//! vardeFM's simulated stations, and one burst laid open, free of I/O, for the browser.
+//! vardeFM's simulated stations, one burst laid open, and a receive-only listener, free of
+//! I/O, for the browser.
 
 #![forbid(unsafe_code)]
 
 mod anatomy;
 mod bits;
+mod calls;
 mod clean;
 mod pair;
+mod resample;
+mod rxmon;
 mod scenarios;
 mod session;
 
@@ -16,10 +20,13 @@ pub use pair::{
     ConfigError, Event, Pair, PairConfig, Topology, A, B, C, CALL_A, CALL_B, CHANNELS, D, KEYUP_S, MONITOR_GAIN, STEP,
 };
 pub use rustfft::num_complex::Complex32;
+pub use rxmon::{
+    Calls, Preview, RxMon, RxMonBurst, RxMonError, RxMonEvent, RxMonOut, MAX_INPUT_HZ, MIN_INPUT_HZ, PREVIEW_BYTES,
+};
 pub use scenarios::Variant;
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;
-pub use vardefm_modem::{Detector, LEVELS};
+pub use vardefm_modem::{AudioLevel, Detector, Header, Kind, MissStage, RxMiss, LEVELS};
 pub use vardefm_sim::Fading;
 
 /// Every scenario, ready to start, in the order the page lists them.

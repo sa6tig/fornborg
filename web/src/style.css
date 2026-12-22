@@ -646,6 +646,71 @@ input[type="checkbox"] {
   opacity: 0.45;
 }
 
+/* Monitor view (views/monitor.tsx). */
+.controls .device-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.controls .meter-row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: var(--control-h);
+}
+
+.controls .meter-row output {
+  min-width: 34ch;
+}
+
+/* RMS drawn over peak: the bar's light part is the headroom the peaks take. */
+.meter {
+  position: relative;
+  display: block;
+  width: 160px;
+  height: 10px;
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.meter-peak,
+.meter-rms {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.meter-peak {
+  background: var(--text-muted);
+}
+
+.meter-rms {
+  background: var(--link);
+}
+
+/* Busy also reads as words, not only as colour. */
+.busy-light {
+  min-width: 6ch;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.busy-light.on {
+  background: var(--tl-busy);
+  border-color: var(--tl-busy);
+  color: var(--on-accent);
+  font-weight: bold;
+}
+
+.legend .plain::before {
+  content: none;
+}
+
 /* Burst view (views/ofdm.tsx). */
 .burst {
   display: flex;

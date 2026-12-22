@@ -3,6 +3,7 @@ import type {
   BurstRequest,
   FromWorker,
   JsEvent,
+  MonitorEvent,
   ScenarioInfo,
   SessionConfig,
   ToWorker,
@@ -135,6 +136,36 @@ class FakeBurst {
   }
 }
 
+/// Stands in for the wasm `RxMon`: hears `wasm.heard` on the next push, and reads each
+/// push's level as its first sample, in dBFS.
+class FakeRxMon {
+  freed = false;
+  /// The samples of every push, in order.
+  pushes: number[][] = [];
+  constructor(
+    readonly mode: string,
+    readonly detector: string,
+    readonly inputHz: number,
+  ) {
+    if (inputHz < 8000) throw new Error(`input rate ${inputHz} Hz: must be 8000 Hz to 192000 Hz`);
+    wasm.monitors.push(this);
+  }
+  push(samples: Float32Array): string {
+    if (wasm.pushThrows) throw new Error("unreachable");
+    this.pushes.push([...samples]);
+    const events = wasm.heard;
+    wasm.heard = [];
+    const db = samples[0] ?? -120;
+    return JSON.stringify({ events, input: { rms_dbfs: db - 3, peak_dbfs: db } });
+  }
+  now(): number {
+    return this.pushes.flat().length / this.inputHz;
+  }
+  free() {
+    this.freed = true;
+  }
+}
+
 const wasm = vi.hoisted(() => ({
   /// What the next `init()` call returns.
   load: (): Promise<unknown> => Promise.resolve(),
@@ -147,6 +178,10 @@ const wasm = vi.hoisted(() => ({
   sessions: [] as FakeSession[],
   anatomies: [] as FakeAnatomy[],
   bursts: [] as FakeBurst[],
+  monitors: [] as FakeRxMon[],
+  /// What the next monitor push hears.
+  heard: [] as MonitorEvent[],
+  pushThrows: false,
 }));
 
 vi.mock("../pkg/fornborg_wasm.js", () => ({
@@ -156,6 +191,7 @@ vi.mock("../pkg/fornborg_wasm.js", () => ({
   },
   Session: FakeSession,
   Anatomy: FakeAnatomy,
+  RxMon: FakeRxMon,
   scenarios: () => {
     if (wasm.listThrows) throw new Error('scenario "quiet": its default channel is noiseless');
     return JSON.stringify(SCENARIOS);
@@ -215,10 +251,12 @@ const audio = () => posted.flatMap((m) => (m.kind === "audio" ? [m] : []));
 
 /// Ids this test opened, closed after it.
 let opened: number[];
+/// Ports this test made, closed after it: an open port keeps Node running.
+let ports: MessagePort[];
 
 /// Delivers `m` to the worker; resolves once the worker has handled it.
 const send = (m: ToWorker) => {
-  if (m.kind === "open") opened.push(m.id);
+  if (m.kind === "open" || m.kind === "monitorOpen") opened.push(m.id);
   return scope.onmessage!({ data: m });
 };
 
@@ -242,9 +280,13 @@ beforeEach(async () => {
   wasm.sessions = [];
   wasm.anatomies = [];
   wasm.bursts = [];
+  wasm.monitors = [];
+  wasm.heard = [];
+  wasm.pushThrows = false;
   posted = [];
   transfers = [];
   opened = [];
+  ports = [];
   scope = {
     postMessage: (m, transfer) => {
       posted.push(m);
@@ -261,7 +303,11 @@ beforeEach(async () => {
 afterEach(async () => {
   // The worker posts through the global `self`, so a session left running
   // would post into the next test's scope.
-  for (const id of opened) await send({ kind: "close", id });
+  for (const id of opened) {
+    await send({ kind: "close", id });
+    await send({ kind: "monitorClose", id });
+  }
+  for (const p of ports) p.close();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -671,6 +717,197 @@ describe("worker", () => {
     expect(bursts().map((m) => m.id)).toEqual([2]);
     await vi.waitFor(() =>
       expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true),
+    );
+    expect(wasm.sessions[0].freed).toBe(false);
+  });
+
+  const miss: MonitorEvent = {
+    kind: "miss",
+    t: 0.5,
+    stage: "header",
+    snr_db: null,
+    rms_dbfs: -40,
+    peak_dbfs: -30,
+  };
+  const monitorOpen = (
+    id: number,
+    source: Extract<ToWorker, { kind: "monitorOpen" }>["source"] = { kind: "audio" },
+    inputHz = 48000,
+  ): ToWorker => ({ kind: "monitorOpen", id, source, mode: "narrow", detector: "sc", inputHz });
+  const monitorAudio = (id: number, ...samples: number[]): ToWorker => ({
+    kind: "monitorAudio",
+    id,
+    samples: new Float32Array(samples),
+  });
+  const ofMonitor = () => posted.filter((m) => m.kind !== "built");
+
+  it("builds a monitor with what its open names and reports it built", async () => {
+    await send(monitorOpen(1, { kind: "audio" }, 44100));
+    expect(wasm.monitors.map((m) => [m.mode, m.detector, m.inputHz])).toEqual([
+      ["narrow", "sc", 44100],
+    ]);
+    expect(posted).toEqual([{ id: 1, kind: "built", ms: expect.any(Number) as number }]);
+  });
+
+  it("reports a monitor the wasm refuses", async () => {
+    await send(monitorOpen(1, { kind: "audio" }, 4000));
+    expect(posted).toEqual([
+      { id: 1, kind: "error", message: "Error: input rate 4000 Hz: must be 8000 Hz to 192000 Hz" },
+    ]);
+  });
+
+  it("pushes audio into the monitor and posts what it heard and the level", async () => {
+    await send(monitorOpen(1));
+    await send(monitorAudio(1, -20, 0));
+    wasm.heard = [miss];
+    await send(monitorAudio(1, -10));
+
+    expect(wasm.monitors[0].pushes).toEqual([[-20, 0], [-10]]);
+    expect(ofMonitor()).toEqual([
+      { id: 1, kind: "level", rmsDbfs: -23, peakDbfs: -20 },
+      { id: 1, kind: "monitor", events: [miss] },
+      { id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10 },
+    ]);
+  });
+
+  it("ignores audio for a monitor once it is closed, and frees it", async () => {
+    await send(monitorOpen(1));
+    await send({ kind: "monitorClose", id: 1 });
+    await send(monitorAudio(1, -20));
+
+    expect(wasm.monitors[0].freed).toBe(true);
+    expect(wasm.monitors[0].pushes).toEqual([]);
+    expect(ofMonitor()).toEqual([]);
+  });
+
+  it("pushes audio sent while the monitor is built, in order, once it is", async () => {
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const opening = send(monitorOpen(1));
+    await send(monitorAudio(1, -20));
+    await send(monitorAudio(1, -10));
+    load.resolve();
+    await opening;
+
+    expect(wasm.monitors[0].pushes).toEqual([[-20], [-10]]);
+    expect(ofMonitor()).toEqual([{ id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10 }]);
+  });
+
+  it("builds nothing for a monitor closed while the wasm loads", async () => {
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const opening = send(monitorOpen(1));
+    await send(monitorAudio(1, -20));
+    await send({ kind: "monitorClose", id: 1 });
+    load.resolve();
+    await opening;
+
+    expect(wasm.monitors).toEqual([]);
+    expect(posted).toEqual([]);
+  });
+
+  it("closes the monitor before when another opens, and ignores the old one's audio", async () => {
+    await send(monitorOpen(1));
+    await send(monitorOpen(2));
+    await send(monitorAudio(1, -20));
+    await send(monitorAudio(2, -10));
+
+    expect(wasm.monitors.map((m) => m.freed)).toEqual([true, false]);
+    expect(wasm.monitors.map((m) => m.pushes)).toEqual([[], [[-10]]]);
+  });
+
+  it("runs a monitor beside a session without closing either", async () => {
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(1) });
+    await send(monitorOpen(2));
+    await send({ kind: "monitorClose", id: 2 });
+    const count = posted.length;
+
+    await vi.waitFor(() =>
+      expect(posted.slice(count).some((m) => m.kind === "events" && m.id === 1)).toBe(true),
+    );
+    expect(wasm.sessions[0].freed).toBe(false);
+    expect(wasm.monitors[0].freed).toBe(true);
+  });
+
+  it("reports a push that fails and closes the monitor", async () => {
+    await send(monitorOpen(1));
+    wasm.pushThrows = true;
+    await send(monitorAudio(1, -20));
+    await send(monitorAudio(1, -20));
+
+    expect(ofMonitor()).toEqual([{ id: 1, kind: "error", message: "Error: unreachable" }]);
+    expect(wasm.monitors[0].freed).toBe(true);
+  });
+
+  it("pushes audio from the port its open carries, until it is closed", async () => {
+    const { port1, port2 } = new MessageChannel();
+    ports.push(port1, port2);
+    await send(monitorOpen(1, { kind: "port", port: port1 }));
+    port2.postMessage(new Float32Array([-20]));
+    port2.postMessage(new Float32Array([-10]));
+    await vi.waitFor(() => expect(wasm.monitors[0].pushes).toEqual([[-20], [-10]]));
+    expect(ofMonitor().at(-1)).toEqual({ id: 1, kind: "level", rmsDbfs: -13, peakDbfs: -10 });
+
+    await send({ kind: "monitorClose", id: 1 });
+    port2.postMessage(new Float32Array([-5]));
+    await quiet();
+    expect(wasm.monitors[0].pushes).toEqual([[-20], [-10]]);
+  });
+
+  it("pushes audio sent on the port while the monitor is built", async () => {
+    const load = deferred();
+    wasm.load = () => load.promise;
+    const { port1, port2 } = new MessageChannel();
+    ports.push(port1, port2);
+    const opening = send(monitorOpen(1, { kind: "port", port: port1 }));
+    port2.postMessage(new Float32Array([-20]));
+    load.resolve();
+    await opening;
+
+    await vi.waitFor(() => expect(wasm.monitors[0].pushes).toEqual([[-20]]));
+  });
+
+  it("feeds a file in chunks of 20 ms, then reports it done", async () => {
+    // 8 kHz, so a chunk is 160 samples; 360 samples make two whole chunks and a part.
+    const samples = new Float32Array(360).map((_, i) => -i);
+    await send(monitorOpen(1, { kind: "file", samples }, 8000));
+    await vi.waitFor(() => expect(posted.at(-1)?.kind).toBe("monitorDone"));
+
+    const m = wasm.monitors[0];
+    expect(m.pushes.map((p) => p.length)).toEqual([160, 160, 40]);
+    expect(m.pushes.flat()).toEqual([...samples]);
+    expect(posted.at(-1)).toEqual({ id: 1, kind: "monitorDone", seconds: 0.045 });
+    // One level per batch of chunks: that of the last chunk in it.
+    expect(ofMonitor().at(-2)).toEqual({ id: 1, kind: "level", rmsDbfs: -323, peakDbfs: -320 });
+  });
+
+  it("stops feeding a file once its monitor is closed", async () => {
+    // The fake clock moves 1 s per reading, so each slice pushes one chunk and yields.
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+    await send(monitorOpen(1, { kind: "file", samples: new Float32Array(48000 * 10) }));
+    await send({ kind: "monitorClose", id: 1 });
+    await quiet();
+
+    expect(wasm.monitors[0].pushes.length).toBeLessThan(5);
+    expect(posted.some((m) => m.kind === "monitorDone")).toBe(false);
+  });
+
+  it("feeds a file to the end beside an unpaced session, and the session keeps running", async () => {
+    // The fake clock moves 30 ms per reading against a 50 ms slice, so the session runs
+    // one batch and the file two chunks before each yields: both wait at once many times.
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (now += 30));
+    wasm.steps = Infinity;
+    await send({ kind: "open", id: 1, config: config(0) });
+    await send(monitorOpen(2, { kind: "file", samples: new Float32Array(160 * 20) }, 8000));
+
+    await vi.waitFor(() => expect(posted.some((m) => m.kind === "monitorDone")).toBe(true));
+    expect(wasm.monitors[0].pushes.length).toBe(20);
+    const done = posted.findIndex((m) => m.kind === "monitorDone");
+    await vi.waitFor(() =>
+      expect(posted.slice(done).some((m) => m.kind === "events" && m.id === 1)).toBe(true),
     );
     expect(wasm.sessions[0].freed).toBe(false);
   });

@@ -190,8 +190,96 @@ export type BurstData = {
   ms: number;
 };
 
+/// Mirrors `JsCalls` in `crates/fornborg-wasm/src/lib.rs`: the call signs of a connect
+/// request or acknowledgement, upper case; `digis` in path order, empty on a direct session.
+export type MonitorCalls = { src: string; dst: string; digis: string[] };
+
+/// Mirrors `JsPreview` in `crates/fornborg-wasm/src/lib.rs`: the start of a burst's
+/// decoded payload, failed codewords left out. `hex`: two lower-case digits per byte,
+/// space-separated; `text`: printable ASCII as it is, any other byte as `.`; `bytes`:
+/// decoded payload bytes in the whole burst.
+export type MonitorPreview = { hex: string; text: string; bytes: number };
+
+/// Mirrors `JsMonEvent` in `crates/fornborg-wasm/src/lib.rs`: what the monitor heard, in
+/// the order its receiver found it. `t` counts seconds of audio at 48 kHz from the
+/// monitor's open. `burst`: a decoded burst, `t` at its end; `burst` is its kind, the
+/// other header fields as vardeFM's `Header` names them; `level_name` null for a level
+/// vardeFM does not know; `ok` codewords decoded out of `ncw`; `rms_dbfs` and `peak_dbfs`
+/// the received level over the burst; `calls` set only for a connect request or
+/// acknowledgement whose call signs decoded. `miss`: a detection that did not become a
+/// burst, which noise can cause too, `t` at the start of its preamble A, reported later;
+/// `snr_db` null if it did not demodulate. `busy`: the channel turned busy (`on`) or clear.
+export type MonitorEvent =
+  | {
+      kind: "burst";
+      t: number;
+      burst: string;
+      session: number;
+      level: number;
+      level_name: string | null;
+      ncw: number;
+      ok: number;
+      req_level: number;
+      burst_id: number;
+      ack_burst: number;
+      ack_offset: number;
+      bitmap: number;
+      flags: number;
+      snr_db: number;
+      rms_dbfs: number;
+      peak_dbfs: number;
+      calls: MonitorCalls | null;
+      preview: MonitorPreview;
+    }
+  | {
+      kind: "miss";
+      t: number;
+      stage: MissStage;
+      snr_db: number | null;
+      rms_dbfs: number;
+      peak_dbfs: number;
+    }
+  | { kind: "busy"; t: number; on: boolean };
+
+/// Mirrors `JsMonPush` in `crates/fornborg-wasm/src/lib.rs`: what one push into the
+/// wasm `RxMon` gives. `input` is the level of the pushed audio as it came in.
+export type MonitorPush = {
+  events: MonitorEvent[];
+  input: { rms_dbfs: number; peak_dbfs: number };
+};
+
+/// How a monitor is fed. Audio is mono at `inputHz`, full scale 1, as `Float32Array`s.
+/// `audio`: the page posts `monitorAudio` messages. `port`: live capture; the page
+/// transfers one end of a `MessageChannel` with the open and gives the other to the
+/// capture worklet, which posts each chunk on it as a bare `Float32Array`, so live audio
+/// never passes through the main thread. `file`: a whole decoded recording, transferred
+/// with the open; the worker pushes it in chunks of `MONITOR_CHUNK_S` as fast as it can,
+/// then sends `monitorDone`.
+export type MonitorSource =
+  { kind: "audio" } | { kind: "port"; port: MessagePort } | { kind: "file"; samples: Float32Array };
+
+/// What a monitor's open names. `mode` and `detector` as in `SessionConfig`.
+export type MonitorConfig = { mode: string; detector: Detector; inputHz: number };
+
+/// Seconds of audio per chunk of a file the worker feeds a monitor: the size of the
+/// capture worklet's chunks, so a file run reports as a live one does.
+export const MONITOR_CHUNK_S = 0.02;
+
+/// The capture worklet's `processorOptions`. `channel`: the input channel it keeps, 0
+/// the first; `chunkFrames`: frames per chunk it posts, at the context's rate.
+export type CaptureOptions = { channel: number; chunkFrames: number };
+
+/// From the page to the capture worklet. `port`: the end of the `MessageChannel` whose
+/// other end the worker has; the worklet posts each chunk on it as a bare `Float32Array`,
+/// transferred. Chunks completed before it arrives are dropped.
+export type ToCapture = { kind: "port"; port: MessagePort };
+
 /// One worker serves the page; it runs at most one session at a time. Opening a
 /// session closes the one before. `id` names the session; the page picks it.
+/// A monitor runs beside any session; opening a monitor closes the monitor before.
+/// `monitorAudio` and audio on a monitor's port are ignored once that monitor is closed;
+/// `monitorAudio` sent while the monitor is still being built is kept and pushed once
+/// it is.
 /// `speed` and `sound` change a running session, as the `SessionConfig` fields of those names.
 /// `scenarios` asks for the list of scenarios and `burst` for one burst, with no session;
 /// their `id` names the reply, not a session, and comes from the same count as the sessions' ids.
@@ -201,12 +289,17 @@ export type ToWorker =
   | { kind: "burst"; id: number; request: BurstRequest }
   | { kind: "speed"; id: number; speed: number }
   | { kind: "sound"; id: number; on: boolean }
-  | { kind: "close"; id: number };
+  | { kind: "close"; id: number }
+  | ({ kind: "monitorOpen"; id: number; source: MonitorSource } & MonitorConfig)
+  | { kind: "monitorAudio"; id: number; samples: Float32Array }
+  | { kind: "monitorClose"; id: number };
 
 /// Every message carries the id of the session or request it answers, so the page
 /// can drop the stragglers of a session it has closed. A `scenarios` or `burst` request
 /// gets a reply of its own kind or an `error` with its id. A `burst` reply's arrays are
-/// transferred, not copied.
+/// transferred, not copied. A monitor gets `built`, then a `monitor` message for each
+/// push that heard anything and a `level` for each push, or for a file one per batch of
+/// chunks, the level of its last chunk; then `monitorDone` after a file, or `error`.
 export type FromWorker = { id: number } & (
   | { kind: "scenarios"; scenarios: ScenarioInfo[] }
   | { kind: "burst"; burst: BurstData }
@@ -217,6 +310,11 @@ export type FromWorker = { id: number } & (
   /// `simS`: simulated seconds; `ms`: real milliseconds since the modem was built.
   | { kind: "end"; state: string; simS: number; ms: number }
   | { kind: "error"; message: string }
+  | { kind: "monitor"; events: MonitorEvent[] }
+  /// The level of the audio as it came in, dB relative to full scale; -120 for silence.
+  | { kind: "level"; rmsDbfs: number; peakDbfs: number }
+  /// A file is fed in full; `seconds`: its length at 48 kHz, as the monitor's `t` counts.
+  | { kind: "monitorDone"; seconds: number }
 );
 
 /// The channel's audio for the steps of the `events` message before it: 48 kHz,
