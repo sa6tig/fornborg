@@ -19,7 +19,7 @@ impl Variant {
     /// 2.6 bursts at the top level in the narrow mode (16 codewords of 242 bytes),
     /// 1.8 at the top level in the wide mode, and 36 at level 0 in the narrow mode.
     const BULK_BYTES: usize = 10 * 1024;
-    /// Narrow at 4 dB, all at level 0, took 474 s with seed 1.
+    /// Narrow at 4 dB, all at level 0, took 416 s with seed 1.
     const BULK_CAP_S: f64 = 1200.0;
     /// D's call sign in [`Variant::digipeater`], which A names after `VIA`.
     const DIGI_CALL: &str = "LA3DDD";
@@ -35,7 +35,7 @@ impl Variant {
             name: "marginal",
             description: "A calls B over a channel near the noise floor and sends a text. Bursts get lost, and \
 the link layer retries and resends until B has it all; then A disconnects.",
-            defaults: PairConfig { cnr_db: Some(5.5), seed: 2, ..PairConfig::default() },
+            defaults: PairConfig { cnr_db: Some(5.0), seed: 2, ..PairConfig::default() },
             clean: Clean::default(),
         }
     }
@@ -68,7 +68,7 @@ misses the fades or is hit by one, and the link layer resends what a fade took."
             "A calls B from a car at about 30 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
 12 Hz Doppler, the picket fencing of a mobile in town. The signal fades about a dozen times a second, \
 a few times within a burst, and some bursts get lost.",
-            12.0,
+            11.5,
             12.0,
             1,
         )
@@ -81,7 +81,7 @@ a few times within a burst, and some bursts get lost.",
             "A calls B from a car at about 100 km/h on 70 cm, sends a text and disconnects: Rayleigh fading at \
 40 Hz Doppler. The signal fades tens of times a second, many times within every burst, so every burst \
 arrives weaker than the mean CNR suggests and some get lost.",
-            14.0,
+            11.0,
             40.0,
             3,
         )
@@ -148,7 +148,7 @@ one.",
 C hears both and stays silent. Each burst is for one station only: one that B misses is lost and resent, \
 even when C decoded it.",
             defaults: PairConfig {
-                cnr_db: Some(5.5),
+                cnr_db: Some(5.0),
                 seed: 14,
                 topology: Topology::mesh("LA4CCC"),
                 ..PairConfig::default()
