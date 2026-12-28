@@ -6,6 +6,7 @@
 mod anatomy;
 mod bits;
 mod calls;
+mod chat;
 mod clean;
 mod pair;
 mod resample;
@@ -15,6 +16,7 @@ mod session;
 
 pub use anatomy::{Anatomy, AnatomyError, BurstAnatomy, Layout, Part, Role, Stft};
 pub use bits::{Coded, Place};
+pub use chat::Chat;
 pub use clean::Clean;
 pub use pair::{
     ConfigError, Event, Pair, PairConfig, Topology, A, B, C, CALL_A, CALL_B, CHANNELS, D, KEYUP_S, MONITOR_GAIN, STEP,
@@ -38,6 +40,7 @@ pub fn scenarios() -> Vec<Box<dyn Scenario>> {
         Box::new(Variant::town_car()),
         Box::new(Variant::fast_car()),
         Box::new(Variant::bulk()),
+        Box::new(Chat::default()),
         Box::new(Variant::no_answer()),
         Box::new(Variant::digipeater()),
         Box::new(Variant::bystander()),
