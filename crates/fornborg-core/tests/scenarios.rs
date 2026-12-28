@@ -8,7 +8,7 @@
 mod common;
 
 use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, C, D};
-use vardefm_modem::{Kind, LEVELS};
+use vardefm_modem::{Kind, MissStage, LEVELS};
 
 /// The seeds on which the marginal, fading, bystander and digipeater scenarios must still get through
 /// at their CNR (digipeater at `ROUTED_CNR_DB`).
@@ -306,8 +306,9 @@ fn bystander_loses_bursts_for_b_that_c_decoded_and_c_never_transmits() {
 
 /// Town-car's fading costs some headers. A miss is reported after it starts, and is
 /// placed inside a burst from a station that its receiver hears. Noise can cause a miss
-/// outside any burst too, so only more than three in four must be inside one. All of
-/// [`SEEDS`] count, because few seeds miss a header and a vardeFM change moves which do.
+/// outside any burst too, so two may be outside. The bound is a count, not a share: a
+/// start stamped as late as the report still lands inside a burst for most misses. All
+/// of [`SEEDS`] count, because few seeds miss a header and a vardeFM change moves which do.
 #[test]
 fn town_car_reports_header_misses_inside_bursts_it_hears() {
     let hears = named("town-car").defaults().topology.hears;
@@ -315,7 +316,10 @@ fn town_car_reports_header_misses_inside_bursts_it_hears() {
     for seed in SEEDS {
         let (_, log) = run("town-car", Some(seed));
         for e in &log {
-            let Event::Miss { t, station: to, start_s: start, .. } = e else { continue };
+            let Event::Miss { t, station: to, start_s: start, miss, .. } = e else { continue };
+            if miss.stage != MissStage::Header {
+                continue;
+            }
             assert!(start <= t, "seed {seed}: miss at {t:.2} s starts later, at {start:.2} s");
             let in_burst = log.iter().any(|e| {
                 matches!(e, Event::Tx { t, station, seconds, .. }
@@ -328,5 +332,6 @@ fn town_car_reports_header_misses_inside_bursts_it_hears() {
             }
         }
     }
-    assert!(inside > 3 * outside.len(), "{inside} misses inside a burst, outside: {outside:#?}");
+    assert!(inside >= 5, "only {inside} misses inside a burst, outside: {outside:#?}");
+    assert!(outside.len() <= 2, "{inside} misses inside a burst, outside: {outside:#?}");
 }
