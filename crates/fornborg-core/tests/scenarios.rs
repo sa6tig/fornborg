@@ -8,7 +8,7 @@
 mod common;
 
 use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, C, D};
-use vardefm_modem::{Kind, LEVELS};
+use vardefm_modem::{Kind, MissStage, LEVELS};
 
 /// The seeds on which the marginal, fading, bystander and digipeater scenarios must still get through
 /// at their CNR (digipeater at `ROUTED_CNR_DB`).
@@ -187,7 +187,7 @@ fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
 /// The lowest CNR at which the digipeater scenario got through on every seed in [`SEEDS`],
 /// found as the marginal scenario's was. Its default channel loses nothing, so the routed
 /// session's retries and resends through D are tested here.
-const ROUTED_CNR_DB: f32 = 5.5;
+const ROUTED_CNR_DB: f32 = 5.0;
 
 /// The digipeater scenario at `ROUTED_CNR_DB` with `seed`.
 fn run_routed(seed: u64) -> (Session, Vec<Event>) {
@@ -304,27 +304,34 @@ fn bystander_loses_bursts_for_b_that_c_decoded_and_c_never_transmits() {
     assert!(lost_at_b_decoded_at_c(&log) > 0, "{log:#?}");
 }
 
-/// Town-car's fading costs some headers. Each miss is placed inside a burst from a
-/// station that its receiver hears, and is reported after it starts. Noise can cause
-/// a miss outside any burst too; at the default seed none does.
+/// Town-car's fading costs some headers. A miss is reported after it starts, and is
+/// placed inside a burst from a station that its receiver hears. Noise can cause a miss
+/// outside any burst too, so two may be outside. The bound is a count, not a share: a
+/// start stamped as late as the report still lands inside a burst for most misses. All
+/// of [`SEEDS`] count, because few seeds miss a header and a vardeFM change moves which do.
 #[test]
 fn town_car_reports_header_misses_inside_bursts_it_hears() {
-    let (_, log) = run("town-car", None);
     let hears = named("town-car").defaults().topology.hears;
-    let misses: Vec<(f64, usize, f64)> = log
-        .iter()
-        .filter_map(|e| match e {
-            Event::Miss { t, station, start_s, .. } => Some((*t, *station, *start_s)),
-            _ => None,
-        })
-        .collect();
-    assert!(!misses.is_empty(), "{log:#?}");
-    for (t, to, start) in misses {
-        assert!(start <= t, "miss at {t:.2} s starts later, at {start:.2} s");
-        let inside = log.iter().any(|e| {
-            matches!(e, Event::Tx { t, station, seconds, .. }
-                if hears[to][*station] && *t <= start && start < t + f64::from(*seconds))
-        });
-        assert!(inside, "miss at station {to} from {start:.2} s is in no burst it hears");
+    let (mut inside, mut outside) = (0, Vec::new());
+    for seed in SEEDS {
+        let (_, log) = run("town-car", Some(seed));
+        for e in &log {
+            let Event::Miss { t, station: to, start_s: start, miss, .. } = e else { continue };
+            if miss.stage != MissStage::Header {
+                continue;
+            }
+            assert!(start <= t, "seed {seed}: miss at {t:.2} s starts later, at {start:.2} s");
+            let in_burst = log.iter().any(|e| {
+                matches!(e, Event::Tx { t, station, seconds, .. }
+                    if hears[*to][*station] && t <= start && *start < t + f64::from(*seconds))
+            });
+            if in_burst {
+                inside += 1;
+            } else {
+                outside.push(format!("seed {seed}: station {to} from {start:.2} s"));
+            }
+        }
     }
+    assert!(inside >= 5, "only {inside} misses inside a burst, outside: {outside:#?}");
+    assert!(outside.len() <= 2, "{inside} misses inside a burst, outside: {outside:#?}");
 }
