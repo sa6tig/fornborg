@@ -746,8 +746,8 @@ function Explainer() {
         <p>
           Two preamble symbols come before the header. Preamble A repeats itself exactly halfway
           through, which the receiver detects (Schmidl-Cox) before it knows anything about the
-          channel. Preamble B fills every subcarrier with known points; it fixes the timing and
-          gives the receiver its first channel estimate.
+          channel. Preamble B fills every subcarrier with known points; it fixes the timing and,
+          with the header's pilots, gives the receiver its first channel estimate.
         </p>
       </section>
       <section>

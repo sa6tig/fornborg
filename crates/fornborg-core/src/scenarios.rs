@@ -25,9 +25,10 @@ impl Variant {
     const DIGI_CALL: &str = "LA3DDD";
 
     // The CNR and seeds of the marginal, fading and bystander scenarios come from runs
-    // over seeds 1 to 40: the lowest CNR at which none of them failed. That close to the
-    // failing CNR only some seeds lose bursts, so the marginal default seed is one that
-    // does, and the bystander default seed one where B misses a burst that C decodes.
+    // over seeds 1 to 40: the lowest CNR at which none of them failed. A seed can still
+    // fail at a higher CNR. That close to the failing CNR only some seeds lose bursts, so
+    // the marginal default seed is one that does, and the bystander default seed one where
+    // B misses a burst that C decodes.
 
     /// The clean call near the noise floor.
     pub fn marginal() -> Self {
