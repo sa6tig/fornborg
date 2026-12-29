@@ -11,6 +11,7 @@ import { type End, Hold, type Released, STALL_MS } from "../hold";
 import {
   type Detector,
   type JsEvent,
+  DETECTORS,
   type ScenarioInfo,
   sendsAudio,
   type Stations,
@@ -348,8 +349,11 @@ export function NetSim() {
             disabled={running}
             onChange={(e) => (detector.value = e.currentTarget.value as Detector)}
           >
-            <option value="sc">Schmidl-Cox</option>
-            <option value="mf">matched filter</option>
+            {DETECTORS.map((d) => (
+              <option key={d.value} value={d.value}>
+                {d.name}
+              </option>
+            ))}
           </select>
         </label>
         <label>

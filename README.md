@@ -35,8 +35,9 @@ npm run dev
 ```
 
 Open the address Vite prints. The net simulator is at `#/netsim`, the OFDM explorer at `#/ofdm`, the
-monitor at `#/monitor`, and the sensitivity view, which counts frame errors of the whole receiver at
-one level and CNR, at `#/sensitivity`. The monitor's sound card input needs the page served from
+monitor at `#/monitor`, and the sensitivity view, which finds the CNR at which the whole receiver
+loses 10 % of bursts at a chosen level and burst detector, at `#/sensitivity`. Its advanced controls
+count frame errors at one CNR by hand. The monitor's sound card input needs the page served from
 `localhost` or HTTPS, as browsers offer the microphone nowhere else.
 
 `cargo test` runs the scenarios natively and checks that each reaches its intended outcome.
@@ -45,7 +46,9 @@ one level and CNR, at `#/sensitivity`. The monitor's sound card input needs the 
 The sensitivity view draws vardeFM's recorded level curves from `web/src/baseline.json`, which
 `just baseline` converts from vardeFM's `crates/vardefm-modem/perf/levels.toml` at the pinned rev
 (Python 3.11 or later, run through uv). CI fails when the committed file no longer matches the
-pinned rev.
+pinned rev. The ignored test `knee_per_level` in `crates/fornborg-core/src/sensitivity.rs` runs the
+view's knee search natively for every level of both modes, with both detectors, and prints each knee
+beside its recorded point.
 
 `crates/fornborg-core/src/bits.rs` copies vardeFM's private burst bit layout until vardeFM exposes
 it; a test requires the copy to modulate to vardeFM's own audio sample for sample. Two more copies
