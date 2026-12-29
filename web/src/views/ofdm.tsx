@@ -643,8 +643,8 @@ function Constellation({
         {data.meta.levelName}: each payload cell's point as a receiver reads it back from this clean
         burst (dots), over the points the level sends (crosses). I across, Q up. Traced cells are
         drawn larger and outlined; the cell under the pointer is ringed. The spread comes from the
-        transmitter's clipping and low-pass, directly and through the channel estimate the receiver
-        takes from preamble B.
+        transmitter's clipping and low-pass, directly and through a channel estimate taken from
+        preamble B alone.
       </figcaption>
     </figure>
   );
@@ -746,8 +746,8 @@ function Explainer() {
         <p>
           Two preamble symbols come before the header. Preamble A repeats itself exactly halfway
           through, which the receiver detects (Schmidl-Cox) before it knows anything about the
-          channel. Preamble B fills every subcarrier with known points; it fixes the timing and
-          gives the receiver its first channel estimate.
+          channel. Preamble B fills every subcarrier with known points; it fixes the timing and,
+          with the header's pilots, gives the receiver its first channel estimate.
         </p>
       </section>
       <section>

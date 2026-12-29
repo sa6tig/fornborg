@@ -490,16 +490,15 @@ function Explainer() {
           known, and each codeword gets the first decoding pass only. The rate counts codewords. A
           level's recorded point is its curve's crossing; vardeFM's gate test fails if a new
           measurement moves it by more than {baseline.gate_margin_db} dB. The header gets a curve of
-          its own, gated to {baseline.header_margin_db} dB, and at the low levels it fails before
-          the payload does.
+          its own, gated to the same margin.
         </p>
         <p>
           A live point measures the whole receiver and counts bursts. The receiver must find the
           burst and decode its header, and every codeword must decode; on the other hand, at levels
           3 to 6 its later decoding passes repair some codewords the first pass leaves. So the gap
-          between a knee and its recorded point is not a regression. Levels 0 and 1 sit farthest
-          right of their recorded points because finding the burst and decoding its header limit
-          them, not the code.
+          between a knee and its recorded point is not a regression. With Schmidl-Cox, levels 0 and
+          1 sit farthest right of their recorded points because finding the burst limits them, not
+          the code.
         </p>
       </section>
       <section>

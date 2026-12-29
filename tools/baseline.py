@@ -1,6 +1,6 @@
 """Converts vardeFM's recorded level points to web/src/baseline.json.
 
-Reads `crates/vardefm-modem/perf/levels.toml` and the target rate and gate margins in
+Reads `crates/vardefm-modem/perf/levels.toml` and the target rate and gate margin in
 `crates/vardefm-modem/src/level_eval.rs` from cargo's checkout of the vardeFM rev that
 Cargo.lock pins, so the JSON always describes the pinned rev. Run `just baseline` after each
 repin; `just baseline-check` (and CI) fails when the committed file differs from a fresh
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "web" / "src" / "baseline.json"
-CONSTANTS = ("TARGET_RATE", "GATE_MARGIN_DB", "HEADER_MARGIN_DB")
+CONSTANTS = ("TARGET_RATE", "GATE_MARGIN_DB")
 
 
 def modem_package() -> dict:
@@ -52,12 +52,11 @@ def convert() -> dict:
     with open(crate / "perf" / "levels.toml", "rb") as f:
         levels = tomllib.load(f)
     eval_rs = (crate / "src" / "level_eval.rs").read_text(encoding="utf-8")
-    target, gate, header = (constant(eval_rs, name) for name in CONSTANTS)
+    target, gate = (constant(eval_rs, name) for name in CONSTANTS)
     ours = {
         "vardefm_rev": rev,
         "target_rate": target,
         "gate_margin_db": gate,
-        "header_margin_db": header,
     }
     if clash := ours.keys() & levels.keys():
         sys.exit(f"levels.toml has top-level keys the conversion adds: {sorted(clash)}")
