@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use vardefm_dsp::prng::Prng;
-use vardefm_modem::{Burst, Detector, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, LEVELS};
+use vardefm_modem::{Burst, Detector, Header, Kind, Modem, OfdmParams, Receiver, RxBurst, RxEvent, LEVELS};
 use vardefm_sim::{transmit, FmChannelConfig};
 
 use crate::pair::TXDELAY_S;
@@ -232,11 +232,11 @@ impl Probe {
         let chunk = (self.channel.fs * CHUNK_S) as usize;
         let mut got = Vec::new();
         for c in heard.chunks(chunk) {
-            got.extend(rx.push(c));
+            got.extend(rx.push(c).into_iter().filter_map(RxEvent::into_burst));
         }
         let silence = vec![0.0; chunk];
         for _ in 0..(TAIL_S / CHUNK_S).round() as usize {
-            got.extend(rx.push(&silence));
+            got.extend(rx.push(&silence).into_iter().filter_map(RxEvent::into_burst));
         }
         Ok(judge(&sent, &got))
     }

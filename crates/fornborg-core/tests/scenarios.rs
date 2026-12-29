@@ -8,7 +8,7 @@
 mod common;
 
 use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, C, D};
-use vardefm_modem::{Kind, LEVELS};
+use vardefm_modem::{Kind, MissStage, FLAG_POLL, LEVELS};
 
 /// The seeds on which the marginal, fading, bystander and digipeater scenarios must still get through
 /// at their CNR (digipeater at `ROUTED_CNR_DB`).
@@ -164,6 +164,35 @@ fn bulk_takes_three_data_bursts_at_the_top_level_at_its_defaults() {
     assert_eq!(levels, vec![LEVELS.len() as u8 - 1; 3]);
 }
 
+/// The link of the chat scenario outlives a pause of more than two keepalive intervals: A
+/// polls B in it, B answers, and A never has to call again.
+#[test]
+fn chat_holds_one_link_open_through_its_long_pause_with_keepalives() {
+    for mode in ["narrow", "wide"] {
+        let cfg = PairConfig { mode: mode.into(), ..named("chat").defaults() };
+        let (session, log) = common::run(&cfg, named("chat"));
+        assert_eq!(session.state(), State::Done, "{mode}: ended at {:.2} s: {log:#?}", session.now());
+        let sent = |from: usize, kind: Kind| {
+            log.iter().filter(
+                move |e| matches!(e, Event::Tx { station, header, .. } if *station == from && header.kind == kind),
+            )
+        };
+        assert_eq!(sent(A, Kind::ConnectReq).count(), 1, "{mode}: {log:#?}");
+        let polls: Vec<f64> = sent(A, Kind::Data)
+            .filter_map(|e| match e {
+                Event::Tx { t, header, .. } if header.ncw == 0 && header.flags & FLAG_POLL != 0 => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(polls.len(), 2, "{mode}: {log:#?}");
+        for poll in polls {
+            let answered =
+                sent(B, Kind::Data).any(|e| matches!(e, Event::Tx { t, .. } if (poll..poll + 3.0).contains(t)));
+            assert!(answered, "{mode}: no answer to the keepalive at {poll:.2} s: {log:#?}");
+        }
+    }
+}
+
 #[test]
 fn no_answer_fails_soon_after_a_gives_up() {
     let (session, log) = run("no-answer", None);
@@ -187,7 +216,7 @@ fn digipeater_carries_the_call_and_a_and_b_never_decode_each_other() {
 /// The lowest CNR at which the digipeater scenario got through on every seed in [`SEEDS`],
 /// found as the marginal scenario's was. Its default channel loses nothing, so the routed
 /// session's retries and resends through D are tested here.
-const ROUTED_CNR_DB: f32 = 5.5;
+const ROUTED_CNR_DB: f32 = 5.0;
 
 /// The digipeater scenario at `ROUTED_CNR_DB` with `seed`.
 fn run_routed(seed: u64) -> (Session, Vec<Event>) {
@@ -302,4 +331,36 @@ fn bystander_loses_bursts_for_b_that_c_decoded_and_c_never_transmits() {
     assert_eq!(session.state(), State::Done, "ended at {:.2} s", session.now());
     assert!(!log.iter().any(|e| matches!(e, Event::Tx { station: C, .. })), "C transmitted: {log:#?}");
     assert!(lost_at_b_decoded_at_c(&log) > 0, "{log:#?}");
+}
+
+/// Town-car's fading costs some headers. A miss is reported after it starts, and is
+/// placed inside a burst from a station that its receiver hears. Noise can cause a miss
+/// outside any burst too, so two may be outside. The bound is a count, not a share: a
+/// start stamped as late as the report still lands inside a burst for most misses. All
+/// of [`SEEDS`] count, because few seeds miss a header and a vardeFM change moves which do.
+#[test]
+fn town_car_reports_header_misses_inside_bursts_it_hears() {
+    let hears = named("town-car").defaults().topology.hears;
+    let (mut inside, mut outside) = (0, Vec::new());
+    for seed in SEEDS {
+        let (_, log) = run("town-car", Some(seed));
+        for e in &log {
+            let Event::Miss { t, station: to, start_s: start, miss, .. } = e else { continue };
+            if miss.stage != MissStage::Header {
+                continue;
+            }
+            assert!(start <= t, "seed {seed}: miss at {t:.2} s starts later, at {start:.2} s");
+            let in_burst = log.iter().any(|e| {
+                matches!(e, Event::Tx { t, station, seconds, .. }
+                    if hears[*to][*station] && t <= start && *start < t + f64::from(*seconds))
+            });
+            if in_burst {
+                inside += 1;
+            } else {
+                outside.push(format!("seed {seed}: station {to} from {start:.2} s"));
+            }
+        }
+    }
+    assert!(inside >= 5, "only {inside} misses inside a burst, outside: {outside:#?}");
+    assert!(outside.len() <= 2, "{inside} misses inside a burst, outside: {outside:#?}");
 }
