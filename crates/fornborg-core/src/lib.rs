@@ -12,6 +12,7 @@ mod pair;
 mod resample;
 mod rxmon;
 mod scenarios;
+mod sensitivity;
 mod session;
 
 pub use anatomy::{Anatomy, AnatomyError, BurstAnatomy, Layout, Part, Role, Stft};
@@ -26,6 +27,7 @@ pub use rxmon::{
     Calls, Preview, RxMon, RxMonBurst, RxMonError, RxMonEvent, RxMonOut, MAX_INPUT_HZ, MIN_INPUT_HZ, PREVIEW_BYTES,
 };
 pub use scenarios::Variant;
+pub use sensitivity::{Outcome, Probe, ProbeError, Run, Tally, Trial, Verdict, CODEWORDS, LOOKS, TARGET_FER, Z};
 pub use session::{Scenario, Session, State};
 pub use vardefm_engine::HostOut;
 pub use vardefm_modem::{AudioLevel, Detector, Header, Kind, MissStage, RxMiss, LEVELS};

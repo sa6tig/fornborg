@@ -1,4 +1,11 @@
-import init, { Anatomy, RxMon, scenarios, Session as WasmSession } from "../pkg/fornborg_wasm.js";
+import init, {
+  Anatomy,
+  levels,
+  Probe,
+  RxMon,
+  scenarios,
+  Session as WasmSession,
+} from "../pkg/fornborg_wasm.js";
 import { chunkFrames } from "./audio/capture";
 import {
   type BurstData,
@@ -9,6 +16,8 @@ import {
   MONITOR_CHUNK_S,
   type MonitorEvent,
   type MonitorPush,
+  type ProbeRequest,
+  type ProbeStep,
   type ScenarioInfo,
   type SessionConfig,
   sendsAudio,
@@ -64,6 +73,25 @@ channel.port1.onmessage = () => resumes.shift()?.();
 const yieldThen = (f: () => void) => {
   resumes.push(f);
   channel.port2.postMessage(null);
+};
+
+// Probe runs yield through a channel of their own, not the queue above: at most one
+// wake-up is in flight, so a run that starts while a stopped run's wake-up is pending
+// takes it over rather than queueing another.
+const probeChannel = new MessageChannel();
+let probeResume: (() => void) | undefined;
+let probeQueued = false;
+probeChannel.port1.onmessage = () => {
+  probeQueued = false;
+  const f = probeResume;
+  probeResume = undefined;
+  f?.();
+};
+const probeYieldThen = (f: () => void) => {
+  probeResume = f;
+  if (probeQueued) return;
+  probeQueued = true;
+  probeChannel.port2.postMessage(null);
 };
 
 const post = (m: FromWorker, transfer: Transferable[] = []) => self.postMessage(m, transfer);
@@ -187,6 +215,52 @@ const open = async (id: number, config: SessionConfig) => {
     }
   };
   tick();
+};
+
+/// The modems of the probe runs, one per mode, built on first use and kept for the life of the worker.
+const probes = new Map<string, Probe>();
+/// The id of the probe run that steps; undefined when none does.
+let probing: number | undefined;
+/// The highest probe id the page has asked for. A probe that finds a higher one after
+/// the wasm load was replaced while it waited.
+let newestProbe = 0;
+/// The highest probe id the page has stopped, as `closedUpTo` for sessions.
+let stoppedUpTo = 0;
+
+/// Runs trials for about `SLICE_MS` at a time, posting each, until a verdict, an error,
+/// a stop or a newer run.
+const probe = async (id: number, r: ProbeRequest) => {
+  await load();
+  if (id <= stoppedUpTo || id < newestProbe) return;
+  // The run before stops here even if this one is refused below: the page has replaced it.
+  probing = undefined;
+  let p = probes.get(r.mode);
+  if (!p) {
+    p = new Probe(r.mode);
+    probes.set(r.mode, p);
+  }
+  p.start(r.level, r.cnrDb, r.seed);
+  probing = id;
+  const wasm = p;
+  const slice = () => {
+    if (probing !== id) return;
+    try {
+      const until = performance.now() + SLICE_MS;
+      do {
+        const step = JSON.parse(wasm.step()) as ProbeStep;
+        post({ id, kind: "trial", step });
+        if (step.verdict !== null) {
+          probing = undefined;
+          return;
+        }
+      } while (performance.now() < until);
+      probeYieldThen(slice);
+    } catch (err) {
+      probing = undefined;
+      post({ id, kind: "error", message: String(err) });
+    }
+  };
+  slice();
 };
 
 /// Whether session `id` is neither closed nor older than the open one: one still waiting for the wasm.
@@ -313,12 +387,24 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await load();
         post({ id: m.id, kind: "scenarios", scenarios: JSON.parse(scenarios()) as ScenarioInfo[] });
         break;
+      case "levels":
+        await load();
+        post({ id: m.id, kind: "levels", names: JSON.parse(levels()) as string[] });
+        break;
       case "burst":
         await load();
         burst(m.id, m.request);
         break;
       case "open":
         await open(m.id, m.config);
+        break;
+      case "probe":
+        newestProbe = Math.max(newestProbe, m.id);
+        await probe(m.id, m.request);
+        break;
+      case "stop":
+        stoppedUpTo = Math.max(stoppedUpTo, m.id);
+        if (probing === m.id) probing = undefined;
         break;
       case "speed":
         if (current?.id === m.id) {

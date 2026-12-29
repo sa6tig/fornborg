@@ -4,6 +4,7 @@ import type {
   FromWorker,
   MonitorConfig,
   MonitorSource,
+  ProbeRequest,
   ScenarioInfo,
   SessionConfig,
   ToWorker,
@@ -16,11 +17,13 @@ let nextId = 1;
 let active: { id: number; handler: Handler } | undefined;
 /// The open monitor, which runs beside any session.
 let monitor: { id: number; handler: Handler } | undefined;
+/// The probe run, apart from the session: the two run side by side in the worker.
+let probing: { id: number; handler: Handler } | undefined;
 /// The scenario list, asked for once and kept; forgotten if the asking fails.
 let list: Promise<ScenarioInfo[]> | undefined;
 
 /// The requests that get a reply of their own kind.
-type Request = Extract<ToWorker, { kind: "scenarios" | "burst" }>;
+type Request = Extract<ToWorker, { kind: "scenarios" | "levels" | "burst" }>;
 type Reply<K> = Extract<FromWorker, { kind: K }>;
 
 /// Requests waiting for their reply, by id.
@@ -50,6 +53,14 @@ const get = () => {
       handler(e.data);
       return;
     }
+    if (e.data.id === probing?.id) {
+      const { handler } = probing;
+      const last =
+        e.data.kind === "error" || (e.data.kind === "trial" && e.data.step.verdict !== null);
+      if (last) probing = undefined;
+      handler(e.data);
+      return;
+    }
     if (e.data.id !== active?.id) return;
     const { handler } = active;
     if (e.data.kind === "end" || e.data.kind === "error") active = undefined;
@@ -61,6 +72,11 @@ const get = () => {
     const message = e.message || "the worker failed to load; has npm run wasm been run?";
     if (active) active.handler({ id: active.id, kind: "error", message });
     if (monitor) monitor.handler({ id: monitor.id, kind: "error", message });
+    if (probing) {
+      const { id, handler } = probing;
+      probing = undefined;
+      handler({ id, kind: "error", message });
+    }
     for (const r of requests.values()) r.reject(new Error(message));
     requests.clear();
     w.terminate();
@@ -91,6 +107,11 @@ export function scenarios(): Promise<ScenarioInfo[]> {
     if (list === asked) list = undefined;
   });
   return asked;
+}
+
+/// The names of the speed levels, level 0 first.
+export function levels(): Promise<string[]> {
+  return ask({ kind: "levels", id: nextId++ }).then((m) => m.names);
 }
 
 /// One burst, measured, with no session; an open session runs on meanwhile. Each call
@@ -173,4 +194,24 @@ export function closeMonitor(id: number) {
   if (monitor?.id !== id) return;
   monitor = undefined;
   send({ kind: "monitorClose", id });
+}
+
+/// Starts a run of trials, apart from any open session, replacing the run before; the
+/// replaced run's handler gets a last `error`. `handler` sees only this run's messages:
+/// a `trial` per trial, the last one with a verdict, or an `error`. Returns its id for
+/// `stopProbe`. The replaced run's handler runs inside `probe`, as for `open`.
+export function probe(request: ProbeRequest, handler: Handler): number {
+  const id = nextId++;
+  const replaced = probing;
+  probing = { id, handler };
+  get().postMessage({ kind: "probe", id, request } satisfies ToWorker);
+  replaced?.handler({ id: replaced.id, kind: "error", message: "replaced by a newer run" });
+  return id;
+}
+
+/// Stops run `id` if it is still the running one.
+export function stopProbe(id: number) {
+  if (probing?.id !== id) return;
+  probing = undefined;
+  send({ kind: "stop", id });
 }
