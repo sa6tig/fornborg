@@ -5,4 +5,4 @@
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), serial=(), hid=(), bluetooth=()
+  Permissions-Policy: camera=(), microphone=(self), geolocation=(), usb=(), serial=(), hid=(), bluetooth=()

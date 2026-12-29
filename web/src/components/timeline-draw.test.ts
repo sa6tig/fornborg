@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { JsEvent, Stations } from "../messages";
-import { assign, busySpans, draw, height, outcome } from "./timeline-draw";
+import type { JsEvent, MissStage, Stations } from "../messages";
+import { assign, busySpans, draw, height, missStage, outcome, waitSpans } from "./timeline-draw";
 
 const busy = (t: number, station: number, on: boolean): JsEvent => ({
   kind: "host",
@@ -26,6 +26,29 @@ const tx = (
   repeat,
   addressee,
   text: "",
+});
+
+const wait = (t: number, station: number, seconds: number | null): JsEvent => ({
+  kind: "wait",
+  t,
+  station,
+  seconds,
+  text: `wait at ${t}`,
+});
+
+const miss = (
+  t: number,
+  station: number,
+  start_s: number,
+  stage: MissStage = "header",
+): Extract<JsEvent, { kind: "miss" }> => ({
+  kind: "miss",
+  t,
+  station,
+  start_s,
+  stage,
+  snr_db: 1,
+  text: `miss from ${start_s}`,
 });
 
 const PAIR: Stations = {
@@ -116,6 +139,60 @@ const rx = (t: number, station: number, ok = 2): Extract<JsEvent, { kind: "rx" }
   ok,
   snr_db: 18,
   text: "",
+});
+
+describe("waitSpans", () => {
+  it("runs a wait its planned length when nothing comes after it", () => {
+    const spans = waitSpans([wait(1, 0, 1.2)], 0, 5);
+    expect(spans.map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2.2]]);
+  });
+
+  it("cuts a wait at the station's next burst or wait, and at now", () => {
+    const events = [wait(1, 0, 1.2), tx(1.5, 0, 0.4), wait(2, 0, 1.2), wait(3, 0, 1.2)];
+    const spans = waitSpans(events, 0, 3.5);
+    expect(spans.map(({ t0, t1 }) => [t0, t1])).toEqual([
+      [1, 1.5],
+      [2, 3],
+      [3, 3.5],
+    ]);
+  });
+
+  it("runs a busy wait until the next burst, and ignores other stations", () => {
+    const events = [wait(1, 0, null), tx(1.2, 1, 0.5), wait(1.3, 1, 1), tx(2.5, 0, 0.4)];
+    expect(waitSpans(events, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2.5]]);
+  });
+
+  it("ends a busy wait when the station hears the channel clear, though no burst follows", () => {
+    const events = [busy(0.5, 0, true), wait(1, 0, null), busy(1.8, 0, false), busy(1.9, 1, false)];
+    expect(waitSpans(events, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 1.8]]);
+  });
+
+  it("ends a wait for the peer at the station's next decode, and not at another's", () => {
+    const events = [wait(1, 0, 1.2), rx(1.4, 1), rx(1.6, 0)];
+    expect(waitSpans(events, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 1.6]]);
+  });
+
+  it("cuts a busy wait at neither a decode nor a timed wait at a BUSY OFF", () => {
+    const busyWait = [wait(1, 0, null), rx(1.4, 0), tx(2, 0, 0.4)];
+    expect(waitSpans(busyWait, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2]]);
+    const timed = [wait(1, 0, 1.2), busy(1.5, 0, false)];
+    expect(waitSpans(timed, 0, 9).map(({ t0, t1 }) => [t0, t1])).toEqual([[1, 2.2]]);
+  });
+});
+
+describe("missStage", () => {
+  it("finds a miss placed inside the burst at the given station only", () => {
+    const burst = tx(1, 0, 0.5, false, 1);
+    expect(missStage(burst, [miss(1.6, 1, 1.1)], 1)).toBe("header");
+    expect(missStage(burst, [miss(1.6, 1, 1.1)], 0)).toBeUndefined();
+    expect(missStage(burst, [miss(1.6, 1, 0.98), miss(2.2, 1, 1.52)], 1)).toBeUndefined();
+  });
+
+  it("takes a miss placed up to a step outside the burst", () => {
+    const burst = tx(1, 0, 0.5, false, 1);
+    expect(missStage(burst, [miss(1.6, 1, 0.995, "demodulate")], 1)).toBe("demodulate");
+    expect(missStage(burst, [miss(1.6, 1, 1.505)], 1)).toBe("header");
+  });
 });
 
 describe("outcome", () => {
@@ -317,5 +394,30 @@ describe("draw", () => {
     // In the chain B does not hear A.
     const { html } = drawn([tx(1, 0, 0.5, false, 1)], 3, CHAIN);
     expect(html).toMatch(/<rect class="data unjudged" [^>]*><title>[^<]*for: B, not judged/);
+  });
+
+  it("draws each wait on its station's lane, and a busy one apart", () => {
+    const { html } = drawn([wait(1, 0, 1.2), wait(2, 1, null)], 3, PAIR);
+    expect(html).toContain('<g class="wait"><title>wait at 1</title><line x1="');
+    expect(html).toMatch(/<g class="wait until-clear"><title>wait at 2<\/title><line [^>]*y1="95"/);
+  });
+
+  it("crosses each miss low in its lane and says the header failed at the addressee", () => {
+    const { html } = drawn([tx(1, 0, 0.5, false, 1), miss(1.4, 1, 1.1)], 3, PAIR);
+    expect(html.match(/<path class="miss" d="M[\d.]+ (\d+)/)?.[1]).toBe("99");
+    expect(html).toContain("<title>missed: header failed</title>");
+    expect(html).toContain(">header failed</text>");
+  });
+
+  it("says not demodulated when the addressee gave up before the header", () => {
+    const { html } = drawn([tx(1, 0, 0.5, false, 1), miss(1.4, 1, 1.1, "demodulate")], 3, PAIR);
+    expect(html).toContain("<title>missed: not demodulated</title>");
+    expect(html).toContain(">not demodulated</text>");
+  });
+
+  it("calls a miss with no detection at the addressee not detected", () => {
+    const { html } = drawn([tx(1, 0, 0.5, false, 1)], 3, PAIR);
+    expect(html).toContain("<title>missed: not detected</title>");
+    expect(html).not.toContain('class="miss"');
   });
 });

@@ -3,6 +3,7 @@ import { COPYRIGHT, LINKS } from "./links";
 import { route, startRouter } from "./router";
 import { About } from "./views/about";
 import { Faq } from "./views/faq";
+import { Monitor } from "./views/monitor";
 import { NetSim } from "./views/netsim";
 import { Ofdm } from "./views/ofdm";
 import { Sensitivity } from "./views/sensitivity";
@@ -10,6 +11,7 @@ import { Sensitivity } from "./views/sensitivity";
 const ROUTES: Record<string, { title: string; view: ComponentType }> = {
   "/netsim": { title: "Net Simulator", view: NetSim },
   "/ofdm": { title: "OFDM burst", view: Ofdm },
+  "/monitor": { title: "Monitor", view: Monitor },
   "/sensitivity": { title: "Sensitivity", view: Sensitivity },
   "/faq": { title: "FAQ", view: Faq },
   "/about": { title: "About", view: About },

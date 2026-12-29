@@ -17,14 +17,13 @@ export type Curve = {
 /// `web/src/baseline.json`, written by `tools/baseline.py` (`just baseline`) from the
 /// vardeFM rev in `Cargo.toml`. `source` is the toml's own header; `commit` there is the
 /// vardeFM commit that recorded the curves. From vardeFM's `level_eval.rs`: `target_rate` is
-/// `TARGET_RATE`, the rate whose crossing each curve's `cnr_db` records; the margins are
-/// `GATE_MARGIN_DB` and `HEADER_MARGIN_DB`, how far, in dB, a re-recorded point may move
-/// before vardeFM's own check fails.
+/// `TARGET_RATE`, the rate whose crossing each curve's `cnr_db` records; `gate_margin_db` is
+/// `GATE_MARGIN_DB`, how far, in dB, a re-recorded point may move before
+/// vardeFM's own check fails.
 export type Baseline = {
   vardefm_rev: string;
   target_rate: number;
   gate_margin_db: number;
-  header_margin_db: number;
   source: { commit: string; bursts: number; codewords: number; headers_per_burst: number };
   header: Curve[];
   level: Curve[];

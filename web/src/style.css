@@ -30,6 +30,8 @@
   --tl-lane: #1c4b57;
   --tl-axis: #586e75;
   --tl-busy: #b58900;
+  /* A planned wait: a line on the lane, apart from the busy strip above it. */
+  --tl-wait: #6c71c4;
   /* The outline of a digipeater's repeat, on the timeline and in its legend. */
   --tl-repeat: var(--text-strong);
   --tl-repeat-width: 1.5px;
@@ -477,6 +479,26 @@ input[type="checkbox"] {
   border: 2px dashed var(--fail);
 }
 
+.legend .wait::before {
+  height: 3px;
+  vertical-align: middle;
+  background: var(--tl-wait);
+}
+
+.legend .until-clear::before {
+  height: 0;
+  vertical-align: middle;
+  border-top: 3px dashed var(--tl-wait);
+}
+
+.legend .miss::before {
+  content: "×";
+  width: auto;
+  height: auto;
+  font-weight: bold;
+  color: var(--fail-text);
+}
+
 .legend .unjudged::before {
   background: var(--tl-data);
   opacity: 0.45;
@@ -603,9 +625,90 @@ input[type="checkbox"] {
   fill: var(--fail-text);
 }
 
+.timeline .wait {
+  stroke: var(--tl-wait);
+  stroke-width: 3;
+}
+
+.timeline .wait.until-clear line:first-of-type {
+  stroke-dasharray: 4 3;
+}
+
+/* A detection given up: a cross, so it reads apart from the decode triangles. */
+.timeline .miss {
+  fill: none;
+  stroke: var(--fail-text);
+  stroke-width: 1.5;
+}
+
 /* A decode at a station the burst is not for. */
 .timeline .overheard {
   opacity: 0.45;
+}
+
+/* Monitor view (views/monitor.tsx). */
+.controls .device-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.controls .meter-row {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: var(--control-h);
+}
+
+.controls .meter-row output {
+  min-width: 34ch;
+}
+
+/* RMS drawn over peak: the bar's light part is the headroom the peaks take. */
+.meter {
+  position: relative;
+  display: block;
+  width: 160px;
+  height: 10px;
+  background: var(--bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.meter-peak,
+.meter-rms {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.meter-peak {
+  background: var(--text-muted);
+}
+
+.meter-rms {
+  background: var(--link);
+}
+
+/* Busy also reads as words, not only as colour. */
+.busy-light {
+  min-width: 6ch;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.busy-light.on {
+  background: var(--tl-busy);
+  border-color: var(--tl-busy);
+  color: var(--on-accent);
+  font-weight: bold;
+}
+
+.legend .plain::before {
+  content: none;
 }
 
 /* Sensitivity view (views/sensitivity.tsx); tiles drawn by components/tiles-draw.ts. */
