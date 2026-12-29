@@ -42,6 +42,11 @@ one level and CNR, at `#/sensitivity`. The monitor's sound card input needs the 
 `cargo test` runs the scenarios natively and checks that each reaches its intended outcome.
 `npm test` in `web/` tests the page and worker logic in Node, with the wasm replaced by a fake.
 
+The sensitivity view draws vardeFM's recorded level curves from `web/src/baseline.json`, which
+`just baseline` converts from vardeFM's `crates/vardefm-modem/perf/levels.toml` at the pinned rev
+(Python 3.11 or later, run through uv). CI fails when the committed file no longer matches the
+pinned rev.
+
 `crates/fornborg-core/src/bits.rs` copies vardeFM's private burst bit layout until vardeFM exposes
 it; a test requires the copy to modulate to vardeFM's own audio sample for sample. Two more copies
 serve the monitor until vardeFM exposes their originals: `resample.rs` copies the cubic `Resampler`

@@ -40,6 +40,10 @@ jobs:
         run: cargo clippy -p fornborg-wasm --target wasm32-unknown-unknown --locked -- -D warnings
       - name: Tests
         run: cargo test --workspace --locked
+      # After the tests, so cargo's checkout of the pinned vardeFM rev is already there. The
+      # runner's Python is 3.12; the justfile runs the same script through uv.
+      - name: Baseline matches the pinned vardeFM
+        run: python3 tools/baseline.py --check
       - name: Web build
         working-directory: web
         run: |

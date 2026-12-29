@@ -16,7 +16,7 @@ default:
 ci: ci-rust ci-web advisories zizmor
 
 # Rust half of the CI
-ci-rust: fmt-check-rs clippy test-rs
+ci-rust: fmt-check-rs clippy test-rs baseline-check
 
 # Check Cargo.lock against the RustSec advisory database. Install cargo-deny at the version ci.yml
 # pins.
@@ -35,6 +35,16 @@ clippy:
 
 test-rs:
     cargo test --workspace --locked
+
+# Convert vardeFM's recorded level points (perf/levels.toml) at the pinned rev into
+# web/src/baseline.json, for the sensitivity chart. Run it at each repin and commit the result.
+baseline:
+    uv run --no-project --python ">=3.11" tools/baseline.py
+    cd web; {{npm}} exec -- prettier --write src/baseline.json
+
+# Fail if web/src/baseline.json differs from a fresh conversion at the pinned rev
+baseline-check:
+    uv run --no-project --python ">=3.11" tools/baseline.py --check
 
 # Lint the workflows and Dependabot config, at the zizmor version ci.yml pins. Without GH_TOKEN set,
 # zizmor skips its online audits (impostor commits, known-vulnerable actions, ref confusion), which
