@@ -8,7 +8,7 @@
 mod common;
 
 use fornborg_core::{scenario, Clean, Event, PairConfig, Scenario, Session, State, A, B, C, D};
-use vardefm_modem::{Kind, MissStage, LEVELS};
+use vardefm_modem::{Kind, MissStage, FLAG_POLL, LEVELS};
 
 /// The seeds on which the marginal, fading, bystander and digipeater scenarios must still get through
 /// at their CNR (digipeater at `ROUTED_CNR_DB`).
@@ -162,6 +162,35 @@ fn bulk_takes_three_data_bursts_at_the_top_level_at_its_defaults() {
         })
         .collect();
     assert_eq!(levels, vec![LEVELS.len() as u8 - 1; 3]);
+}
+
+/// The link of the chat scenario outlives a pause of more than two keepalive intervals: A
+/// polls B in it, B answers, and A never has to call again.
+#[test]
+fn chat_holds_one_link_open_through_its_long_pause_with_keepalives() {
+    for mode in ["narrow", "wide"] {
+        let cfg = PairConfig { mode: mode.into(), ..named("chat").defaults() };
+        let (session, log) = common::run(&cfg, named("chat"));
+        assert_eq!(session.state(), State::Done, "{mode}: ended at {:.2} s: {log:#?}", session.now());
+        let sent = |from: usize, kind: Kind| {
+            log.iter().filter(
+                move |e| matches!(e, Event::Tx { station, header, .. } if *station == from && header.kind == kind),
+            )
+        };
+        assert_eq!(sent(A, Kind::ConnectReq).count(), 1, "{mode}: {log:#?}");
+        let polls: Vec<f64> = sent(A, Kind::Data)
+            .filter_map(|e| match e {
+                Event::Tx { t, header, .. } if header.ncw == 0 && header.flags & FLAG_POLL != 0 => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(polls.len(), 2, "{mode}: {log:#?}");
+        for poll in polls {
+            let answered =
+                sent(B, Kind::Data).any(|e| matches!(e, Event::Tx { t, .. } if (poll..poll + 3.0).contains(t)));
+            assert!(answered, "{mode}: no answer to the keepalive at {poll:.2} s: {log:#?}");
+        }
+    }
 }
 
 #[test]

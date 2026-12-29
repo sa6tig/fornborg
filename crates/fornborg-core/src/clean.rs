@@ -1,5 +1,5 @@
-//! The clean scenario: A calls B, sends a fixed text and disconnects. The other
-//! scenarios run the same call under other conditions, or with another text.
+//! The clean scenario: A calls B, sends a fixed text and disconnects. The
+//! scenarios in `scenarios.rs` run the same call under other conditions, or with another text.
 
 use crate::pair::{Event, Pair, PairConfig, A, B, C, CALL_A, CALL_B};
 use crate::session::{Scenario, State};
