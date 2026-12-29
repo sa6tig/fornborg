@@ -18,7 +18,7 @@ const fn line(from: usize, pause_s: f64, text: &'static str) -> Line {
 }
 
 /// The conversation. One pause is more than twice vardeFM's keepalive interval of 30 s, so
-/// the link has to hold itself open with nothing to send.
+/// the stations have to check on each other with nothing to send.
 const LINES: [Line; 8] = [
     line(A, 4.0, "Good evening! How do you copy?\n"),
     line(B, 9.0, "Hi! Solid copy here. Just put the kettle on.\n"),
@@ -125,20 +125,31 @@ exchange short keepalive bursts, about every 30 s, to check that the other is st
 mod tests {
     use super::*;
 
-    // A good channel never drops the link mid-chat, so this feeds made-up host events.
+    // A good channel never drops the link mid-chat, so these feed made-up host events.
+    fn line(station: usize, l: &str) -> Event {
+        Event::Host { t: 0.0, station, name: ["A", "B"][station].into(), out: HostOut::Line(l.into()) }
+    }
+
     #[test]
     fn a_link_lost_before_the_last_line_fails_the_run() {
-        let line = |station: usize, l: &str| Event::Host {
-            t: 0.0,
-            station,
-            name: ["A", "B"][station].into(),
-            out: HostOut::Line(l.into()),
-        };
         let mut pair = Pair::new(&PairConfig::default()).unwrap();
         let mut chat = Chat::default();
         let connected = "CONNECTED LA1AAA LA2BBB NARROW";
         assert_eq!(chat.react(&mut pair, &[line(A, connected), line(B, connected)]), State::Running);
         assert_eq!(chat.react(&mut pair, &[line(A, "DISCONNECTED")]), State::Running);
         assert_eq!(chat.react(&mut pair, &[line(B, "DISCONNECTED")]), State::Failed);
+    }
+
+    #[test]
+    fn a_run_with_every_line_typed_is_done_only_if_the_last_one_arrived() {
+        for (arrived, want) in [(LINES.len() - 1, State::Failed), (LINES.len(), State::Done)] {
+            let mut chat = Chat { connected: [true; 2], typed: LINES.len(), ..Chat::default() };
+            for l in &LINES[..arrived] {
+                chat.received[if l.from == A { B } else { A }].extend_from_slice(l.text.as_bytes());
+            }
+            let mut pair = Pair::new(&PairConfig::default()).unwrap();
+            let ended = [line(A, "DISCONNECTED"), line(B, "DISCONNECTED")];
+            assert_eq!(chat.react(&mut pair, &ended), want, "{arrived} lines arrived");
+        }
     }
 }
